@@ -7,8 +7,19 @@ export const claudeCopy = {
   'sharing.sub': 'Turning this off disconnects every app at once.',
   // The same list as the consent screen (server end-users-mcp copy 'consent.read') and docs/mcp-connect.md
   'readOnly': 'Apps you connect can read your food log, calories and protein, weight and trend, gym sessions, steps and targets. They can’t change anything.',
-  // M7: once the server sends per-area access, apps may write where the user allowed it
-  'perArea': 'Apps you connect can read your data, and log or change meals, weigh-ins and days off only where you allow it below.',
+  // One connector (docs/contracts/mcp-one-connector.md §2): connecting has no options, and access is set here
+  oneConnector:
+    'Claude starts able to read your meals, weights, days off, gym, check-ins, steps, water, targets and recipes, and can’t change anything. Numbers from Health Connect (heart rate, calories, distances and imported workouts) stay off until you turn on Health Connect below. Change any of it here, any time: it applies at once, with no reconnecting.',
+  // A server from before the one connector: the levels are shown, with no controls
+  'levels.old': 'This is what each app can see and change. To change it here, your Nokaru server needs an update.',
+  // A grant for the old gym connector (§6): it can only be disconnected
+  'gym.stops': 'This connection stops on {date}. Your main Claude connection can log sets once Gym changes are on.',
+  // The old gym connector's card title (QA 2 on #762: two cards both read "claude.ai")
+  'gym.title': '{host} · gym connector (closing)',
+  'gym.old': 'This is the old gym connection. Your main Claude connection can log sets once Gym changes are on.',
+  'level.none': 'Off',
+  'level.read': 'Read',
+  'level.write': 'Write',
   'apps.title': 'Connected apps',
   'app.connected': 'Connected {date}',
   'app.lastUsed': 'Last used {when}',
@@ -22,6 +33,8 @@ export const claudeCopy = {
   'all.disconnect': 'Disconnect all',
   'empty.title': 'No apps connected',
   'empty.body': 'To connect Claude, add Nokaru as a custom connector in Claude’s settings, with this address:',
+  // Under the address: connecting is a plain OAuth connect (§2)
+  'empty.after': 'Connecting has no options. Once Claude is connected, what it can see and change is set here.',
   // App copy, PM-approved: the line above the "not available" note, when the connector is off
   'empty.body.off': 'You can connect Claude once the server turns the connector on.',
   'empty.link': 'How to connect Claude',

@@ -3,8 +3,7 @@
  * online." line shows only when the device is offline, or when the session's op is still
  * queued after a push attempt. Online, with the push accepted, there is no line.
  */
-import { Alert } from 'react-native';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import Storage from 'expo-sqlite/kv-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -78,7 +77,6 @@ beforeEach(() => {
   Storage.setItemSync(STOP_SIGNS_SEEN_KEY, '1');
   resetReadinessCache();
   setReadiness({ tier: 'start', date: '2026-11-29', cleared: false, notes: { disease: false, joint: false } });
-  jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => buttons?.find((b) => b.text === 'Finish')?.onPress?.());
 });
 afterEach(() => {
   setClock(null);
@@ -102,6 +100,8 @@ async function finishASession() {
   await expand('chest-press');
   await fireEvent.press(screen.getByTestId('toggle-chest-press-0'));
   await fireEvent.press(screen.getByTestId('finish-save'));
+  // Sets are left: it asks in the app's own sheet (ConfirmSheet), and Finish saves
+  await fireEvent.press(within(screen.getByTestId('finish-confirm-panel')).getByRole('button', { name: copy['lift.finish.yes'] }));
   expect(screen.getByTestId('gym-summary')).toBeOnTheScreen();
   return clientId;
 }

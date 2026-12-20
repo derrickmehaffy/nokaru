@@ -4,9 +4,13 @@
  */
 import { z } from 'zod';
 
-import { EquipmentProfile, PRESET_IDS } from './gym/equipment';
+import { SYNCED_DAY_TAGS } from './day-tags';
+import { EquipmentProfile, PRESET_IDS, SLOTS } from './gym/equipment';
+import { isCatalogLift } from './gym/library';
+import { isLiftId } from './gym/lift-ids';
+import { EQUIPMENT } from './kitchen';
 import { FOOD_UNITS, MAX_QUANTITY } from './portion';
-import { CALORIE_FLOOR } from './targets';
+import { CALORIE_FLOOR, GOALS } from './targets';
 
 /** The calorie formula's basis (a formula basis, not an identity; see targets.ts). */
 export const FormulaBasisSchema = z.enum(['male', 'female', 'average']);
@@ -24,6 +28,8 @@ export const LocalDate = z
 
 export const IsoDateTime = z.iso.datetime({ offset: true });
 export const DocumentId = z.string().min(1).max(64);
+/** training-plans.md §5: a plan's documentId on a session, as Strapi makes them (never an object or an operator). */
+export const PlanDocumentId = z.string().regex(/^[a-z0-9]{1,64}$/, 'A documentId');
 export const ClientId = z.uuid({ version: 'v4' });
 
 /** An IANA timezone this runtime knows (`America/Chicago`). */
@@ -120,6 +126,24 @@ export const MealItem = z
      * never `false`; an answered or edited row drops the key. On an update `null` clears it.
      */
     amountGuess: z.literal(true).nullable().optional(),
+    /**
+     * food-memory.md §4: the user's own numbers were used. Server-owned: a write may echo the stored
+     * note, and anything else is dropped. Strict: only these keys and bounds (Security on #857).
+     */
+    memory: z
+      .strictObject({
+        from: z.enum(['food', 'edit', 'label', 'usual', 'fix']),
+        date: z.iso.date(),
+        estimate: z.strictObject({ calories: z.int().min(0).max(20_000), proteinG: z.number().min(0).max(2_000) }),
+        /** The server's signature on a photo preview's note, checked on the save and never stored. */
+        proof: z.string().regex(/^[A-Za-z0-9_-]{43}$/).optional(),
+      })
+      .nullable()
+      .optional(),
+    /** food-memory.md §4: "Use estimate": only the literal `true`; `null` clears it. */
+    memoryDeclined: z.literal(true).nullable().optional(),
+    /** food-memory.md §4: server-only; whatever a request sends, the stored value stands. */
+    corrected: z.literal(true).nullable().optional(),
   })
   .refine((i) => (i.quantity != null) === (i.unit != null), {
     message: 'quantity and unit come together',
@@ -468,6 +492,20 @@ export type DayOffInput = z.infer<typeof DayOffInput>;
 
 export const DayOff = DayOffInput.extend(Synced);
 export type DayOff = z.infer<typeof DayOff>;
+
+/**
+ * A synced day tag (day-tags.md §2): a preset key on a date, never free text. `period` is not a
+ * key here: it never leaves the phone (§1).
+ */
+export const DayTagInput = z.object({
+  clientId: ClientId,
+  localDate: LocalDate,
+  tag: z.enum(SYNCED_DAY_TAGS),
+});
+export type DayTagInput = z.infer<typeof DayTagInput>;
+
+export const DayTag = DayTagInput.extend(Synced);
+export type DayTag = z.infer<typeof DayTag>;
 
 /** No sleep night is dated before this (sleep.md §1). */
 export const SLEEP_EARLIEST = '2010-01-01';
@@ -834,6 +872,27 @@ export const MAX_CARDIO = 4;
 /** An exercise id from the app's bundled library (`goblet-squat`); the server keeps no library. */
 export const ExerciseId = z.string().trim().min(1).max(64);
 
+/** At most this many live kept lifts per user (gym.md "Kept lifts"). */
+export const MAX_KEPT_LIFTS = 20;
+/** How far ahead of the server's clock a kept lift's `addedAt` may be (a phone clock a little fast). */
+export const KEPT_LIFT_FUTURE_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * A kept lift (gym.md "Kept lifts", 1.9): a catalogue lift the user chose to keep for later
+ * sessions. `exerciseId` and `addedAt` are fixed at create (an update ignores them). No sets or
+ * weights: the plan's week decides those. Messages name the field, never the value.
+ */
+export const KeptLiftInput = z.object({
+  clientId: ClientId,
+  // A library lift, never one of the plan's own (as for added slots; Security on #766): the plan has those already
+  exerciseId: ExerciseId.refine((id) => isCatalogLift(id) && !(SLOTS as readonly string[]).includes(id), 'A lift from the library, not one of the plan’s'),
+  addedAt: IsoDateTime.refine((at) => Date.parse(at) <= Date.now() + KEPT_LIFT_FUTURE_MS, 'Not in the future'),
+});
+export type KeptLiftInput = z.infer<typeof KeptLiftInput>;
+
+export const KeptLift = KeptLiftInput.extend(Synced);
+export type KeptLift = z.infer<typeof KeptLift>;
+
 /**
  * A set's heart-rate summary (v1.4.0, activity.md §2): numbers the phone worked out from Health
  * Connect, never raw samples. Health data: on the connector only with `health_connect`.
@@ -849,6 +908,13 @@ export const SetHeartRate = z
   })
   .refine((h) => h.avg == null || h.max == null || h.max >= h.avg, { path: ['max'], message: 'max is at least avg' });
 export type SetHeartRate = z.infer<typeof SetHeartRate>;
+
+/** gym.md "Set effort and tags" (#950): how a set felt, in three words (not RIR). */
+export const SET_EFFORTS = ['easy', 'ok', 'hard'] as const;
+export type SetEffort = (typeof SET_EFFORTS)[number];
+/** gym.md "Set effort and tags" (#950): a drop set, or a set taken to failure. A warm-up stays `warmup`. */
+export const SET_TAGS = ['drop', 'failure'] as const;
+export type SetTag = (typeof SET_TAGS)[number];
 
 /** One set as logged. `swapId`: the exercise done instead; `reps` null: not logged yet. */
 export const WorkoutSet = z.object({
@@ -869,6 +935,13 @@ export const WorkoutSet = z.object({
    * time", records and e1RM ignore it. Cleared on a warm-up by the server; omitted on a PUT keeps it.
    */
   eased: z.boolean().optional(),
+  /**
+   * #950, additive (gym.md "Set effort and tags"): how the set felt. Omitted on a PUT keeps it;
+   * cleared by the server on a warm-up and on a set that isn't done. Sent only with `setEffort`.
+   */
+  effort: z.enum(SET_EFFORTS).nullable().optional(),
+  /** #950, additive: a drop set or a set to failure. Omitted on a PUT keeps it; cleared on a warm-up. */
+  tag: z.enum(SET_TAGS).nullable().optional(),
 });
 export type WorkoutSet = z.infer<typeof WorkoutSet>;
 
@@ -928,6 +1001,10 @@ export const SwapReason = z.enum(['equipment_busy', 'equipment_missing', 'pain',
  * every slot that was done (`done`, `done_later`, `swapped`) and must be null for `skipped`. A slot
  * swapped and done later is `swapped`: its `order` shows the move. Unknown keys are stripped.
  * Messages name the field, never the value.
+ *
+ * `added: true` (1.9, gym.md "Added lifts in `slots`"): a lift added to today's session, not a plan
+ * slot. Its `exerciseId` is a catalogue lift and never one of the six plan slot ids, and it can only
+ * be `done` or `skipped` (it can't be moved or swapped). The other rules are a plan slot's.
  */
 export const SlotOutcome = z
   .object({
@@ -935,8 +1012,15 @@ export const SlotOutcome = z
     order: z.int().min(1).max(MAX_SLOTS).nullable().optional(),
     outcome: SlotOutcomeKind,
     reason: z.string().nullable().optional(),
+    added: z.boolean().optional(),
   })
   .superRefine((slot, ctx) => {
+    if (slot.added === true) {
+      if (!isCatalogLift(slot.exerciseId) || (SLOTS as readonly string[]).includes(slot.exerciseId)) {
+        ctx.addIssue({ code: 'custom', path: ['exerciseId'], message: 'An added slot names a library lift that isn’t a plan slot' });
+      }
+      if (slot.outcome !== 'done' && slot.outcome !== 'skipped') ctx.addIssue({ code: 'custom', path: ['outcome'], message: 'An added slot is done or skipped' });
+    }
     const reasons = slot.outcome === 'skipped' ? SkipReason : slot.outcome === 'swapped' ? SwapReason : null;
     if (reasons && !reasons.safeParse(slot.reason).success) {
       ctx.addIssue({ code: 'custom', path: ['reason'], message: `A ${slot.outcome} slot needs a reason: ${reasons.options.join(', ')}` });
@@ -984,7 +1068,7 @@ export type SomethingHurt = z.infer<typeof SomethingHurt>;
  * no control characters, bidi overrides or line separators (the same set the connector strips).
  */
 // eslint-disable-next-line no-control-regex -- refusing control characters is the point
-const UNSAFE_TEXT = /[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/;
+export const UNSAFE_TEXT = /[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/;
 export const ROUTINE_NAME_MAX = 60;
 export const RoutineName = z
   .string()
@@ -992,6 +1076,69 @@ export const RoutineName = z
   .min(1)
   .max(ROUTINE_NAME_MAX)
   .refine((v) => !UNSAFE_TEXT.test(v), { message: 'No control characters' });
+
+/**
+ * supersets.md §3 (#956): the lifts done paired in a session, by each set's `exerciseId` (never a
+ * `swapId`, so a swap keeps the group). At most 11 groups (22 live exercises, paired); each 2–3
+ * distinct ids, each id in one group. Every id of a **sent** group needs a done working set in the
+ * session (`supersetLiftsNotDone`); stored groups a write doesn't send are pruned instead
+ * (`pruneSupersets`), never refused.
+ */
+export const SESSION_SUPERSETS_MAX = 11;
+export const SessionSuperset = z.object({
+  exerciseIds: z
+    .array(ExerciseId)
+    .min(2)
+    .max(3)
+    .refine((ids) => new Set(ids).size === ids.length, { message: 'Each lift once in a group' }),
+});
+export type SessionSuperset = z.infer<typeof SessionSuperset>;
+export const SessionSupersets = z
+  .array(SessionSuperset)
+  .max(SESSION_SUPERSETS_MAX)
+  .superRefine((groups, ctx) => {
+    const seen = new Set<string>();
+    groups.forEach((g, i) => {
+      for (const id of g.exerciseIds) {
+        if (seen.has(id)) ctx.addIssue({ code: 'custom', path: [i, 'exerciseIds'], message: 'A lift in one group only' });
+        seen.add(id);
+      }
+    });
+  });
+
+type SetLike = { exerciseId?: unknown; warmup?: unknown; done?: unknown } | null | undefined;
+/** The `exerciseId`s that have a done working set. */
+const doneLifts = (sets: readonly SetLike[]): Set<string> =>
+  new Set(sets.filter((x): x is NonNullable<SetLike> => !!x && x.done === true && x.warmup !== true && typeof x.exerciseId === 'string').map((x) => x.exerciseId as string));
+
+/** supersets.md §3: the index of each sent group with an id that has no done working set (400 `superset_lift_not_done`). */
+export function supersetLiftsNotDone(groups: readonly SessionSuperset[], sets: readonly SetLike[]): number[] {
+  const done = doneLifts(sets);
+  return groups.flatMap((g, i) => (g.exerciseIds.every((id) => done.has(id)) ? [] : [i]));
+}
+
+/**
+ * supersets.md §3: stored groups against the sets a write leaves: each id with no done working set
+ * is dropped, then each group under 2. Anything that isn't a valid group is dropped. Never refuses.
+ */
+export function pruneSupersets(groups: unknown, sets: readonly SetLike[]): SessionSuperset[] {
+  if (!Array.isArray(groups)) return [];
+  const done = doneLifts(sets);
+  const seen = new Set<string>();
+  const out: SessionSuperset[] = [];
+  for (const g of groups) {
+    const ids = g && typeof g === 'object' && Array.isArray((g as { exerciseIds?: unknown }).exerciseIds) ? ((g as { exerciseIds: unknown[] }).exerciseIds as unknown[]) : [];
+    const kept = ids.filter((id): id is string => typeof id === 'string' && ExerciseId.safeParse(id).success && done.has(id) && !seen.has(id)).slice(0, 3);
+    if (kept.length < 2 || out.length >= SESSION_SUPERSETS_MAX) continue;
+    kept.forEach((id) => seen.add(id));
+    out.push({ exerciseIds: kept });
+  }
+  return out;
+}
+
+/** supersets.md §5: each grouped `exerciseId`'s 1-based group number, from groups already pruned. */
+export const supersetGroupOf = (groups: readonly SessionSuperset[]): Map<string, number> =>
+  new Map(groups.slice(0, SESSION_SUPERSETS_MAX).flatMap((g, i) => g.exerciseIds.map((id) => [id, i + 1] as const)));
 
 /**
  * A gym session. `sequenceNo` is the Nth session (the plan follows the sequence, not the
@@ -1023,9 +1170,31 @@ export const WorkoutSessionInput = z.object({
   /** P14 phase 2: the saved routine's clientId, with a snapshot of its name; set together. */
   routineId: Nullable(ClientId),
   routineName: Nullable(RoutineName),
+  /**
+   * training-plans.md §5, additive: the custom plan the session was done on, its day, revision and
+   * week. All four or none; never with `repeatOf` or `routineId`. `planId` is a plain documentId
+   * string, never looked up on write and read owner-first.
+   */
+  planId: Nullable(PlanDocumentId),
+  planDay: Nullable(z.string().regex(/^[a-z0-9-]{1,16}$/, 'Lowercase letters, digits and hyphens, 1–16')),
+  planRevision: Nullable(z.int().min(1).max(1_000_000)),
+  planWeekNo: Nullable(z.int().min(1).max(24)),
+  /**
+   * gym.md "Imported sessions" (#955), additive: the app the session was imported from. Write-once:
+   * only POST /api/workout-sessions/import sets it; a PUT that leaves it out keeps it.
+   */
+  importedFrom: Nullable(z.enum(['strong', 'hevy'])),
+  /** supersets.md §3 (#956), additive: the lifts done paired. A PUT that leaves it out keeps it (pruned); null clears it. */
+  supersets: Nullable(SessionSupersets),
 });
 
-export type SessionRepeatIssueCode = 'routine_name_mismatch' | 'repeat_and_routine' | 'repeat_of_self';
+/** gym.md "Imported sessions": the apps a session may be imported from. */
+export const IMPORT_SOURCES = ['strong', 'hevy'] as const;
+
+/** training-plans.md §5: the session plan fields, set together. */
+export const SESSION_PLAN_FIELDS = ['planId', 'planDay', 'planRevision', 'planWeekNo'] as const;
+
+export type SessionRepeatIssueCode = 'routine_name_mismatch' | 'repeat_and_routine' | 'repeat_of_self' | 'plan_fields_mismatch';
 
 /**
  * gym-repeats.md §1: the rules across the repeat fields, on the row as it will be stored (a create's
@@ -1036,9 +1205,22 @@ export function sessionRepeatIssues(row: {
   repeatOf?: unknown;
   routineId?: unknown;
   routineName?: unknown;
+  planId?: unknown;
+  planDay?: unknown;
+  planRevision?: unknown;
+  planWeekNo?: unknown;
 }): Array<{ path: string[]; message: string; code: SessionRepeatIssueCode }> {
   const out: ReturnType<typeof sessionRepeatIssues> = [];
   const set = (v: unknown) => v !== null && v !== undefined;
+  // training-plans.md §5: the plan fields all four or none, and never on a repeat or a routine session
+  const planSet = SESSION_PLAN_FIELDS.filter((key) => set(row[key]));
+  if (planSet.length > 0 && planSet.length < SESSION_PLAN_FIELDS.length) {
+    const missing = SESSION_PLAN_FIELDS.find((key) => !set(row[key]))!;
+    out.push({ path: [missing], message: 'planId, planDay, planRevision and planWeekNo come together', code: 'plan_fields_mismatch' });
+  }
+  if (planSet.length > 0 && (set(row.repeatOf) || set(row.routineId))) {
+    out.push({ path: ['planId'], message: 'A plan session is not a repeat or a routine session', code: 'plan_fields_mismatch' });
+  }
   if (set(row.routineId) !== set(row.routineName)) {
     out.push({ path: [set(row.routineId) ? 'routineName' : 'routineId'], message: 'routineId and routineName come together', code: 'routine_name_mismatch' });
   }
@@ -1052,7 +1234,14 @@ export function sessionRepeatIssues(row: {
 }
 export type WorkoutSessionInput = z.input<typeof WorkoutSessionInput>;
 
-export const WorkoutSession = WorkoutSessionInput.extend(Synced);
+export const WorkoutSession = WorkoutSessionInput.extend({
+  ...Synced,
+  /**
+   * gym.md `setsRev`, server-owned: +1 on every write that changes `sets` (an app PUT with `sets`, the
+   * connector's past-set tools, their undo), never on a heart-rate patch. A row from before it reads 0.
+   */
+  setsRev: z.int().min(0).nullable().optional(),
+});
 export type WorkoutSession = z.infer<typeof WorkoutSession>;
 
 /** At most this many live gyms per owner ("My gyms"). */
@@ -1125,6 +1314,30 @@ export type GymPlates = z.infer<typeof GymPlates>;
 /** `available`, as the server stores it: high to low. */
 export const sortedPlates = (available: readonly number[]): number[] => [...available].sort((a, b) => b - a);
 
+/** gym.md "Setup notes": one note per lift per gym, and at most this many on a gym. */
+export const SETUP_NOTE_MAX = 80;
+export const SETUP_NOTES_MAX = 150;
+
+/**
+ * gym.md "Setup notes": how the user sets up each lift's machine at this gym ("Seat 4 · pin 7").
+ * Keys are a closed set (a library exercise, a swap or a catalogue lift: never `__proto__` or a
+ * free key); each note is trimmed, 1–80 characters, one plain line (no UNSAFE_TEXT character).
+ */
+export const SetupNote = z
+  .string()
+  .trim()
+  .min(1)
+  .max(SETUP_NOTE_MAX)
+  // Control, zero-width and bidi characters and line separators (the RoutineName set): one plain line
+  .refine((s) => !UNSAFE_TEXT.test(s), 'One plain line');
+export const SetupNotes = z
+  .record(
+    z.string().refine((id) => isLiftId(id), 'Not a library lift'),
+    SetupNote,
+  )
+  .refine((m) => Object.keys(m).length <= SETUP_NOTES_MAX, `At most ${SETUP_NOTES_MAX} notes`);
+export type SetupNotes = z.infer<typeof SetupNotes>;
+
 /**
  * "My gyms": a gym the user trains at. `location` is free text (no coordinates); `monthlyCost`
  * needs a `currency` (checked by the gym route rules, since a refinement here wouldn't survive
@@ -1147,6 +1360,8 @@ export const GymInput = z.object({
   notes: Nullable(z.string().trim().max(500)),
   /** v1.5, additive: plates and plate-loaded machines (gym.md "Plates"); a PUT without it leaves it as is. */
   plates: Nullable(GymPlates),
+  /** Additive: a setup note per lift (gym.md "Setup notes"); a PUT without it leaves it as is. */
+  setupNotes: Nullable(SetupNotes),
 });
 export type GymInput = z.input<typeof GymInput>;
 
@@ -1188,6 +1403,27 @@ export const UserRecipeIngredient = z.object({
  * on every per-user input; the values are strict. `estimate` is the server's and isn't sent;
  * `reestimate` is a write-only flag on a `PUT`, handled by the server.
  */
+/**
+ * recipe-equipment.md §1 (#959), additive: what a recipe needs (`[]` no cooking, null not known), how
+ * many days it keeps in the fridge (0 eat fresh) and whether it freezes. Writes take the list only.
+ */
+export const RECIPE_KEEPS_MAX_DAYS = 7;
+export const RecipeEquipment = z
+  .array(z.enum(EQUIPMENT))
+  .max(EQUIPMENT.length)
+  .refine((e) => new Set(e).size === e.length, 'Each once');
+const RecipeKeepingFields = {
+  equipment: Nullable(RecipeEquipment),
+  keepsDays: Nullable(z.int().min(0).max(RECIPE_KEEPS_MAX_DAYS)),
+  freezes: Nullable(z.boolean()),
+};
+/** The read side (§1): any string in `equipment`, all three nullish, so a newer value or a cached row never fails a parse. */
+export const RecipeKeepingRead = {
+  equipment: z.array(z.string().max(40)).max(EQUIPMENT.length * 2).nullish(),
+  keepsDays: z.number().nullish(),
+  freezes: z.boolean().nullish(),
+};
+
 export const UserRecipeInput = z.object({
   clientId: ClientId,
   title: z.string().trim().min(1).max(L.title),
@@ -1211,13 +1447,14 @@ export const UserRecipeInput = z.object({
       .max(L.proteinPerServing)
       .refine((n) => Math.abs(Math.round(n * 10) / 10 - n) < 1e-9, 'At most 1 decimal')
   ),
+  ...RecipeKeepingFields,
 });
 export type UserRecipeInput = z.input<typeof UserRecipeInput>;
 
 /** The last estimate of a user recipe's numbers (server-owned). */
 export const UserRecipeEstimate = z.object({ status: z.enum(['done', 'low', 'failed']), at: IsoDateTime });
 
-export const UserRecipe = UserRecipeInput.extend({ ...Synced, estimate: UserRecipeEstimate.nullable().optional() });
+export const UserRecipe = UserRecipeInput.extend({ ...Synced, estimate: UserRecipeEstimate.nullable().optional(), ...RecipeKeepingRead });
 export type UserRecipe = z.infer<typeof UserRecipe>;
 
 /**
@@ -1266,6 +1503,7 @@ export const Recipe = z.object({
   caloriesPerServing: z.int().positive(),
   proteinPerServing: z.number().min(0),
   tags: z.array(RecipeTag),
+  ...RecipeKeepingRead,
 });
 export type Recipe = z.infer<typeof Recipe>;
 
@@ -1291,6 +1529,14 @@ export const BirthDate = LocalDate.superRefine((value, ctx) => {
     ctx.addIssue({ code: 'custom', message: `Age must be ${MIN_AGE}–${MAX_AGE}` });
   }
 });
+
+/**
+ * The push-up ladder's six surfaces, easiest first (profile.md `pushupRung`, gym-extras.md §2): the
+ * one list of ids and their order. The app keeps its own copy of the names and where the hands go.
+ */
+export const PUSHUP_RUNGS = ['wall', 'counter', 'desk', 'bench', 'knees', 'floor'] as const;
+export const PushupRungSchema = z.enum(PUSHUP_RUNGS);
+export type PushupRung = z.infer<typeof PushupRungSchema>;
 
 const ProfileBase = z.object({
   heightCm: z.number().min(100).max(250),
@@ -1342,10 +1588,75 @@ const ProfileBase = z.object({
    * 1,000, or null (= 8,000). Left out of a PUT: unchanged. Never coerced.
    */
   stepRampCap: Nullable(z.int().min(6000).max(12000).multipleOf(1000)),
+  /**
+   * The push-up ladder's surface (profile.md `pushupRung`): one of PUSHUP_RUNGS, or null (not chosen;
+   * the app starts at the wall). Left out of a PUT: unchanged. The app sends it only with the
+   * `pushupRung` flag.
+   */
+  pushupRung: Nullable(PushupRungSchema),
+  /**
+   * maintenance.md §1 (#958): the goal (absent or null reads as `'lose'`) and the steady band's
+   * centre. Left out of a PUT: unchanged. The app sends them only with `maintenanceGoal`.
+   */
+  goal: Nullable(z.enum(GOALS)),
+  maintainWeightKg: Nullable(WeightKg),
 });
 
 /** The stored profile's fields: `formulaBasis` is always set. */
 const ProfileFields = ProfileBase.extend({ formulaBasis: FormulaBasisSchema });
+
+/** preferences.md §1: the synced preferences' keys and values. Device-only settings are never here. */
+export const GYM_DAY_LAYOUTS = ['list', 'one-at-a-time', 'swipe'] as const;
+const PREFERENCE_VALUES = {
+  showBothUnits: z.boolean(),
+  gymDayLayout: z.enum(GYM_DAY_LAYOUTS),
+  warmupSets: z.enum(['auto', 'off']),
+  tickVibrate: z.boolean(),
+  musicButtons: z.boolean(),
+  checkInLine: z.boolean(),
+};
+export const PREFERENCE_KEYS = Object.keys(PREFERENCE_VALUES) as Array<keyof typeof PREFERENCE_VALUES>;
+/**
+ * preferences.md §2: a strict object, every key optional; a key left out is "not set". An unknown
+ * key (a device-only setting included), a wrong type or a value off the list is a 400.
+ */
+export const Preferences = z.strictObject({
+  showBothUnits: PREFERENCE_VALUES.showBothUnits.optional(),
+  gymDayLayout: PREFERENCE_VALUES.gymDayLayout.optional(),
+  warmupSets: PREFERENCE_VALUES.warmupSets.optional(),
+  tickVibrate: PREFERENCE_VALUES.tickVibrate.optional(),
+  musicButtons: PREFERENCE_VALUES.musicButtons.optional(),
+  checkInLine: PREFERENCE_VALUES.checkInLine.optional(),
+});
+export type Preferences = z.infer<typeof Preferences>;
+/** A PATCH's `preferences`: the same keys, each also `null` (clears it back to not set). */
+export const PreferencesPatch = z.strictObject({
+  showBothUnits: PREFERENCE_VALUES.showBothUnits.nullable().optional(),
+  gymDayLayout: PREFERENCE_VALUES.gymDayLayout.nullable().optional(),
+  warmupSets: PREFERENCE_VALUES.warmupSets.nullable().optional(),
+  tickVibrate: PREFERENCE_VALUES.tickVibrate.nullable().optional(),
+  musicButtons: PREFERENCE_VALUES.musicButtons.nullable().optional(),
+  checkInLine: PREFERENCE_VALUES.checkInLine.nullable().optional(),
+});
+/** preferences.md §2: when the server last wrote each key (server-set, read-only). */
+export const PreferencesUpdatedAt = z.record(z.string(), IsoDateTime);
+
+/**
+ * The profile **answer**'s `preferences` (App 2 on #894): lenient, so a key a later server adds, or a
+ * value off a list, never fails an older app's parse of the whole profile (it would stop sending
+ * profile changes). Unknown keys pass through untouched; a bad value under a known key reads as not
+ * set. Input stays strict: {@link Preferences} and {@link PreferencesPatch}.
+ */
+export const PreferencesAnswer = z.looseObject({
+  showBothUnits: PREFERENCE_VALUES.showBothUnits.optional().catch(undefined),
+  gymDayLayout: PREFERENCE_VALUES.gymDayLayout.optional().catch(undefined),
+  warmupSets: PREFERENCE_VALUES.warmupSets.optional().catch(undefined),
+  tickVibrate: PREFERENCE_VALUES.tickVibrate.optional().catch(undefined),
+  musicButtons: PREFERENCE_VALUES.musicButtons.optional().catch(undefined),
+  checkInLine: PREFERENCE_VALUES.checkInLine.optional().catch(undefined),
+});
+/** The answer's per-key times, as leniently: any string under any key. */
+export const PreferencesUpdatedAtAnswer = z.record(z.string(), z.string());
 
 /** A calorie target, when set, is at least the floor for the formula basis (1,500 / 1,200 / 1,350). */
 const calorieTargetAboveFloor = (
@@ -1374,6 +1685,8 @@ type FormulaBasis = z.infer<typeof FormulaBasisSchema>;
  */
 export const ProfileInput = ProfileBase.extend({
   formulaBasis: FormulaBasisSchema.optional(),
+  /** preferences.md §2: replaces the object when sent (no client does); left out, it's kept. */
+  preferences: Preferences.optional(),
   /**
    * @deprecated Use `formulaBasis`. Accepted on write for one release; removed once the app sends
    * `formulaBasis` (docs/contracts/profile.md).
@@ -1396,7 +1709,13 @@ export type ProfileInput = z.infer<typeof ProfileInput>;
  * the deprecated `sex` is not accepted here. The calorie floor depends on the formula basis, so the
  * server checks it against the stored profile merged with the patch.
  */
-export const ProfilePatchInput = ProfileBase.extend({ formulaBasis: FormulaBasisSchema }).partial().strict();
+export const ProfilePatchInput = ProfileBase.extend({
+  formulaBasis: FormulaBasisSchema,
+  /** preferences.md §2: merged by key; `null` for a key clears it. `preferences: null` is a 400. */
+  preferences: PreferencesPatch,
+})
+  .partial()
+  .strict();
 export type ProfilePatchInput = z.infer<typeof ProfilePatchInput>;
 /** @deprecated The write type with the deprecated `sex`; the same as {@link ProfileInput}. */
 export type ProfileWriteInput = ProfileInput;
@@ -1422,6 +1741,22 @@ export const Profile = ProfileFields.extend({
   sex: FormulaBasisSchema.optional(),
   /** Connected apps may read this user's data (the separate sharing consent); set by PUT /api/me/mcp-sharing. */
   mcpSharing: z.boolean().optional(),
+  /**
+   * `mcp` while the push-up surface is one Claude set (`set_pushup_rung`), else null (profile.md
+   * `pushupRung`). Server-owned: ignored in any write, cleared by the app's next write of the rung.
+   * Optional so older fixtures still compile.
+   */
+  pushupRungBy: z.literal('mcp').nullable().optional(),
+  /**
+   * preferences.md §2: always sent by the server (`{}` when none is set); optional for older
+   * fixtures. Lenient (App 2 on #894): a later key or value never fails an older app's parse.
+   */
+  preferences: PreferencesAnswer.optional().catch(undefined),
+  preferencesUpdatedAt: PreferencesUpdatedAtAnswer.optional().catch(undefined),
+  /** maintenance.md §1: lenient, so a later goal never fails an older app's parse (it reads as lose). */
+  goal: z.enum(GOALS).nullable().optional().catch(null),
+  /** maintenance.md §1: server-set on each switch to maintain; not writable. */
+  maintainSince: LocalDate.nullable().optional(),
 })
   .partial({ favoriteRecipes: true })
   .superRefine(calorieTargetAboveFloor);

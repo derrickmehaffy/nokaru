@@ -13,6 +13,7 @@ jest.mock('../../src/services/ledger', () => {
   return { ...actual, reserve: jest.fn(actual.reserve) };
 });
 import { ownedWriters } from '../../src/lib/mcp-write';
+import { offWrite } from '../../src/lib/mcp-tool-areas';
 import { localDateOf } from '../../src/shared/dates';
 import type { AccessGrant } from '../../src/plugins/end-users-mcp/server/services/tokens';
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
@@ -69,8 +70,8 @@ describe('the meal tools follow the levels (C1)', () => {
       for (const prop of Object.values(tools[name].inputSchema.properties) as Array<{ type?: string }>) expect(prop.type).not.toBe('array');
     }
     expect(Object.keys(tools.delete_meal.inputSchema.properties)).toEqual(['documentId']);
-    // No undo tool, no bulk tool
-    expect(Object.keys(tools).filter((n) => /undo|bulk|all_meals/.test(n))).toEqual([]);
+    // No meal undo tool, no bulk tool: the one undo listed is the live gym set's (gym: write, mcp-one-connector.md §1)
+    expect(Object.keys(tools).filter((n) => /undo|bulk|all_meals/.test(n))).toEqual(['undo_last']);
   });
 
   it.each([
@@ -79,9 +80,10 @@ describe('the meal tools follow the levels (C1)', () => {
   ])('%s: update_meal and delete_meal called by name change nothing (security C8 test 2)', async (_name, areas) => {
     const meal = await mealOf(alice);
     const { raw } = await issueGrant(alice, areas);
-    errorOf(await callTool(raw, 'update_meal', { documentId: meal.documentId, calories: 1 }));
-    errorOf(await callTool(raw, 'delete_meal', { documentId: meal.documentId }));
-    errorOf(await callTool(raw, 'log_meal', { clientId: randomUUID(), text: 'toast' }));
+    // mcp-one-connector.md §4: the same fixed answer for each, before any argument or row is looked at
+    expect(errorOf(await callTool(raw, 'update_meal', { documentId: meal.documentId, calories: 1 }))).toBe(offWrite('meals'));
+    expect(errorOf(await callTool(raw, 'delete_meal', { documentId: meal.documentId }))).toBe(offWrite('meals'));
+    expect(errorOf(await callTool(raw, 'log_meal', { clientId: randomUUID(), text: 'toast' }))).toBe(offWrite('meals'));
     const after = await q(MEAL).findOne({ where: { id: meal.id } });
     expect(after).toMatchObject({ calories: 300, deletedAt: null, lastEditedBy: null });
     expect(calls).toHaveLength(0);
@@ -192,7 +194,7 @@ describe('log_meal at the user’s monthly AI cap (#287, real ledger)', () => {
 });
 
 describe('update_meal (req. 12, 13)', () => {
-  it('a hand edit: totals kept as sent, items untouched, no longer exact, the marker and an exact snapshot; no model call, no ledger row', async () => {
+  it('a hand edit: totals kept as sent, the one item fixed by hand (food-memory.md §6), no longer exact, the marker and an exact snapshot; no model call, no ledger row', async () => {
     const u = await seedUser('Edit Meal');
     const meal = await mealOf(u, { estimateExact: true });
     const { raw, grantId } = await issueGrant(u, WRITE_ALL);
@@ -200,7 +202,7 @@ describe('update_meal (req. 12, 13)', () => {
     const out = okOf(await callTool(raw, 'update_meal', { documentId: meal.documentId, calories: 350, proteinG: 20.5, description: 'Big soup' }));
     expect(out).toMatchObject({ documentId: meal.documentId, status: 'updated', calories: 350, proteinG: 20.5 });
     const after = await q(MEAL).findOne({ where: { id: meal.id } });
-    expect(after).toMatchObject({ calories: 350, proteinG: 20.5, description: 'Big soup', estimateExact: false, lastEditedBy: 'mcp', byClient: 'claude.ai', items: meal.items });
+    expect(after).toMatchObject({ calories: 350, proteinG: 20.5, description: 'Big soup', estimateExact: false, lastEditedBy: 'mcp', byClient: 'claude.ai', items: [{ ...meal.items[0], calories: 350, proteinG: 20.5, fixed: 'hand' }] });
     const change = await q(CHANGE).findOne({ where: { entryDocumentId: meal.documentId, tool: 'update_meal' } });
     expect(change).toMatchObject({ grantId, type: 'meal' });
     expect(change.snapshot).toMatchObject({ calories: 300, proteinG: 12, description: 'Soup', slot: 'lunch', estimateExact: true, deletedAt: null, lastEditedBy: null });

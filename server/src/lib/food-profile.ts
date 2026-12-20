@@ -1,0 +1,114 @@
+import type { Core } from '@strapi/strapi';
+
+import { FOOD_PROFILE_FIELD_NAMES, FoodProfileAnswers, type FoodProfile, type FoodProfilePatch } from '../shared/food-profile';
+import { acquireLocalLock, sharedLockInTransaction } from './owner-lock';
+
+/**
+ * The food profile (docs/contracts/food-profile.md): one row per user, owner-only. The server stores
+ * and returns it; it never ranks. The answers are private user text: never logged (counts only).
+ */
+export const FOOD_PROFILE = 'api::food-profile.food-profile';
+
+/**
+ * NOKARU_FOOD_PROFILE (§6): the feature is announced (`foodProfile: true`) and its endpoints answer
+ * only while it's set. It stays unset until Site's "Food preferences" privacy line is live (§8.5), so
+ * nothing is stored before the privacy page says so. Read on every request: no restart to turn it on.
+ */
+export const foodProfileOn = (env: NodeJS.ProcessEnv = process.env): boolean => /^(1|true|yes|on)$/i.test((env.NOKARU_FOOD_PROFILE ?? '').trim());
+
+type Row = { id: number; answeredAt: string | Date | null; updatedAt: string | Date } & Record<string, unknown>;
+
+const SELECT = ['id', ...FOOD_PROFILE_FIELD_NAMES, 'answeredAt', 'updatedAt'];
+
+const iso = (v: string | Date) => new Date(v).toISOString();
+
+/** The row as the app reads it (§2): every field, `null` for a skipped one. */
+const profileOf = (row: Row): FoodProfile => {
+  const out: Record<string, unknown> = {};
+  for (const name of FOOD_PROFILE_FIELD_NAMES) out[name] = row[name] ?? null;
+  return { ...(out as FoodProfileAnswers), answeredAt: row.answeredAt ? iso(row.answeredAt) : null, updatedAt: iso(row.updatedAt) };
+};
+
+const read = async (strapi: Core.Strapi, userId: number): Promise<Row | null> =>
+  (await strapi.db.query(FOOD_PROFILE).findOne({ where: { ownerId: userId }, select: SELECT })) as Row | null;
+
+export async function getFoodProfile(strapi: Core.Strapi, userId: number): Promise<FoodProfile | null> {
+  const row = await read(strapi, userId);
+  return row ? profileOf(row) : null;
+}
+
+/** The owner's write lock: on this instance and, on Postgres, across instances, until the transaction ends. */
+async function withProfileLock<T>(strapi: Core.Strapi, userId: number, body: () => Promise<T>): Promise<T> {
+  const key = `food-profile:${userId}`;
+  const release = await acquireLocalLock(key);
+  try {
+    return await strapi.db.transaction(async ({ trx, onCommit, onRollback }: { trx: unknown; onCommit(cb: () => void): void; onRollback(cb: () => void): void }) => {
+      await sharedLockInTransaction(strapi, trx, key);
+      onCommit(release);
+      onRollback(release);
+      return body();
+    });
+  } catch (error) {
+    release();
+    throw error;
+  }
+}
+
+/** The database's unique index refused a second row for the owner (SQLite or Postgres). */
+const isOwnerConflict = (error: unknown): boolean => {
+  const e = error as { code?: string; message?: string } | null;
+  if (!e || typeof e !== 'object') return false;
+  return e.code === 'SQLITE_CONSTRAINT_UNIQUE' || e.code === '23505' || /UNIQUE constraint failed|duplicate key/i.test(e.message ?? '');
+};
+
+export type PatchOutcome = { ok: true; profile: FoodProfile | null } | { ok: false; issues: Array<{ path: PropertyKey[]; code: string }> };
+
+/**
+ * `PATCH` (§4), already parsed: read, merge the fields sent (an array replaced whole), validate the
+ * merged answers, write, in one transaction under the owner's lock. `finished` sets `answeredAt` from
+ * the server's clock. `{}` changes nothing, and with no profile creates nothing (answers null).
+ */
+async function applyOnce(strapi: Core.Strapi, userId: number, patch: FoodProfilePatch, now: Date): Promise<PatchOutcome> {
+  return withProfileLock(strapi, userId, async () => {
+    const held = await read(strapi, userId);
+    const { finished, ...fields } = patch;
+    const changed = Object.keys(fields).length > 0 || finished === true;
+    if (!changed) return { ok: true, profile: held ? profileOf(held) : null };
+
+    const merged: Record<string, unknown> = {};
+    for (const name of FOOD_PROFILE_FIELD_NAMES) merged[name] = name in fields ? (fields as Record<string, unknown>)[name] : (held?.[name] ?? null);
+    const valid = FoodProfileAnswers.safeParse(merged);
+    if (!valid.success) return { ok: false, issues: valid.error.issues };
+
+    const data: Record<string, unknown> = { ...valid.data };
+    if (finished) data.answeredAt = now;
+    if (held) {
+      await strapi.db.query(FOOD_PROFILE).update({ where: { id: held.id }, data });
+    } else {
+      await strapi.db.query(FOOD_PROFILE).create({ data: { ...data, owner: userId, ownerId: userId } });
+    }
+    const saved = await read(strapi, userId);
+    return { ok: true, profile: saved ? profileOf(saved) : null };
+  });
+}
+
+/**
+ * `PATCH` with the race rule of §2: when two first patches race and the database refuses the second
+ * row (the unique `ownerId`), the loser re-reads and applies its patch to the winner's row. The lock
+ * makes that rare; the unique index makes a second row impossible.
+ */
+export async function patchFoodProfile(strapi: Core.Strapi, userId: number, patch: FoodProfilePatch, now = new Date()): Promise<PatchOutcome> {
+  try {
+    return await applyOnce(strapi, userId, patch, now);
+  } catch (error) {
+    if (!isOwnerConflict(error)) throw error;
+    return applyOnce(strapi, userId, patch, now);
+  }
+}
+
+/** `DELETE` (§4): a hard delete of the owner's row, not a tombstone. Nothing there is fine. */
+export async function deleteFoodProfile(strapi: Core.Strapi, userId: number): Promise<void> {
+  await withProfileLock(strapi, userId, async () => {
+    await strapi.db.query(FOOD_PROFILE).deleteMany({ where: { ownerId: userId } });
+  });
+}

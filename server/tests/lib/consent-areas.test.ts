@@ -1,8 +1,20 @@
 /** levelsFromForm (M7a slice 1b): what a consent form grants, failing closed. */
 import { WRITE_OFFER, levelsFromForm, type ConsentArea } from '../../src/plugins/end-users-mcp/server/lib/consent-areas';
-import { CONSENT_AREAS, HEALTH_AREAS } from '../../src/lib/mcp-areas';
+import { HEALTH_AREAS } from '../../src/lib/mcp-areas';
 
-const areas = CONSENT_AREAS as ConsentArea[];
+/**
+ * The plugin's per-area screen, with the areas the app offered on it before the plain consent
+ * (mcp-one-connector.md §2): the plugin still supports a per-area screen for any app that registers one.
+ */
+const areas: ConsentArea[] = [
+  { key: 'meals', label: 'meals', highest: 'write', health: false },
+  { key: 'weights', label: 'weight', highest: 'write', health: false },
+  { key: 'gym', label: 'gym', highest: 'write', health: false },
+  { key: 'steps', label: 'steps', highest: 'read', health: false },
+  { key: 'targets', label: 'targets', highest: 'read', health: false },
+  { key: 'health_connect', label: 'Health Connect data', highest: 'read', health: true, field: 'include_health_connect' },
+  { key: 'hurt_reports', label: 'hurt notes', highest: 'read', health: true, field: 'area_hurt_reports' },
+];
 
 describe('levelsFromForm', () => {
   it('the "Read only" preset: non-health read, health none, whatever the radios say', () => {
@@ -34,6 +46,6 @@ describe('levelsFromForm', () => {
     const out = levelsFromForm({ area_hurt_reports: 'write', include_health_connect: '1' }, areas, 'allow_all', WRITE_OFFER);
     for (const a of areas.filter((x) => !x.health)) expect(out[a.key]).toBe(a.highest);
     expect(out).toMatchObject({ hurt_reports: 'none', health_connect: 'read' });
-    expect(levelsFromForm({ area_weights: 'write', area_gym: 'write' }, areas, 'allow_custom', WRITE_OFFER)).toMatchObject({ weights: 'write', gym: 'none' });
+    expect(levelsFromForm({ area_weights: 'write', area_steps: 'write' }, areas, 'allow_custom', WRITE_OFFER)).toMatchObject({ weights: 'write', steps: 'none' });
   });
 });

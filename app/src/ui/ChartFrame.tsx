@@ -25,6 +25,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, fonts, label, sectionLabel } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
+import { spokenText } from '@/units/display';
 
 /** From this font scale the range switch gets its own row under the title (QA on #108). */
 export const RANGE_STACK_FONT_SCALE = 1.3;
@@ -41,8 +42,10 @@ export interface ChartRow {
   key: string;
   /** "Nov 12", "Week of Nov 30", "Back". */
   label: string;
-  /** "96.5 kg", "8,200 steps". */
+  /** "66.5 kg", "8,200 steps". */
   value: string;
+  /** What a screen reader says for `value`, when it isn't the text (units in words); else the text, brackets never read. */
+  spoken?: string;
 }
 
 export const chartFrameCopy = {
@@ -108,7 +111,6 @@ export function ChartFrame<K extends string>({
                   accessibilityLabel={ranges.optionLabel ? ranges.optionLabel(r) : r.title}
                   accessibilityState={{ checked: on }}
                   onPress={() => ranges.onChange(r.key)}
-                  hitSlop={8}
                   style={[styles.option, on && { backgroundColor: t.surfaceHi }]}
                 >
                   <Text style={[label, { color: on ? t.text : t.muted, fontFamily: on ? fonts.body600 : fonts.body500 }]}>{r.label}</Text>
@@ -152,7 +154,7 @@ export function ChartFrame<K extends string>({
             <Text style={[body, { color: t.muted }]}>{chartFrameCopy.empty}</Text>
           ) : (
             rows.map((r) => (
-              <View key={r.key} accessible accessibilityLabel={`${r.label}, ${r.value}`} style={[styles.row, { borderColor: t.border }]}>
+              <View key={r.key} accessible accessibilityLabel={`${r.label}, ${r.spoken ?? spokenText(r.value)}`} style={[styles.row, { borderColor: t.border }]}>
                 <Text style={[body, { color: t.muted, flexShrink: 1 }]}>{r.label}</Text>
                 <Text style={[body, { color: t.text, fontFamily: fonts.body600, flexShrink: 1, textAlign: 'right' }]}>{r.value}</Text>
               </View>
@@ -171,7 +173,8 @@ const styles = StyleSheet.create({
   head: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
   headStacked: { flexDirection: 'column', alignItems: 'flex-start' },
   switch: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, borderRadius: radii.full, padding: 4 },
-  option: { minHeight: 32, minWidth: 44, paddingHorizontal: 12, borderRadius: radii.full, alignItems: 'center', justifyContent: 'center' },
+  // 48 dp, the tap target itself (UX deep dive A1: 32 dp plus hitSlop measured 32 to TalkBack)
+  option: { minHeight: 48, minWidth: 48, paddingHorizontal: 12, borderRadius: radii.full, alignItems: 'center', justifyContent: 'center' },
   toggle: { minHeight: 48, minWidth: 48, flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start' },
   list: { gap: 0 },
   row: { flexDirection: 'row', justifyContent: 'space-between', gap: 12, paddingVertical: 10, borderTopWidth: StyleSheet.hairlineWidth, flexWrap: 'wrap' },

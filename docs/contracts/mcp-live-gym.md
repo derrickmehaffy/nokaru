@@ -47,6 +47,15 @@ A new owner-scoped type in the `gym` area. The app `PUT`s it whole.
 - **Only ids and numbers.** There's no gym name, no location, no notes and no free text.
   `exerciseId` is a **closed set**: a library id, or `"user"` for an exercise outside the library,
   which the tools call "this exercise". Anything else is 400.
+- **`variant`** (optional, since 1.9.1; App 2's #817) on `current`, `next` and each `exercises[]`
+  entry: the variant of the slot's lift the user is actually doing, e.g. lying rather than seated
+  leg curl. Sent only when it differs from `exerciseId`; the same closed set but never `"user"`
+  (400 otherwise). The tools **say its name in place of `exerciseId`'s** wherever they name the lift
+  ("Next: …", "Moved … to later", the `set_done` and other answers, and the `exercise` field of
+  `current` and `next`, which also carry `variant`). Every key, ref, match and count stays
+  `exerciseId`. An older app never sends it. An older server refuses a snapshot carrying it
+  (the strict schema), so app-config announces `liveVariant: true` (a literal) and the app sends
+  `variant` only when the last app-config it read says so, as it gates `accepts` on `voiceControl`.
 - **The shapes are shared** (`LiveSnapshot` in `@nokaru/shared`), with the bounds of `WorkoutSet`:
   reps 0–50, weight 0–2000, the unit enum, `setIndex` below 60.
 - **`setIndex` is a stable per-exercise key chosen by the app** (App 1), not the saved set's index.
@@ -65,7 +74,7 @@ A new owner-scoped type in the `gym` area. The app `PUT`s it whole.
 - **The PUT answers `{ voice: true | false }`:** true when the user holds a live grant with
   `gym: write`. The app polls (§4) only then. The app handles each answer:
   - `200 { voice }`;
-  - 409 `stale_snapshot`: a newer one is already there, so nothing to do;
+  - 409 `stale_snapshot`: a newer one is already there, so nothing to do. Its `details.heldVersion` is the version the server holds, so the app can resume at `heldVersion + 1` (App 1 on #803);
   - 409 `held_by_other_session`: a newer session took over (below). This phone stops publishing
     and polling for this session, and says "Voice logging is on your other session".
 - **Stale:** a snapshot not updated for **3 hours** reads as closed, everywhere.
@@ -79,6 +88,77 @@ A new owner-scoped type in the `gym` area. The app `PUT`s it whole.
   A phone that opened no session never publishes.
 - **Publishing goes through the outbox** as one coalesced update, so an offline phone sends only
   the newest snapshot. Coalescing never reorders, so the version check holds.
+
+### 2a. Each lift's own unit (preferences.md §5, PM option A, 2026-12-18)
+
+A spoken lift weight is in the lift's stored unit, what's on the bar, whatever the user's system.
+Today the snapshot has one `units`, and the app converts every planned weight into it, so a lift
+logged in lb reads as kg for a metric user. With this change, each lift can say its own unit.
+
+**The field.** `unit` (`lb` or `kg`), optional, on each `exercises[]` entry, on `current` and on
+`next`:
+- **It's the lift's card unit** (the draft exercise's `unit`, App 1). When present, **all of that
+  lift's weights are in it, unconverted**: its `exercises[].sets`, and `current` or `next` when they
+  are that lift. A lift's entries never disagree: `current.unit` and `next.unit` equal the `unit` of
+  their lift's `exercises[]` entry when both are sent (400 `invalid_snapshot` otherwise).
+- **Absent, the lift's weights are in `units`**, as today. A snapshot may mix: lifts with `unit`
+  and lifts without are both accepted, each read by its own rule (QA 3).
+- `units` stays the user's system, for everything that isn't a lift weight.
+
+**The gate.** The snapshot schema is strict, so an older server refuses a snapshot with `unit`.
+App-config announces `liveLiftUnit: true` (a literal), and the app sends `unit` only when the last
+app-config it read says so, as it gates `variant` on `liveVariant`.
+
+**What the tools say:**
+- Each lift's weights in its own `unit` ("8 at 45 pounds"), never both units, never converted.
+- **A spoken weight** (`log_set`'s or `set_next_weight`'s `weight`, with or without `unit`):
+  - **No `unit`** means the lift's unit (today: `units`).
+  - **The same unit as the lift's:** said and sent as today.
+  - **Another unit:** the command carries the weight and unit as said, and the phone converts and
+    snaps it to the lift's unit and its plates or steps, as the card does (`applySetDone`,
+    `snapToLift`), so a lift's sets stay in one unit (App 1). The answer says both figures once:
+    "20 kilograms, that's about 44 pounds" (PM). It never says "logged as" here: the server answers
+    before the phone snaps, so it can't know the stored figure yet. Its figure is the plain conversion
+    rounded to a whole number (20 kg is 44.09 lb, so "about 44"), not to the lift's step, and the
+    exact figure follows once applied (below). The phone's echo rule is unchanged: a weight
+    equal to the shown one converted back is logged as shown.
+  - **The exact figure, once applied** (App 1, Security): a plate-loaded lift snaps to totals its
+    plates can make, which no single step describes, so only the phone knows the saved weight. Once
+    the phone has applied the command (it shows in the next snapshot, in the lift's `unit`), the next
+    answer starts with the stored figure once: "Logged as 45 pounds." So what's heard last is what's
+    saved. A command the phone refuses is said as refused, as today.
+  - **Bounds:** the spoken weight and its unit are checked as any set's are (the unit enum, weight
+    0–2000), both in the tool's input and in the queued command (Security).
+  - **The plausibility check** (25% or a tenfold slip) compares in the lift's unit, after
+    converting the spoken weight. **Across units, its question names the spoken figure once, with
+    its conversion, and the plan in the lift's unit**, never converting the plan into the spoken
+    unit (PM, QA 3): "You said 20 kilograms, about 44 pounds. That's well above the planned 25
+    pounds. Log it?" (today it says "90 kilograms, not 20.41 kilograms?"). When the units match,
+    it's as today: "90 pounds, not 9?".
+- **Projection:** a pending `set_weight` is held in the unit it was sent; `workout_status` and a
+  later `log_set` with no weight convert it to the lift's unit for their answer, as the phone will.
+
+**Compatibility.** An older app sends no `unit`, so answers are as today. An older server never sees
+it (the gate). Nothing stored changes: the finished session's sets already carry their own `unit`.
+
+**Tests (server PR):**
+- A snapshot with `unit` on a lift: answers say that lift in its unit, another lift in `units`.
+- `current.unit` or `next.unit` disagreeing with its lift's entry: 400 `invalid_snapshot`.
+- No `unit` anywhere: every answer is unchanged (pinned against today's templates).
+- A spoken `log_set` in the other unit: the command carries it as said, and `say` has both figures
+  once; the same unit says one figure.
+- `set_next_weight` in the other unit: the same; the plausibility check runs in the lift's unit
+  (90 kg against a 45 lb lift is caught; 20 kg against 45 lb isn't).
+- The other-unit plausibility question reads "You said 20 kilograms, about 44 pounds. That's well
+  above the planned 25 pounds. Log it?" for a spoken 20 kg on a lift planned at 25 lb, for `log_set`
+  and `set_next_weight`; a same-unit one is unchanged ("90 pounds, not 9?").
+- The first answer to an other-unit weight says "20 kilograms, that's about 44 pounds" (a whole
+  number, never "logged as").
+- A snapshot mixing lifts with and without `unit` is accepted.
+- After the phone applies an other-unit `log_set`, the next answer starts with "Logged as" and the
+  stored figure, once; a later answer doesn't repeat it; a same-unit set never gets it.
+- A command or input with a unit outside the enum is refused.
+- app-config answers `liveLiftUnit: true`.
 
 ## 3. `live-command`: what the connector appends
 
@@ -166,7 +246,11 @@ app marks one.
 
 The phone may be in a pocket, so the tools never wait for it. The server works out a
 **projection**: the latest fresh snapshot, with the still-`pending` commands applied in order by
-a small pure function (`projectLive` in `@nokaru/shared`). It works only on the snapshot's
+a small pure function (`projectLive` in `@nokaru/shared`). Commands the phone **applied after that
+snapshot was received** are replayed too: the phone's next `PUT` may have been refused as stale (409),
+so the stored snapshot doesn't show them yet, and "next" would otherwise go back to a set the phone
+already ticked (QA 1 on #803). The server records when each result was reported (`resultAt`), and
+a snapshot received after it supersedes the replay. It works only on the snapshot's
 `queue`, and never re-derives the gym day's order:
 - `set_done` removes the first entry;
 - `do_later` moves every entry of the first entry's exercise to the end;
@@ -181,7 +265,7 @@ a small pure function (`projectLive` in `@nokaru/shared`). It works only on the 
 
 ## 6. The tools
 
-They're on a **separate connector** (§7), and each needs `gym: write` (`workout_status`: `gym: read`).
+They're on a **separate connector** (§7; on the main connector from 1.9, [`mcp-one-connector.md`](mcp-one-connector.md)), and each needs `gym: write` (`workout_status`: `gym: read` on the gym connector; `gym: write` on the main connector, as presence data).
 
 | Tool | Input | Does | Annotations |
 |---|---|---|---|
@@ -195,7 +279,8 @@ They're on a **separate connector** (§7), and each needs `gym: write` (`workout
 - **A plausibility check, `confirm`** (Research §4; Security: a usability check, not a security
   control):
   - `log_set` answers **`needs_confirmation`**, and writes nothing, when:
-    - the weight is 25% or more away from the planned weight;
+    - the weight is 25% or more away from the planned weight, except below it on a set sent with
+      `tag: drop` (#1033, mcp-voice-control.md §13);
     - the reps are outside 1–30;
     - the weight is a tenfold slip of the plan, such as 9 for 90.
   - Its `say` reads the values back ("90 pounds, not 9?"). Calling again with `confirm: true` logs
@@ -212,12 +297,24 @@ They're on a **separate connector** (§7), and each needs `gym: write` (`workout
   - "That was the last set of goblet squat. Next: dumbbell row, 3 sets of 10 at 25 pounds.";
   - "Moved goblet squat to later. Next: dumbbell row, 3 sets of 10 at 25 pounds."
   - "You're not in a workout. Start it in the app first."
+- **"Next: <lift>, N sets of R at W"** counts the lift's working sets and takes R and W from its first
+  queued working set, with any `set_next_weight`. It never names a warm-up, and only a lift with no
+  working set left falls back to the set in hand (QA 1 on #792).
+- **`all_done`** says "Every set is done…" only when no working set is left (mcp-voice-control.md §4).
+  When nothing is queued but working sets are still open on the phone, skipped or held there, it
+  says so with the count instead: "There's nothing left for me to log, but 18 sets are still open in
+  the app (skipped or waiting there). Finish them or end the workout on your phone." (QA 1 on #792)
 - **Exercise names** come from the library's own names. A user exercise is "this exercise". No user
   text is ever put into `say`.
 - **Server time:** each tool is one indexed read of the snapshot plus the pending commands, and at
   most one insert. The target is well under 300 ms.
 
 ## 7. A separate grant for voice
+
+> **Superseded in 1.9 ([`mcp-one-connector.md`](mcp-one-connector.md)):**
+> - The four tools move to the main connector under `gym: write`, with every limit in §6 and §8.
+> - This connector takes no new grants. Its existing grants work until the cutoff (30 days after
+>   the 1.9 app release), and their write isn't carried over.
 
 - **A second connector**, "Nokaru gym" at `/api/fitness/gym/mcp`. It's its own OAuth resource, so a
   token for one connector is refused at the other (tokens are already bound to their resource).
@@ -339,8 +436,9 @@ the user sees what the voice connector did, in the same list as Claude's other c
 - **Older servers:** without the flag, the app never publishes or polls.
 - **The account:**
   - both types are in `OWNED_UIDS`, so they're removed with the account;
-  - they're **not in the export**, because they're transient (a snapshot closes within hours, and
-    commands go after 7 days). The export already has the finished session.
+  - they're **not in the export** ([export.md](export.md) §3, `excluded.live_gym`), because
+    they're transient (a snapshot closes within hours, and commands go after 7 days). The export
+    already has the finished session.
 - **Privacy page (Site, before P1 ships):** a line saying a connected assistant, if allowed, can log
   sets in an open workout and can see whether you're working out right now.
 

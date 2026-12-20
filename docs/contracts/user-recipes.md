@@ -3,7 +3,7 @@
 **Status: proposal (Build: App 2, 2026-12-01), revised after review** (Build: App 3, Build: Server, Security), for the Server session to build after the receipt
 work, and for QA 3 and Security to review. Owner once agreed: the Server session. The app side is
 Build: App 2's (recipes are Build: App 3's area; it has agreed). Scope is 1.5, **private recipes only**.
-Community sharing and a Claude `create_recipe` tool come later (§9).
+Community sharing comes later (§9). Claude can add, edit and delete own recipes ([`mcp-recipes.md`](mcp-recipes.md) §4).
 
 The backlog entry ("User recipes, community sharing, and adding recipes through Claude",
 `docs/superpowers/ideas-backlog.md`) asks for:
@@ -157,7 +157,9 @@ strings, not relations, so **nothing changes on the server**:
 - **The connector (MCP):** `user-recipe` is in its own **`recipes`** area (owner decision on
   #575), not `meals`. `find_recipes` and `get_recipe` read the caller's own recipes, never
   another user's or a tombstone; the area is outside the legacy grant and needs the `draft-C`
-  consent wording. See [`mcp-recipes.md`](mcp-recipes.md).
+  consent wording. At `write`, `create_recipe`, `update_recipe` and `delete_recipe` change the
+  caller's own recipes, with the marker (`addedBy`, `lastEditedBy`, `byClient`, server-owned as on
+  meals) and Undo. See [`mcp-recipes.md`](mcp-recipes.md) §4.
 
 ## 7. App-config and older apps
 
@@ -198,9 +200,8 @@ strings, not relations, so **nothing changes on the server**:
   - `visibility: private | pending | community` with an admin review queue, as the backlog
     describes, **as a separate public type or read path**, never by opening `/api/user-recipes`.
   - It needs its own contract, its own caching rules and moderation.
-- **Claude `create_recipe` / `update_recipe` / `delete_recipe`:** the `recipes` area
-  ([`mcp-recipes.md`](mcp-recipes.md)), own recipes only, private, the same validation and estimate
-  rules, rate-limited, logged, and undoable. Never a share or approve tool.
+- **Claude `create_recipe` / `update_recipe` / `delete_recipe`:** built (§6, [`mcp-recipes.md`](mcp-recipes.md) §4).
+  Never a share or approve tool.
 
 ## Errors at a glance
 

@@ -45,13 +45,20 @@ export const copy = {
   'ready.redo': 'Quick readiness check',
 
   // Gym day header
-  'gym.header': 'Session {n} · Week {w}',
+  // UI/UX deep dive #3: the session's name, never its number (sessionTitle.ts).
+  'gym.header': 'Full body · Week {w}',
   // Phase 2 brief §3.4: counts the lifts possible at this gym ({liftWord} from liftWord()).
-  'gym.header.sub': 'Full body · ~{min} min · {n} {liftWord}',
-  'gym.header.week1': 'Session {n} · Week 1 · Easy start',
+  'gym.header.sub': '~{min} min · {n} {liftWord}',
+  'gym.header.week1': 'Full body · Week 1 · Easy start',
+  // A custom training plan's day (training-plans.md §7): its user-written name and the plan's week
+  'gym.header.plan': '{day} · Week {w}',
+  'gym.header.plan.beyond': '{day} · Week {w}+',
+  // A saved custom-plan session whose plan isn't on this phone (not synced, or purged)
+  'gym.header.plan.unknown': 'Your plan',
 
   // Warm-up
-  'warmup.title': 'Warm-up',
+  // UI/UX deep dive #2: "Warm-up cardio", so it isn't confused with the warm-up sets.
+  'warmup.title': 'Warm-up cardio',
   // Phase 2 brief §3.5: {machine} is the session's cardio machine (cardio.machine.*, see cardio.ts).
   'warmup.body': '5 min easy {machine}. Easy means you could chat in full sentences, or breathe comfortably.',
   // added (I1): the same line at a gym with no cardio machine; {move} is cardio.fallback, lower-cased.
@@ -68,6 +75,8 @@ export const copy = {
   // Strength logger
   'lift.target': '{sets} {setsWord} · 10–12 reps · stop with {rir} left',
   'lift.target.week1': '1–2 sets · 10–12 reps · stop with 3–4 left',
+  // A custom plan's lift (training-plans.md §2): its own sets and rep range
+  'lift.target.plan': '{sets} {setsWord} · {min}–{max} reps',
   'lift.firstTime': 'First time: pick a weight you could lift about 15 times',
   // App copy, PM-approved: the plan preview's first time, by the exercise's load (firstTimeLine).
   'lift.firstTime.loaded': 'Pick a weight you could lift about 15 times',
@@ -79,17 +88,41 @@ export const copy = {
   'lift.warmup.easy': 'One easy practice set first',
   'lift.optional3rd': '3rd set (optional)',
   'lift.last': 'Last time: {weight} × {reps}',
-  'lift.finish.confirm': '{n} {setsWord} left. Finish anyway?',
+  // Owner feedback 2026-12-07: "Finish" under the open card read as "finish this machine", so the
+  // action is "End workout" (PM decision), in the top bar and at the end of the list.
+  'lift.finish.confirm': '{n} {setsWord} left. End workout anyway?',
   // added
   'lift.optional2nd': '2nd set (optional)',
+  // App copy, new for sign-off (owner feedback 2026-12-16): one slot's sets on different variants
+  'lift.variant.doneAs': 'Done as',
+  'lift.variant.a11y': '{set} done as',
+  // Owner feedback 2026-12-16: sets past the plan's (4th, 5th …), optional like the 3rd.
+  'lift.optionalNth': '{nth} set (optional)',
+  // Add a set at its ceiling: said calmly where the button was.
+  'lift.setsCeiling': '{max} sets is the most for one lift.',
+  'lift.setsSessionFull': 'Today’s workout holds {max} sets, the most it can save.',
   'lift.set': 'Set {n}',
   'lift.warmupSet': 'Warm-up set',
   'lift.weight': 'Weight · {unit}',
+  // App copy, new for sign-off (owner decision 2026-12-16): what the weight number means, under it
+  'weight.basis.per_dumbbell': 'per dumbbell',
+  'weight.basis.dumbbell': 'dumbbell',
+  'weight.basis.with_bar': 'with the bar',
+  'weight.basis.plates_only': 'plates only, not the sled',
+  'weight.basis.with_sled': 'with the sled',
+  'weight.basis.stack': 'stack',
+  // On the card, where there's room for less (PM 2026-12-17, QA 2 on #816): the spoken label keeps the full words
+  'weight.basis.plates_only.short': 'plates only',
   'lift.reps': 'Reps',
+  // App copy, new for sign-off (deep dive, small gym items): the reps − / + buttons, spoken with the
+  // lift and the count ("Leg press, Set 2, 10 reps. Fewer reps").
+  'lift.reps.down.a11y': '{machine}, {set}, {reps} reps. Fewer reps',
+  // App copy, new for sign-off
+  'lift.reps.up.a11y': '{machine}, {set}, {reps} reps. More reps',
   'lift.done': 'Done',
   'lift.notDone': 'Not done',
-  'lift.finish': 'Finish and save',
-  'lift.finish.yes': 'Finish',
+  'lift.finish': 'End workout',
+  'lift.finish.yes': 'End workout',
   'lift.finish.no': 'Keep going',
   'lift.saveFailed': "Couldn't save. Your session is still here; check the numbers and try again.",
   // Phase 2 brief §4.4 (D11): the text changed from "Machine busy? Swap".
@@ -101,6 +134,8 @@ export const copy = {
   'lift.swap.reason.busy': 'Busy right now',
   'lift.swap.reason.missing': 'Not at this gym',
   'lift.swap.needs': 'Needs: {equipment}',
+  // App copy, new for sign-off (the PM, 2026-12-16): the swap sheet's catalogue group
+  'lift.swap.library': 'From the lift library',
   'lift.swap.later': 'Do later',
   'lift.swap.none': 'Nothing else free here right now. Skip this one for today.',
   'lift.swap.skip': 'Skip',
@@ -157,6 +192,12 @@ export const copy = {
   'lift.row.done': '{machine} · {n} of {sets} · {weight}',
   'lift.row.partial': '{machine} · {n} of {sets} · {weight}',
   'lift.row.current': '{machine} · set {n} of {sets}',
+  // The session card (Research 38, item 2; PM 2026-12-19): the lock and cover screens' one notification
+  'card.warmup': '{machine} · warm-up',
+  'card.rest': 'Rest',
+  'card.upNext': 'Up next',
+  'card.public.rest': 'Gym session · resting',
+  'card.public': 'Gym session',
   'lift.row.later': '{machine} · later',
   'lift.row.a11y': '{machine}, {status}. Tap to open.',
   // added (not in the deck): done or partial with no weight to show (bodyweight, band, or none typed).
@@ -203,7 +244,7 @@ export const copy = {
   'gym.now.set': '{machine} · Set {n} of {sets}',
   'gym.now.warmupSet': '{machine} · Warm-up set',
   'gym.now.done': '{machine} · Done',
-  'gym.now.warmup': 'Warm-up · {min} min',
+  'gym.now.warmup': 'Warm-up cardio · {min} min',
   'gym.now.finisher': 'Finisher · {min} min',
   // App copy, PM-approved: the cover's one-row rest bar. {time} is the live countdown.
   'rest.compact': 'Rest {time} · Next: {machine}',
@@ -218,17 +259,20 @@ export const copy = {
   'unit.kg.spoken': 'kilograms',
   'unit.kg.spoken.one': 'kilogram',
 
-  // Progression hints
+  // Progression hints. {reps} and {min} are the lift's rep range (training-plans.md §6): 12 / 15 and
+  // 8 on the built-in plan, a custom plan lift's own repMax (repMax + 3 for repsTo15) and repMin.
   'hint.addWeight': 'Next time: try {nextWeight}',
-  'hint.repsTo15': 'Next time: same weight, aim for 15 reps',
-  'hint.holdWeight': 'Next time: same weight, aim for 12 on every set',
+  'hint.repsTo15': 'Next time: same weight, aim for {reps} reps',
+  'hint.holdWeight': 'Next time: same weight, aim for {reps} on every set',
+  // #950 (Server's shared rule; App 1 owns the words): the last working set felt hard or went to failure
+  'hint.holdHard': 'Same weight: last set felt hard',
   'hint.backOff': 'Next time: back to {prevWeight}. Build up again from there.',
   'hint.none': 'Next time: same weight, see how it feels',
   // Progression by load (shared #75; copy deck "By load"). Assisted: the weight is help.
   'hint.reduceAssist': 'Next time: {nextWeight} of help',
   'hint.unassisted': 'Next time: try it with no help',
-  'hint.holdWeight.assist': 'Next time: same help, aim for 12 on every set',
-  'hint.holdWeight.assistZero': 'Next time: no help again, aim for 12 on every set',
+  'hint.holdWeight.assist': 'Next time: same help, aim for {reps} on every set',
+  'hint.holdWeight.assistZero': 'Next time: no help again, aim for {reps} on every set',
   'hint.backOff.assist': 'Next time: back to {prevWeight} of help. Build up again from there.',
   // App copy, PM-approved: in place of an increase while the readiness result says
   // start light (the weight field keeps last time's weight then).
@@ -237,16 +281,16 @@ export const copy = {
   // App copy, PM-approved: in place of the hint when the weight field started at the
   // suggestion, so the line explains today's number ({step}: the change, "5 lb", only when it is the
   // normal step; {weight}: today's).
-  'lift.today.addWeight': 'Up {step} from last time: 12 on every set',
-  'lift.today.backOff': 'Down to {weight}: under 8 reps after the last increase',
-  'lift.today.reduceAssist': '{step} less help: 12 on every set',
-  'lift.today.backOff.assist': 'Back to {weight} of help: under 8 reps after the last change',
+  'lift.today.addWeight': 'Up {step} from last time: {reps} on every set',
+  'lift.today.backOff': 'Down to {weight}: under {min} reps after the last increase',
+  'lift.today.reduceAssist': '{step} less help: {reps} on every set',
+  'lift.today.backOff.assist': 'Back to {weight} of help: under {min} reps after the last change',
   // App copy, PM-approved: the same when snapping to the plate grid made the change a different
   // amount from the normal step (41 to 42.5 kg): name today's weight, never "Up 1.5 kg".
-  'lift.today.addWeight.to': 'Up to {weight}: 12 on every set',
-  'lift.today.reduceAssist.to': 'Help down to {weight}: 12 on every set',
+  'lift.today.addWeight.to': 'Up to {weight}: {reps} on every set',
+  'lift.today.reduceAssist.to': 'Help down to {weight}: {reps} on every set',
   // Bodyweight and band: no weight is ever suggested.
-  'hint.repsTo12': 'Next time: aim for 12 on every set',
+  'hint.repsTo12': 'Next time: aim for {reps} on every set',
   'hint.harder': 'Next time: make it a little harder',
   'harder.box-squat-bw': 'Next time: a lower seat, or pause at the bottom',
   'harder.incline-pushup': 'Next time: hands on a lower surface',
@@ -282,6 +326,11 @@ export const copy = {
   'rest.exact.row.sub': 'Uses Alarms & reminders',
   'rest.exact.on': 'On',
   'rest.exact.off': 'Off',
+  // App copy, new for sign-off (settings audit 2026-12-17, C): the rest-end notification's Settings row,
+  // the way back after "Not now" at a gym day's Start
+  'rest.notify.row': 'Rest-end notification',
+  'rest.notify.row.sub': 'A notification when your rest is over',
+  'rest.notify.settings': 'Off in Android settings · tap to open',
   // Copy deck "Compact gym-day layout": the compact rest bar above the list.
   'rest.bar.title': 'Rest',
   'rest.bar.of': 'of {total}',
@@ -319,12 +368,12 @@ export const copy = {
   'cardio.doneLabel': 'Done · {min} min',
   // Copy deck "Compact gym-day layout": the collapsed warm-up and finisher rows. {machine} is
   // the session's cardio machine (the deck's example: bike); {min} the minutes done.
-  'warmup.row': 'Warm-up · 5 min easy {machine}',
-  'warmup.row.done': 'Warm-up · done {min} min',
+  'warmup.row': 'Warm-up cardio · 5 min easy {machine}',
+  'warmup.row.done': 'Warm-up cardio · done {min} min',
   'cardio.finisher.row': 'Finisher · {min} min easy {machine}',
   'cardio.finisher.row.done': 'Finisher · done {min} min',
   // added (not in the deck): the same rows at a gym with no cardio machine ({move} is cardio.fallback, lower-cased).
-  'warmup.row.move': 'Warm-up · 5 min {move}',
+  'warmup.row.move': 'Warm-up cardio · 5 min {move}',
   'cardio.finisher.row.move': 'Finisher · {min} min {move}',
   // Phase 2 brief §4.4: the bonus incline walk
   'cardio.incline.unavailable': 'No treadmill here. Do the finisher instead; your walk picks up next time.',
@@ -421,12 +470,14 @@ export const copy = {
   'move.empty.noPlan.cta': 'Start with a quick readiness check',
   'move.empty.held':
     "The gym plan is on hold until you've checked with a doctor. Everyday movement still counts.",
-  'move.sessions.empty': 'Your sessions and other activity show up here.',
   // added
-  'move.next.card': 'Next: Session {n} · Week {w} · Full body',
+  'move.next.card': 'Next: Full body · Week {w}',
+  // The active custom plan's next day (training-plans.md §7): its user-written name and the plan's week
+  'move.next.plan': 'Next: {day} · Week {w}',
+  'move.next.plan.beyond': 'Next: {day} · Week {w}+',
   'move.start': 'Start',
   'move.held.cleared': "I've checked with my doctor, start the plan",
-  'move.resume': 'Resume session {n}',
+  'move.resume': 'Resume workout',
   // App copy, PM-approved: (4a) the plan preview. Move's secondary button beside Start
   // (not while a session is open, nor before the readiness check is cleared).
   'move.seePlan': 'See the plan',
@@ -464,14 +515,14 @@ export const copy = {
   'today.next.line.a11y': '{n} {liftWord}, about {min} minutes',
   'today.next.more.a11y': 'and {n} more',
   'today.next.gym.hint': 'Choose the gym',
-  'move.recent': 'Recent sessions',
-  'move.recent.row': 'Session {n} · {date} · {sets} {setsWord}',
-  // New (P14 phase 2), for sign-off: a repeat in Recent sessions ({n}: the repeated session's
-  // number; {date}: the day of the repeat)
-  'move.recent.repeat': 'Repeat · Session {n} · {date} · {sets} {setsWord}',
-  // New (P14 phase 2), for sign-off: the same when the repeated session isn't on this phone
-  // (gym-repeats.md §3: just "Repeat", never a number)
-  'move.recent.repeat.unknown': 'Repeat · {date} · {sets} {setsWord}',
+  // Recent workouts on Move (owner request 2026-12-07, new for sign-off): the last workouts of every
+  // kind, one line each, "Full body · Week 3 · Dec 2 · 42 min · 12 sets" (gym, sessionTitle) or "Run · Dec 3 · 32 min ·
+  // 3.10 mi" (activity/copy.ts). Nothing at all when there are none.
+  'move.recent': 'Recent workouts',
+  'move.recent.min': '{min} min',
+  'move.recent.sets': '{sets} {setsWord}',
+  'move.recent.seeAll': 'See all in History',
+  'move.recent.open.hint': 'Opens its summary',
   // Copy deck, "Gym day header": the bonus walk on Move from week 5 (plan I2).
   'gym.today.bonus': 'Optional: incline walk · ~{min} min',
   // No treadmill at this gym (QA #78): the bonus is the finisher. New wording, for sign-off.
@@ -508,6 +559,14 @@ export const copy = {
   // App copy, PM-approved: the Settings › Gym switch and its one-line description.
   'settings.onePage': 'One exercise at a time',
   'settings.onePage.sub': 'On the folded screen, show just the current exercise',
+  // App copy, new for sign-off: the one gym-day layout row once preferences sync (preferences.md §4)
+  'settings.dayLayout.sub': 'On the folded screen. Saved to your account, and you can switch in the middle of a workout',
+  'settings.dayLayout.list': 'List',
+  'settings.dayLayout.list.sub': 'Every lift in one list; tap one to open it.',
+  'settings.dayLayout.oneAtATime': 'One at a time',
+  'settings.dayLayout.oneAtATime.sub': 'Just the current lift, with the next one below.',
+  'settings.dayLayout.swipe': 'Swipe',
+  'settings.dayLayout.swipe.sub': 'One lift a screen. Swipe or tap › to move. The default.',
   // App copy, PM-approved: the line under the open card ({k}: the lifts after {name}),
   // and its form with nothing after {name}.
   'gym.upNext': 'Up next: {name} · {k} more',
@@ -515,6 +574,43 @@ export const copy = {
   // App copy, PM-approved: its spoken label (one stop; a tap shows every exercise).
   'gym.upNext.a11y': 'Up next: {name}, then {k} more. Show all exercises',
   'gym.upNext.last.a11y': 'Up next: {name}. Show all exercises',
+
+  // Workout layout (owner-approved swipe design, 2026-12-16): a device setting; Swipe shows one
+  // lift a page on the folded screen. The Settings › Gym row and its two choices.
+  'settings.layout': 'Workout layout',
+  'settings.layout.sub': 'You can switch in the middle of a workout',
+  'settings.layout.list': 'List',
+  'settings.layout.list.sub': 'Every lift in one list; tap one to open it.',
+  'settings.layout.swipe': 'Swipe',
+  // App copy, new for sign-off: "The default." moved here from List (owner decision 2026-12-18)
+  'settings.layout.swipe.sub': 'One lift a screen. Swipe or tap › to move, and tap the progress strip to jump back. The default.',
+  // The strip's line ({i} of {n}), its skipped count, and what the screen reader says on each page
+  'swipe.position': 'Lift {i} of {n}',
+  'swipe.skipped': '{k} skipped · tap a bar to jump',
+  'swipe.jump': 'Tap a bar to jump',
+  'swipe.page.a11y': '{name}, lift {i} of {n}',
+  // Each segment is a button: "Lift 2 of 7, Chest press, done"
+  'swipe.segment.a11y': 'Lift {i} of {n}, {name}, {state}',
+  'swipe.segment.wrap.a11y': 'Wrap up',
+  'swipe.state.done': 'done',
+  'swipe.state.partly': 'partly done',
+  'swipe.state.skipped': 'skipped',
+  'swipe.state.todo': 'not started',
+  // ‹ › at the bottom (swiping is never the only way), and a done lift's big Next
+  'swipe.prev.a11y': 'Previous: {name}',
+  'swipe.next.a11y': 'Next: {name}',
+  'swipe.nextLift': 'Next: {name}',
+  'swipe.stays': 'The page stays here until you go on, so you can still add a set.',
+  // A voice set on another lift: the page doesn't move; this line offers it
+  'swipe.voice': 'Claude logged {name} set {n}',
+  'swipe.voice.warmup': 'Claude logged a {name} warm-up',
+  'swipe.voice.go': 'Go to it',
+  'swipe.voice.go.a11y': 'Go to {name}',
+  // The last page
+  'swipe.wrap': 'Wrap up',
+  'swipe.wrap.stats': '{done} {doneWord} done · {left} {leftWord} left',
+  'swipe.wrap.skipped': ' · {k} skipped',
+  'swipe.wrap.row.a11y': '{name}, {state}. Go back to it',
   // App copy, PM-approved: the same line with every exercise shown (visible and spoken).
   'gym.showOne': 'Show one exercise',
 
@@ -525,7 +621,7 @@ export const copy = {
   'plates.button.a11y': 'Plates for {machine}',
   'plates.button.a11y.hint': 'Shows what to load on each side',
   'plates.title': 'Plates for {machine}',
-  'plates.for': 'For {weight} {unit}',
+  'plates.for': 'For {weight}',
   'plates.sled': 'Sled {base} + {plates} per side',
   'plates.only': 'Plates only: {plates} per side',
   'plates.justSled': 'Just the sled: {base}',
@@ -572,13 +668,11 @@ export const copy = {
   // App copy, PM-approved: instead of the button while another gym session is open
   'repeat.blocked': 'Finish or discard your current session first.',
   // App copy, PM-approved: the gym day's header for a repeat ({date} as "Dec 1")
-  'gym.header.repeat': 'Repeat · Session {n} · {date}',
+  'gym.header.repeat': 'Repeat of {date}',
   // App copy, PM-approved: the same above 1.3× text, without the date (one line on the cover)
-  'gym.header.repeat.short': 'Repeat · Session {n}',
+  'gym.header.repeat.short': 'Repeat',
   // New (P14 phase 2), for sign-off: a saved repeat whose session isn't on this phone (gym-repeats.md §3)
   'gym.saved.repeat.unknown': 'Repeat',
-  // App copy, PM-approved: Move's Resume while a repeat is open
-  'move.resume.repeat': 'Resume repeat of session {n}',
 
   // Warm-up (ramp) sets (warmup.ts). Plain words, no claims about injury (PM).
   // App copy, PM-approved: one warm-up's weight and reps on its target, "45 × 8".
@@ -627,6 +721,96 @@ export const copy = {
   'warmups.more.remove.n': 'Remove warm-up {n}',
   // App copy, new for sign-off
   'warmups.more.remove.hint': "It won't be saved with the session",
+  // App copy, new for sign-off (UI/UX deep dive #2): the warm-up menu's way to switch them off.
+  'warmups.more.off': 'Turn off warm-up sets',
+  // App copy, new for sign-off
+  'warmups.more.off.hint': 'For this workout, or always',
+  // App copy, new for sign-off: the two choices, in the same sheet.
+  'warmups.off.session': 'Just this session',
+  // App copy, new for sign-off
+  'warmups.off.session.hint': 'No more warm-up sets in this workout',
+  // App copy, new for sign-off
+  'warmups.off.always': 'Always',
+  // App copy, new for sign-off
+  'warmups.off.always.hint': 'Also turns off Settings › Gym › Warm-up sets',
+
+  // Add a lift (lift library), docs/reference/lift-library.md §4
+  'lift.add.row': 'Add a lift',
+  'picker.title': 'Add a lift',
+  'picker.search': 'Search lifts',
+  'picker.area.all': 'All',
+  'picker.area.legs': 'Legs',
+  'picker.area.glutes-hips': 'Glutes and hips',
+  'picker.area.chest': 'Chest',
+  'picker.area.back': 'Back',
+  'picker.area.shoulders': 'Shoulders',
+  'picker.area.arms': 'Arms',
+  'picker.area.core': 'Core',
+  'picker.equip': 'Equipment',
+  'picker.equip.any': 'Any equipment',
+  'picker.group.here': 'At {gym}',
+  'picker.group.notSetUp': 'Not set up at {gym}',
+  'picker.group.notSetUp.sub': 'You can still pick these.',
+  'picker.addEquip.ask': "{gym} doesn't have {equipment} in its list. Add it?",
+  'picker.addEquip.yes': 'Add to {gym}',
+  'picker.addEquip.no': 'Just pick the lift',
+  'picker.empty': 'No lift matches "{query}".',
+  'picker.empty.sub': 'Try another word, or clear the filters.',
+  'picker.empty.clear': 'Clear filters',
+  'picker.a11y.lift': '{lift}, {area}, {equipment}',
+  'keep.ask': 'Keep {lift} in your next sessions?',
+  'keep.today': 'Just today',
+  'keep.keep': 'Keep it',
+  'keep.kept': '{lift} will be in your next sessions.',
+  'keep.kept.where': 'Change this in Settings › Gym › Added lifts.',
+  // App copy, new for sign-off: Keep it at the 20-lift cap
+  'keep.full': "You're keeping 20 lifts, the most there can be. Remove one in Settings › Gym › Added lifts.",
+  'lift.menu.stopAdding': 'Stop adding this',
+  'lift.menu.stopAdding.done': "{lift} won't be added to your next sessions.",
+  // App copy, new for sign-off: the spoken hint
+  'lift.menu.stopAdding.hint': 'Your next sessions won’t include it. Today’s session doesn’t change.',
+  'lift.notSetUp': 'Not set up at {gym}',
+  'lift.notSetUp.sub': 'Skipped today unless you add the equipment or do it anyway.',
+  // App copy, new for sign-off: the same row for a lift behind the safeties question, which has no "Do it anyway" (QA 1 on #787).
+  'lift.notSetUp.sub.gated': 'Skipped today unless you add the equipment.',
+  'lift.notSetUp.addEquip': 'Add equipment',
+  'lift.notSetUp.anyway': 'Do it anyway',
+  'lift.firstTime.start': 'First time? Start with the empty bar.',
+  'tierNote.barbell.title': 'Before your first {lift}',
+  'tierNote.barbell.body': 'Start with the empty bar and add weight slowly. Skip it if it hurts. Machines build strength just as well.',
+  'tierNote.barbell.refer': 'Heavy barbell lifts raise blood pressure more than most machine lifts. Check with your doctor or exercise professional first.',
+  'tierNote.barbell.breath': 'Breathe out as you push or pull.',
+  'tierNote.barbell.add': 'Add it',
+  'tierNote.barbell.other': 'Pick another',
+  // App copy, new for sign-off: the same note on a kept or repeated barbell lift's card, the first time it opens on a caution or refer day (the PM).
+  'tierNote.kept.title': 'Before your {lift} today',
+  // App copy, new for sign-off: its buttons. Keep it today does the lift; Skip it today skips it for today only.
+  'tierNote.kept.keep': 'Keep it today',
+  'tierNote.kept.skip': 'Skip it today',
+  // App copy (the PM, after QA 1 on #790): the toast after Skip it today, with Undo.
+  'tierNote.kept.skipped': 'Skipped for today',
+  'lift.added.badge': 'Added',
+  'lift.added.kept.badge': 'Kept',
+  'lift.menu.removeToday': 'Remove from today',
+  // App copy, new for sign-off (the PM signed it off on #773): the spoken hint
+  'lift.menu.removeToday.hint': 'Takes this lift out of today’s session. Your next sessions don’t change.',
+  // App copy, new for sign-off (the PM signed it off on #773): an added lift with a set ticked stays in the session
+  'lift.menu.removeToday.logged': 'A set is logged, so this lift stays in today’s session.',
+  // App copy, new for sign-off: the group names with no gym chosen ("At this gym")
+  'picker.gym.none': 'this gym',
+  // App copy, new for sign-off: from "Add it?" back to the list, the search kept (QA 1 on #773)
+  'picker.back': 'Back to the list',
+  // App copy, new for sign-off: a "Not set up" row's spoken label ends with this (QA 1 on #773)
+  'picker.a11y.notSetUp': '{label}, not set up at {gym}',
+  // App copy, new for sign-off: the safeties gate (Security and the PM on #773); the question itself
+  // and its answers are the equipment editor's (equip.rack.label, Yes / No / Not sure)
+  'picker.safeties.ask': '{lift} needs a rack whose safeties catch the bar.',
+  // The PM's words (#773)
+  'picker.safeties.why': 'Needs a rack with safeties for training alone.',
+  // App copy, new for sign-off
+  'picker.safeties.instead': 'Instead, for the same movement:',
+  // App copy, new for sign-off (the PM signed it off on #773): two or more families as a list, joined with ", "
+  'picker.addEquip.ask.many': "Not in {gym}'s list: {equipment}. Add them?",
 
   // Weight per set (spec 2026-12-02-per-set-weight-and-edit-design.md).
   // App copy, new for sign-off: a set's weight on its row, "90 lb".
@@ -655,6 +839,23 @@ export const copy = {
   'live.held': 'Voice logging is on your other session',
   // App copy, new for sign-off: appended to a voice-logged set's spoken label.
   'live.byVoice.a11y': ', logged by voice',
+  // Voice control part 2 (docs/contracts/mcp-voice-control.md).
+  // App copy, new for sign-off: the toast after a voice skip_lift (§5), with Undo, "Leg press skipped by voice".
+  'live.skipped': '{name} skipped by voice',
+  // App copy, new for sign-off: the same toast when one poll skipped more than one lift.
+  'live.skipped.many': '{n} lifts skipped by voice',
+  // App copy, new for sign-off: next to a lift's weight after a voice set_weight, until its next set is ticked (§6).
+  'live.changedWeight': 'Changed by Claude',
+  // App copy (the PM on #792): a plan lift skipped by voice, its row with Undo, matching "Skip it today".
+  'lift.skip.today': '{machine} · Skipped today',
+  // App copy, new for sign-off: the Move tab's card after "start my workout" by voice (§3). Nothing starts without its button.
+  'live.start.ask': 'Claude asked to start your workout. Start?',
+  // App copy, new for sign-off: the same card when the ask was to repeat the last workout.
+  'live.start.askRepeat': 'Claude asked to repeat your last workout. Start?',
+  // App copy, new for sign-off: the card's button (then the normal Start, readiness check included).
+  'live.start.go': 'Start',
+  // App copy, new for sign-off: the card's dismiss link (the request is deleted).
+  'live.start.dismiss': 'Not now',
 
   // "Log as planned" on the "Rest done" notification (gym-extras.md §3, B).
   // App copy, new for sign-off: the notification's action button.
@@ -669,6 +870,23 @@ export const copy = {
   'edit.open': 'Edit sets',
   // App copy, new for sign-off
   'edit.open.hint': 'Change the weights, reps and sets you logged',
+  // App copy, new for sign-off: the session review's card when a save was refused because the
+  // sets changed since Edit sets opened (gym.md workout-sessions setsRev): Claude or another phone
+  'edit.stale.title': 'Your edit wasn’t saved',
+  // App copy, new for sign-off
+  'edit.stale.body': 'This workout’s sets changed after you opened Edit sets, so your changes from {time} weren’t saved. It now shows the newer sets.',
+  // App copy, new for sign-off
+  'edit.stale.review.hint': 'Opens Edit sets on the newer sets, to make your changes again',
+  // App copy, new for sign-off
+  'edit.stale.keep': 'Keep mine',
+  // App copy, new for sign-off
+  'edit.stale.keep.hint': 'Replaces the newer sets with the ones you saved',
+  // App copy, new for sign-off
+  'edit.stale.dismiss': 'Dismiss',
+  // App copy, new for sign-off
+  'edit.stale.dismiss.hint': 'Keeps the newer sets and forgets your changes',
+  // App copy, new for sign-off
+  'edit.stale.failed': 'That didn’t go through. Try again.',
   // App copy, new for sign-off: the edit's header.
   'edit.title': 'Edit sets',
   // App copy, new for sign-off: pinned at the bottom.
@@ -716,15 +934,19 @@ export const copy = {
   // App copy, new for sign-off: spoken, the groups drawn light ("also Biceps, Rear shoulders").
   'muscles.a11y.secondary': 'also {list}',
   'muscle.back': 'Back',
+  'muscle.lower_back': 'Lower back',
   'muscle.chest': 'Chest',
   'muscle.front_shoulders': 'Front shoulders',
+  'muscle.side_shoulders': 'Side shoulders',
   'muscle.rear_shoulders': 'Rear shoulders',
   'muscle.biceps': 'Biceps',
   'muscle.triceps': 'Triceps',
+  'muscle.forearms': 'Forearms',
   'muscle.quads': 'Quads',
   'muscle.glutes': 'Glutes',
   'muscle.hamstrings': 'Hamstrings',
   'muscle.inner_thighs': 'Inner thighs',
+  'muscle.calves': 'Calves',
   // App copy, new for sign-off: Settings › Gym, the figure's body (a display preference, bodyFigureSetting.ts).
   'settings.bodyFigure': 'Body figure',
   // App copy, new for sign-off: under it.
@@ -810,6 +1032,56 @@ export const copy = {
   'extra.end.back.day': 'Back to the gym day',
   'extra.end.back.move': 'Back to Move',
 
+  // App copy, new for sign-off: custom training plans on the phone (training-plans.md §7). Plan and
+  // day names are the user's own text: always their own Text, never put into these strings.
+  'plans.title': 'Your plan',
+  'plans.builtIn': 'Built-in plan',
+  'plans.builtIn.sub': "Nokaru's 12-week machine plan",
+  'plans.inUse': 'In use',
+  'plans.cantRun': 'Update Nokaru to use this plan',
+  'plans.view': 'View plan',
+  'plans.note': 'A switch applies from your next workout. A workout already open keeps its sets.',
+  'plans.web': 'Plans are built and edited on the web.',
+  'plans.switched': 'Plan switched. It applies from your next workout.',
+  'plans.gone': "This plan isn't on this phone any more.",
+  'plans.off': 'Training plans are not available yet.',
+  'plans.week': 'Week {week} of {weeks}',
+  'plans.week.prev': 'Previous week',
+  'plans.week.next': 'Next week',
+  'plans.lighter': 'Lighter week: one set fewer on each lift, no optional sets',
+  'plans.next': 'Next workout, week {week}',
+  'plans.beyond': 'Past the last week: the plan stays on week {week}.',
+  'plans.day': 'Day {n}',
+  'plans.sets': '{n} {setsWord}',
+  'plans.optional': '+ {n} optional',
+  'plans.reps': '{min}–{max} reps',
+  'plans.repsOne': '{n} reps',
+  'plans.rest': '{rest} rest',
+  'plans.syncing': 'Added on this phone · waiting to sync',
+
+  // App copy, new for sign-off: the plan library (training-plans.md §7, plan-tree.md). A template's
+  // name, summary and equipment line are bundled text, shown as written.
+  'library.title': 'Plan library',
+  'library.open': 'Browse plans',
+  'library.open.sub': 'Start a ready-made plan',
+  'library.level.beginner': 'Beginner',
+  'library.level.intermediate': 'Intermediate',
+  'library.level.advanced': 'Advanced',
+  'library.level.any': 'Any level',
+  'library.meta': '{days} days a week · {weeks} weeks',
+  'library.use': 'Use this plan',
+  'library.add': 'Add to my plans',
+  'library.inPlans': 'In your plans',
+  'library.inUse': 'In your plans · in use',
+  'library.used': 'Plan added. It applies from your next workout.',
+  'library.added': 'Plan added to your plans.',
+  'library.switched': 'Plan switched. It applies from your next workout.',
+  'library.full': 'You have 20 plans, the most there can be. Delete one on the web to add another.',
+  'library.failed': "Couldn't add that plan · try again",
+  'library.missing': "That plan isn't in this version of Nokaru.",
+  'library.next': 'Leads on to',
+  'library.note': 'Plans from the library are used as they are. To change one, edit it on the web.',
+
   // The desk break (gym-extras.md §2, option A without the ladder or a count): a short walk, then
   // optional extras. Never logged. It's about moving and feeling looser, never what it fixes
   // (health-copy §10). Its move screens reuse the extra's words (set, side, hold, Skip this one,
@@ -843,15 +1115,55 @@ export const copy = {
   'break.extras.done.a11y': 'Done, finish the break',
   // App copy, new for sign-off: a move screen's way back to the extras.
   'break.move.back': 'Back to extras',
-  // App copy, new for sign-off: the incline push-up's dose (no ladder, no rep target), per set, spoken.
-  'break.pushup.dose': '1–2 sets, stop with a few left',
-  'break.pushup.set': 'stop with a few left',
-  'break.pushup.dose.a11y': '1 to 2 sets, stop with a few left',
+  // App copy, new for sign-off: the incline push-up's dose (the ladder's target: up to 12, 2–3 left), per set, spoken.
+  'break.pushup.dose': '1–2 sets of up to 12, stop with 2–3 left',
+  'break.pushup.set': 'up to 12, stop with 2–3 left',
+  'break.pushup.dose.a11y': '1 to 2 sets of up to 12, stop with 2 to 3 left',
   // App copy, new for sign-off: the extras step while the readiness check is held or unanswered (no push-up row).
   'break.pushup.held': 'Push-ups come back once the readiness check clears you.',
+  // App copy, new for sign-off: the push-up ladder's six surfaces (gym-extras §2): name, where, and "Next time: try …".
+  'break.ladder.wall.name': 'Wall push-up',
+  'break.ladder.wall.where': 'Hands on a wall at shoulder height, feet back, body in one straight line.',
+  'break.ladder.wall.next': 'the wall',
+  'break.ladder.counter.name': 'Counter push-up',
+  'break.ladder.counter.where': 'Hands on a kitchen counter, just wider than your shoulders, body in one straight line.',
+  'break.ladder.counter.next': 'the counter',
+  'break.ladder.desk.name': 'Desk push-up',
+  'break.ladder.desk.where': "Hands on the edge of a desk that won't move, body in one straight line.",
+  'break.ladder.desk.next': 'the desk',
+  'break.ladder.bench.name': 'Bench push-up',
+  'break.ladder.bench.where': 'Hands on a sturdy bench braced against a wall. Never a chair on wheels.',
+  'break.ladder.bench.next': 'the braced bench',
+  'break.ladder.knees.name': 'Knee push-up',
+  'break.ladder.knees.where': 'Knees and hands on the floor, a straight line from knees to head.',
+  'break.ladder.knees.next': 'the floor, on your knees',
+  'break.ladder.floor.name': 'Floor push-up',
+  'break.ladder.floor.where': 'Hands and toes on the floor, body in one straight line.',
+  'break.ladder.floor.next': 'the floor',
+  // App copy, new for sign-off: the cue's second half, the same on every surface.
+  'break.ladder.cue': 'Lower your chest and push back up.',
+  // App copy, new for sign-off: the surface line on the push-up screen, and its link to change it (text, never colour only).
+  'break.ladder.step': 'Step {n} of {total}',
+  'break.ladder.change': 'Change surface',
+  'break.ladder.change.a11y': 'Change surface, now {name}',
+  'break.ladder.pick.title': 'Pick a surface',
+  'break.ladder.pick.now': '{name} · now',
+  // App copy, new for sign-off: under the surface line when Claude set the rung (profile.md `pushupRung`, #694).
+  'break.ladder.byClaude': 'Changed by Claude',
+  // App copy, new for sign-off: after the sets, the plan's rule as a question with three answers.
+  'break.ladder.ask': 'How did the sets go?',
+  'break.ladder.up': '12 on every set, 2–3 left',
+  'break.ladder.same': 'Not yet',
+  'break.ladder.down': 'Under 8 on a set',
+  // App copy, new for sign-off: the answer's line for next time.
+  'break.ladder.next.up': 'Next time: try {next}',
+  'break.ladder.next.top': "Next time: the floor again. That's the last step.",
+  'break.ladder.next.same': 'Next time: {next} again',
+  'break.ladder.next.down': 'Next time: back to {next}',
   // App copy, new for sign-off: the end.
   'break.end.title': 'Break done',
   'break.end.back': 'Back to Move',
+
 } as const;
 
 export type CopyKey = keyof typeof copy;

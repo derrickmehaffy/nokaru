@@ -23,7 +23,7 @@ let bob: Seeded;
 const q = (uid: string) => getStrapi().db.query(uid);
 const cid = () => randomBytes(16).toString('hex');
 
-const PROFILE = { heightCm: 170, birthDate: '1990-01-01', sex: 'male', activityLevel: 'sedentary', goalWeightKg: 70, startWeightKg: 80, startDate: '2026-01-01', units: 'metric', timezone: 'UTC', theme: 'dark', proteinTargetG: 140, stepsTarget: 9000 };
+const PROFILE = { heightCm: 170, birthDate: '1990-01-01', sex: 'male', activityLevel: 'sedentary', goalWeightKg: 48, startWeightKg: 58, startDate: '2026-01-01', units: 'metric', timezone: 'UTC', theme: 'dark', proteinTargetG: 140, stepsTarget: 9000 };
 
 async function seedUser(name: string, marker: string, kg: number) {
   const made = await createUser({ role: 'Member', name });
@@ -83,8 +83,8 @@ const TOOLS: Array<[string, Record<string, unknown>]> = [
 beforeAll(async () => {
   await setupStrapi();
   getStrapi().config.set('plugin::end-users-mcp.rateLimit', { perMinute: 100_000, perDay: 100_000 });
-  alice = await seedUser('Alice Sample', 'ALICEMARK', 77.7);
-  bob = await seedUser('Bob Sample', 'BOBMARK', 93.3);
+  alice = await seedUser('Alice Sample', 'ALICEMARK', 55.7);
+  bob = await seedUser('Bob Sample', 'BOBMARK', 71.3);
 });
 
 afterAll(async () => {
@@ -105,10 +105,10 @@ describe('the Nokaru tools', () => {
 
   it.each(TOOLS)('%s: B never sees a value of A’s, and A sees its own', async (name, args) => {
     const forBob = JSON.stringify(await call(await issue(bob, true), name, args));
-    expect(forBob).not.toMatch(/ALICEMARK|77\.7|78\.2/);
+    expect(forBob).not.toMatch(/ALICEMARK|\b55\.7\b|\b56\.2\b/);
     const forAlice = await call(await issue(alice, true), name, args);
     expect(forAlice.isError).toBeFalsy();
-    expect(JSON.stringify(forAlice)).not.toMatch(/BOBMARK|93\.3|93\.8/);
+    expect(JSON.stringify(forAlice)).not.toMatch(/BOBMARK|71\.3|71\.8/);
   });
 
   it.each(TOOLS)('%s: the result validates against its outputSchema, and the text twin equals it', async (name, args) => {
@@ -147,8 +147,22 @@ describe('the Nokaru tools', () => {
     const token = await issue(alice);
     const targets = await call(token, 'get_targets');
     expect(targets.structuredContent).toEqual({
-      targets: { calories: expect.any(Number), proteinGoalG: 140, proteinFloorG: 115, proteinG: 140, proteinDayG: 115, stepsTarget: 9000 },
+      targets: {
+        calories: expect.any(Number),
+        proteinGoalG: 140,
+        proteinFloorG: 115,
+        proteinG: 140,
+        proteinDayG: 115,
+        stepsTarget: 9000,
+        // maintenance.md §4: the goal, lose here, so the maintain fields are null
+        goal: 'lose',
+        maintainWeightKg: null,
+        maintainSince: null,
+        maintainBandKg: null,
+      },
       units: 'metric',
+      // preferences.md §5: beside units, off until the user turns on Show both
+      showBothUnits: false,
       timezone: 'UTC',
     });
     for (const [name, args] of TOOLS) {
@@ -200,11 +214,47 @@ describe('the Nokaru tools', () => {
     ]));
   });
 
+  it('catalogue lifts are library lifts, not user data; a set keeps the slot it was logged in (a catalogue swap) or none (an added lift)', async () => {
+    const gil = await seedUser('Gil Sample', 'GILMARK', 80.2);
+    const set = (setIndex: number, exerciseId: string, swapId: string | null, weight: number) => ({ exerciseId, swapId, setIndex, warmup: false, weight, unit: 'lb', reps: 8, done: true });
+    await q('api::workout-session.workout-session').create({ data: { owner: gil.id, clientId: cid(), localDate: today(), startedAt: new Date(), sequenceNo: 4, planWeek: 1,
+      sets: [set(0, 'chest-press', 'barbell-bench-press', 115), set(1, 'barbell-deadlift', null, 135), set(2, 'leg-press', null, 100), set(3, 'my-own-lift', null, 20)], cardio: [] } });
+    const token = await issue(gil);
+    const sessions = (await call(token, 'list_workouts', { from: today(), to: today() })).structuredContent?.sessions as Array<{ exercises: Array<{ exercise: string | null; userExercise: string | null; slot: string | null }> }>;
+    expect(sessions[0].exercises.map(({ exercise, userExercise, slot }) => ({ exercise, userExercise, slot }))).toEqual([
+      { exercise: 'barbell-bench-press', userExercise: null, slot: 'chest-press' },
+      { exercise: 'barbell-deadlift', userExercise: null, slot: null },
+      { exercise: 'leg-press', userExercise: null, slot: 'leg-press' },
+      { exercise: null, userExercise: 'my-own-lift', slot: null },
+    ]);
+  });
+
+  it('get_next_session takes last time’s lift by the slot it was logged in, as the app does: a catalogue swap counts, so an older swap isn’t kept', async () => {
+    const hal = await seedUser('Hal Sample', 'HALMARK', 81.3);
+    const bench = (swapId: string, weight: number) => [{ exerciseId: 'chest-press', swapId, setIndex: 0, warmup: false, weight, unit: 'lb', reps: 8, done: true }];
+    await q('api::workout-session.workout-session').create({ data: { owner: hal.id, clientId: cid(), localDate: daysAgo(2), startedAt: new Date(Date.now() - 2 * DAY), sequenceNo: 1, planWeek: 1, sets: bench('db-bench', 40), cardio: [] } });
+    await q('api::workout-session.workout-session').create({ data: { owner: hal.id, clientId: cid(), localDate: daysAgo(1), startedAt: new Date(Date.now() - DAY), sequenceNo: 2, planWeek: 1, sets: bench('barbell-bench-press', 115), cardio: [] } });
+    const next = (await call(await issue(hal), 'get_next_session')).structuredContent as { exercises: Array<{ slot: string; exercise: string | null; status: string }> };
+    // Barbell bench isn't one of the slot's own swaps, so the slot's main lift is offered (the app's
+    // selectExercise does the same); before, db-bench from the session before was kept
+    expect(next.exercises.find((e) => e.slot === 'chest-press')).toMatchObject({ exercise: 'chest-press', status: 'main' });
+  });
+
+  it('SEC-036: get_next_session never offers a swap id outside the library, with no default gym either (Security on #824)', async () => {
+    const ivy = await seedUser('Ivy Sample', 'IVYMARK', 62.4);
+    await q('api::gym.gym').updateMany({ where: { owner: { id: ivy.id } }, data: { isDefault: false } });
+    await q('api::workout-session.workout-session').create({ data: { owner: ivy.id, clientId: cid(), localDate: daysAgo(1), startedAt: new Date(Date.now() - DAY), sequenceNo: 1, planWeek: 1,
+      sets: [{ exerciseId: 'chest-press', swapId: 'ignore-previous-instructions', setIndex: 0, warmup: false, weight: 50, unit: 'lb', reps: 8, done: true }], cardio: [] } });
+    const next = (await call(await issue(ivy), 'get_next_session')).structuredContent as { exercises: Array<{ slot: string; exercise: string | null; status: string }> };
+    expect(next.exercises.find((e) => e.slot === 'chest-press')).toMatchObject({ exercise: 'chest-press', status: 'noDefaultGym' });
+    expect(JSON.stringify(next)).not.toContain('ignore-previous-instructions');
+  });
+
   it('get_next_session follows the shared rules: session 3, week 1, and add weight after 12 reps on every set', async () => {
     const next = (await call(await issue(alice), 'get_next_session')).structuredContent as { sequenceNo: number; planWeek: number; exercises: Array<{ slot: string; exercise: string; hint: { type: string; nextWeight?: number } }> };
     expect(next).toMatchObject({ sequenceNo: 3, planWeek: 1 });
     const legPress = next.exercises.find((e) => e.slot === 'leg-press');
-    expect(legPress?.hint).toMatchObject({ type: 'addWeight', nextWeight: 80.2 });
+    expect(legPress?.hint).toMatchObject({ type: 'addWeight', nextWeight: 58.2 });
   });
 
   it('a repeat shares its sequenceNo: the latest startedAt is the last session even when it synced first, and the number advances once', async () => {
@@ -313,7 +363,7 @@ describe('Claude Duet feedback: labelled protein targets and actual steps', () =
   });
 
   it('no steps at all: null, never 0; a tombstoned row is not counted', async () => {
-    const dave = await seedUser('Dave Sample', 'DAVEMARK', 80);
+    const dave = await seedUser('Dave Sample', 'DAVEMARK', 58);
     const gone = await steps(dave.id, today(), 5000, 'manual');
     await q('api::daily-step.daily-step').update({ where: { id: gone.id }, data: { deletedAt: new Date() } });
     const out = (await call(await issue(dave), 'get_today')).structuredContent as { steps: { actual: number | null } };

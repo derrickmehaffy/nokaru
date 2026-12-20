@@ -8,14 +8,16 @@
  * guards; the row here adds no line: the weight lives in the label's column at 1×).
  */
 import { act } from 'react';
-import { Alert, DeviceEventEmitter, PixelRatio, StyleSheet } from 'react-native';
+import { DeviceEventEmitter, PixelRatio, StyleSheet } from 'react-native';
 import { fireEvent, render, screen, within } from '@testing-library/react-native';
 import Storage from 'expo-sqlite/kv-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { createDb, type Db } from '@/data/db';
 import { ThemeProvider } from '@/theme/ThemeProvider';
-import { DRAFT_KEY, loadDraft } from '../draft';
+import { copy } from '../copy';
+import { MAX_SETS_PER_LIFT } from '@nokaru/shared';
+import { DRAFT_KEY, loadDraft, warmupToWorking } from '../draft';
 import { GymDayScreen } from '../GymDayScreen';
 import { labelSlop } from '../SetRowParts';
 import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readiness';
@@ -71,8 +73,6 @@ beforeEach(() => {
   Storage.setItemSync(STOP_SIGNS_SEEN_KEY, '1');
   resetReadinessCache();
   setReadiness({ tier: 'start', date: '2026-11-29', cleared: false, notes: { disease: false, joint: false } });
-  // Finish with sets left asks first: answer Finish.
-  jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => buttons?.find((b) => b.text === 'Finish')?.onPress?.());
 });
 afterEach(() => {
   jest.useRealTimers();
@@ -100,6 +100,11 @@ const textOf = (el: El): string =>
 function descendants(el: El): El[] {
   const kids = ((el.children ?? []) as (El | string)[]).filter((c): c is El => typeof c === 'object');
   return kids.flatMap((c) => [c, ...descendants(c)]);
+}
+/** Finish, with sets left: it asks in the app's own sheet (ConfirmSheet), and Finish there saves. */
+async function finishAndSave() {
+  await fireEvent.press(screen.getByTestId('finish-save'));
+  await fireEvent.press(within(screen.getByTestId('finish-confirm-panel')).getByRole('button', { name: copy['lift.finish.yes'] }));
 }
 const legs = () => loadDraft()!.exercises['leg-press'];
 const typeWeight = (w: string) => fireEvent.changeText(screen.getByTestId('weight-leg-press'), w);
@@ -209,10 +214,25 @@ describe('warm-up rows', () => {
     await fireEvent.press(screen.getByTestId('toggle-leg-press-0'));
     await fireEvent.press(screen.getByTestId(`toggle-leg-press-${rowOf(1)}`));
     const clientId = loadDraft()!.clientId;
-    await fireEvent.press(screen.getByTestId('finish-save'));
+    await finishAndSave();
     const saved = sessionById(db, clientId)!.sets.filter((s) => s.exerciseId === 'leg-press');
     expect(saved.find((s) => s.warmup && s.setIndex === 0)).toMatchObject({ weight: 90, done: true });
     expect(saved.filter((s) => !s.warmup).every((s) => s.weight === 90)).toBe(true);
+  });
+
+  it(`at ${MAX_SETS_PER_LIFT} working sets, a warm-up can't become one more: no Make it a working set, and warmupToWorking keeps it (Security on #811)`, async () => {
+    await openDay();
+    await typeWeight('30');
+    const working = () => legs().sets.filter((s) => !s.warmup).length;
+    while (working() < MAX_SETS_PER_LIFT) await addSet();
+    expect(working()).toBe(MAX_SETS_PER_LIFT);
+    await fireEvent.press(screen.getByTestId('warmup-more-leg-press'));
+    const menu = screen.getByTestId('warmup-menu-leg-press-panel');
+    expect(within(menu).queryByTestId('warmup-working-leg-press-1')).toBeNull();
+    // Remove this warm-up is still there
+    expect(within(menu).getByTestId('warmup-remove-leg-press-1')).toBeOnTheScreen();
+    const x = legs();
+    expect(warmupToWorking(x, x.sets.findIndex((s) => s.warmup), 30)).toBe(x);
   });
 
   it('⋯ › Make it a working set: Set 1 at its weight, the 45 s rest kept, saved warmup:false', async () => {
@@ -245,7 +265,7 @@ describe('warm-up rows', () => {
     await typeWeight('100');
     expect(screen.queryByTestId('warmup-targets-leg-press')).toBeNull();
     const clientId = loadDraft()!.clientId;
-    await fireEvent.press(screen.getByTestId('finish-save'));
+    await finishAndSave();
     const saved = sessionById(db, clientId)!.sets.filter((s) => s.exerciseId === 'leg-press');
     expect(saved[0]).toMatchObject({ warmup: false, setIndex: 1, weight: 15, done: true, reps: 8 });
     expect(saved.every((s) => !s.warmup)).toBe(true);
@@ -264,6 +284,69 @@ describe('warm-up rows', () => {
     await typeWeight('120');
     expect(legs().sets.filter((s) => s.warmup)).toHaveLength(1);
     expect(textOf(screen.getByTestId('warmup-value-leg-press-0'))).toBe('60 × 8');
+  });
+});
+
+describe('⋯ › Turn off warm-up sets (UI/UX deep dive #2)', () => {
+  const warmupsLeft = () => Object.values(loadDraft()!.exercises).flatMap((x) => x.sets.filter((st) => st.warmup));
+  const openOff = async () => {
+    await fireEvent.press(screen.getByTestId('warmup-more-leg-press'));
+    const menu = screen.getByTestId('warmup-menu-leg-press-panel');
+    expect(within(menu).getByRole('button', { name: copy['warmups.more.off'] })).toBeOnTheScreen();
+    await fireEvent.press(within(menu).getByTestId('warmups-off'));
+    // The same sheet, now the two choices
+    const ask = screen.getByTestId('warmup-menu-leg-press-panel');
+    expect(within(ask).getByRole('button', { name: copy['warmups.off.session'] })).toBeOnTheScreen();
+    expect(within(ask).getByRole('button', { name: copy['warmups.off.always'] })).toBeOnTheScreen();
+    // What each choice does is shown, not only spoken: Always changes a Settings switch (QA 1)
+    expect(within(ask).getByText(copy['warmups.off.always.hint'])).toBeOnTheScreen();
+    expect(within(ask).getByText(copy['warmups.off.session.hint'])).toBeOnTheScreen();
+    return ask;
+  };
+
+  it('Just this session: every warm-up row goes, none comes back, and the setting stays Auto', async () => {
+    await openDay();
+    await typeWeight('100');
+    expect(warmupsLeft().length).toBeGreaterThan(0);
+    const ask = await openOff();
+    await fireEvent.press(within(ask).getByTestId('warmups-off-session'));
+    expect(screen.queryByTestId('warmup-menu-leg-press-panel')).toBeNull();
+    expect(warmupsLeft()).toHaveLength(0);
+    expect(screen.queryByTestId('warmup-more-leg-press')).toBeNull();
+    await typeWeight('120');
+    expect(warmupsLeft()).toHaveLength(0);
+    expect(Storage.getItemSync(WARMUP_SETS_KEY)).toBeNull();
+  });
+
+  it('Always: the rows go and Settings › Gym › Warm-up sets turns off', async () => {
+    await openDay();
+    await typeWeight('100');
+    const ask = await openOff();
+    await fireEvent.press(within(ask).getByTestId('warmups-off-always'));
+    expect(warmupsLeft()).toHaveLength(0);
+    expect(Storage.getItemSync(WARMUP_SETS_KEY)).toBe('off');
+  });
+
+  it('a warm-up already ticked is a logged set and stays', async () => {
+    await openDay();
+    await typeWeight('100');
+    await fireEvent.press(screen.getByTestId('toggle-leg-press-0'));
+    expect(legs().sets[0]).toMatchObject({ warmup: true, done: true });
+    const ask = await openOff();
+    await fireEvent.press(within(ask).getByTestId('warmups-off-session'));
+    expect(warmupsLeft()).toEqual([expect.objectContaining({ warmup: true, done: true })]);
+  });
+
+  it('Close leaves everything as it was', async () => {
+    await openDay();
+    await typeWeight('100');
+    const before = warmupsLeft().length;
+    const ask = await openOff();
+    await fireEvent.press(within(ask).getByTestId('warmup-menu-close-leg-press'));
+    expect(warmupsLeft()).toHaveLength(before);
+    // Reopened, the menu starts at its first step again
+    await fireEvent.press(screen.getByTestId('warmup-more-leg-press'));
+    expect(within(screen.getByTestId('warmup-menu-leg-press-panel')).getByTestId('warmups-off')).toBeOnTheScreen();
   });
 });
 

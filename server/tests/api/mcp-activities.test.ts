@@ -1,11 +1,9 @@
 /**
  * The connector and activity sessions (docs/contracts/activity.md §5; security's conditions on
  * #334): `list_workouts` gains `activities` (first page only) and `cardio[].enrichment`. Activities
- * need `gym` at read **and** a grant consented on the wording that named them; Health Connect rows
+ * need `gym` at read, like every gym type (no wording gate since mcp-one-connector.md §3); Health Connect rows
  * and every `enrichment` need `health_connect`; package names, record ids and pauses never leave.
  */
-import { ACTIVITY_CONSENT_VERSIONS } from '../../src/lib/mcp-areas';
-import { CONSENT_AREAS_WORDING_VERSION, CONSENT_WRITE_WORDING_VERSION } from '../../src/plugins/end-users-mcp/server/lib/copy';
 import { uuid } from '../helpers/fixtures';
 import { WRITE_ALL, callTool, issueGrant, okOf, q, seedUser, type McpUser } from '../helpers/mcp';
 import { getOwned } from '../../src/lib/owned';
@@ -53,26 +51,20 @@ const listAs = async (areas: Record<string, string> | null, version: string | nu
   return okOf(await callTool(g.raw, 'list_workouts', { from: '2026-11-27', to: '2026-11-29' }));
 };
 
-it('the allowlist holds the plugin’s current per-area wording versions, and every earlier one that named activities', () => {
-  expect(ACTIVITY_CONSENT_VERSIONS).toEqual(expect.arrayContaining([CONSENT_AREAS_WORDING_VERSION, CONSENT_WRITE_WORDING_VERSION]));
-  // draft-B named activities first; draft-C added the Recipes row (mcp-recipes.md §1). Nothing else
-  expect([...ACTIVITY_CONSENT_VERSIONS].sort()).toEqual(['draft-B-areas-2026-12-01', 'draft-B-areas-write-2026-12-01', 'draft-C-areas-2026-12-04', 'draft-C-areas-write-2026-12-04']);
-});
-
 it.each([
   ['the legacy grant (areas null)', null, 'draft-A-2026-11-29'],
   ['M7a’s per-area wording', READ_ALL, 'draft-A-areas-2026-12-01'],
   ['M7b’s write wording', WRITE_ALL, 'draft-A-areas-write-2026-12-01'],
   ['no version stored', READ_ALL, null],
   ['an unknown later-looking version', READ_ALL, 'draft-Z-areas-2099-01-01'],
-])('%s: activities is [] even with gym at read; sessions still list', async (_n, areas, version) => {
+  ['the plain connect (draft-G)', READ_ALL, 'draft-G-one-connector-2026-12-07'],
+])('no wording gate (mcp-one-connector.md §3): %s reads activities at gym read', async (_n, areas, version) => {
   const out = await listAs(areas, version);
-  expect(out.activities).toEqual([]);
-  expect(out.activitiesTruncated).toBe(false);
+  expect(out.activities.map((a: { type: string }) => a.type)).toEqual(['walk']);
   expect(out.sessions).toHaveLength(1);
 });
 
-it('the 1.4.0 wording: Nokaru activities listed, the Health Connect import hidden, every enrichment null without health_connect', async () => {
+it('Nokaru activities listed, the Health Connect import hidden, every enrichment null without health_connect', async () => {
   const out = await listAs(READ_ALL, NEW);
   expect(out.activities).toEqual([
     { date: '2026-11-28', type: 'walk', startedAt: '2026-11-28T14:00:00.000Z', endedAt: '2026-11-28T14:35:00.000Z', movingMinutes: 30, distanceKm: 3.2, distanceSource: null, feel: 'easy', effort: null, userNote: expect.anything(), enrichment: null },
@@ -99,7 +91,7 @@ it('never returns hcOrigin, from, hcRecordId, pauses or clientId', async () => {
   for (const leak of ['hcOrigin', 'hcRecordId', 'pauses', 'clientId', '"from"', 'com.huami', 'com.sec.android', 'hc-merged-1', 'hc-import-1']) expect(text).not.toContain(leak);
 });
 
-it('without gym: no activities and no sessions (the tool is hidden from such a grant)', async () => {
+it('without gym: no activities and no sessions (the call is area_off)', async () => {
   const g = await issueGrant(u, { ...READ_ALL, gym: 'none' }, 'nokaru.read');
   await q(GRANT).update({ where: { id: g.grantId }, data: { consentVersion: NEW } });
   const answer = await callTool(g.raw, 'list_workouts', { from: '2026-11-27', to: '2026-11-29' });
@@ -131,10 +123,10 @@ describe('distanceSource (activity.md §1a): a Health Connect distance is Health
 
   it('a read that selects the distance without its source gets no distance without health_connect: it fails closed (QA 3 on #403)', async () => {
     const run = (await q(ACTIVITY).findOne({ where: { localDate: day, type: 'run' } })) as { documentId: string };
-    const reader = { userId: u.id, areas: READ_ALL, consentVersion: NEW };
+    const reader = { userId: u.id, areas: READ_ALL };
     expect(await getOwned(getStrapi(), ACTIVITY, reader as never, run.documentId, ['distanceM'])).toMatchObject({ distanceM: null });
     expect(await getOwned(getStrapi(), ACTIVITY, reader as never, run.documentId, ['distanceM', 'distanceSource'])).toMatchObject({ distanceM: 5000, distanceSource: 'gps' });
-    const withHc = { userId: u.id, areas: { ...READ_ALL, health_connect: 'read' }, consentVersion: NEW };
+    const withHc = { userId: u.id, areas: { ...READ_ALL, health_connect: 'read' } };
     expect(Number((await getOwned<{ distanceM: unknown }>(getStrapi(), ACTIVITY, withHc as never, run.documentId, ['distanceM']))?.distanceM)).toBe(5000);
   });
 

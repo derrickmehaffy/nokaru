@@ -12,22 +12,82 @@
  *    takes, §3.1), and the slots re-select; slots with a logged set keep what they have.
  *  - Skip (nothing else free): the slot is left out of this session only.
  *
+ *  - From the lift library (the PM, 2026-12-16: bench press for chest press): after the slot's
+ *    own swaps, catalogue lifts for the same movement and body area as the slot's main lift, that
+ *    this gym can do. A lift that needs a rack with safeties is listed when the gym has a rack;
+ *    picking it asks the rack question first (SwapSheet), as the lift picker does.
+ *
  * A slot with a done set never changes (PM ruling on the review, option b): no options,
  * and swapTo, pickBusy, Skip and Not here's re-pick all leave it as it is, so its sets are
  * never lost and are saved as the exercise that was done. The sheet offers Wait and Do later.
  */
-import { canDo, selectExercise, type EquipmentFamily } from '@nokaru/shared';
+import { canDo, hasFamily, selectExercise, SLOTS, type EquipmentFamily, type EquipmentProfileValue } from '@nokaru/shared';
 
 import { familiesNeededBy, removeFamily } from '@/features/gyms/equipment';
 import type { LastWeight } from './data';
-import { hasDoneSet, prefill, reselect, workingWeightsCleared, type GymDraft, type SlotDraft } from './draft';
-import { candidatesFor, type ExerciseInfo, type SlotId } from './library';
+import { hasDoneSet, inSessionIds, prefill, reselect, workingWeightsCleared, type GymDraft, type SlotDraft } from './draft';
+import { ALL_LIFTS, candidatesFor, exerciseInfo, liftAsExercise, liftInfo, type ExerciseInfo, type LiftInfo, type SlotId } from './library';
+import { draftSlots, planCandidates, planHintOpts, selectPlanLift } from './planDraft';
+import { needsRackSafeties, withRackSafeties } from './liftPicker';
+
+/** A slot's own candidates: a custom plan day's lift's (planCandidates), else the built-in slot's. */
+const ownCandidates = (d: GymDraft, slot: SlotId): ExerciseInfo[] =>
+  d.plan ? planCandidates(d, slot).flatMap((id) => exerciseInfo(id) ?? liftAsExercise(id) ?? []) : [...candidatesFor(slot)];
 
 /** What the sheet offers for a slot. */
 export function swapOptions(d: GymDraft, slot: SlotId): ExerciseInfo[] {
   if (hasDoneSet(d.exercises[slot])) return [];
   const cur = d.exercises[slot].exercise;
-  return candidatesFor(slot).filter((c) => c.id !== cur && canDo(d.equipment, c.id));
+  return ownCandidates(d, slot).filter((c) => c.id !== cur && canDo(d.equipment, c.id));
+}
+
+const patternBase = (p: string | null) => (p ?? '').split(' (')[0].trim();
+
+/**
+ * Whether this gym can do `id` for a swap: it can now, or the only thing missing is safeties on a
+ * rack it has (the rack question decides). A gym without the rack (or the barbell) doesn't list it.
+ */
+function swappable(equipment: EquipmentProfileValue, id: string): boolean {
+  if (canDo(equipment, id)) return true;
+  return needsRackSafeties(id) && hasFamily(equipment, 'rack', {}) && canDo(withRackSafeties(equipment, null), id);
+}
+
+/**
+ * The catalogue lifts the sheet offers after the slot's own swaps: the same movement (pattern) and
+ * body area as the slot's main lift, not one of the plan's lifts or swaps, not already in today's
+ * session, and swappable at this gym (`equipment`: the safeties gate's copy). By name. The body
+ * area keeps rear-shoulder pulls (face pull, band pull-apart) out of the seated row's list.
+ */
+export function catalogueSwapsFor(d: GymDraft, slot: SlotId, equipment: EquipmentProfileValue = d.equipment): LiftInfo[] {
+  if (hasDoneSet(d.exercises[slot])) return [];
+  const main = liftInfo(slot);
+  const base = patternBase(main?.pattern ?? null);
+  if (!main || !base) return [];
+  const fixed = new Set(ownCandidates(d, slot).map((c) => c.id));
+  const inSession = inSessionIds(d);
+  // The day's own lifts: the built-in slots, or a custom plan day's lifts
+  const plan = new Set<string>(d.plan ? draftSlots(d) : (SLOTS as readonly string[]));
+  return ALL_LIFTS.filter(
+    (l) =>
+      !fixed.has(l.id) &&
+      !plan.has(l.id) &&
+      !inSession.has(l.id) &&
+      l.bodyArea === main.bodyArea &&
+      patternBase(l.pattern) === base &&
+      swappable(equipment, l.id),
+  ).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
+ * A catalogue lift taken from the swap sheet: a swap like any other (swapTo: the slot's sets, its
+ * own pre-fill). Busy right now also puts the current exercise on the busy list, as pickBusy does;
+ * selectExercise only knows the slot's own swaps, so it isn't asked.
+ */
+export function swapToCatalogue(d: GymDraft, slot: SlotId, id: string, busy: boolean, last: Record<string, LastWeight> = {}): GymDraft {
+  if (hasDoneSet(d.exercises[slot])) return d;
+  const cur = d.exercises[slot].exercise;
+  const next = busy && cur && cur !== id && !d.busy.includes(cur) ? { ...d, busy: [...d.busy, cur] } : d;
+  return swapTo(next, slot, id, last);
 }
 
 const withSlot = (d: GymDraft, slot: SlotId, e: SlotDraft): GymDraft => ({ ...d, exercises: { ...d.exercises, [slot]: e } });
@@ -35,13 +95,15 @@ const withSlot = (d: GymDraft, slot: SlotId, e: SlotDraft): GymDraft => ({ ...d,
 /**
  * The slot does `exercise` instead, with no reason recorded (a swap after Keep). The sets
  * stay (they follow the slot, setsFor); the weight is that exercise's pre-fill from its own
- * history (prefill: the progression's suggestion) when `last` is given, else it is blank. A working
- * set's own weight (per-set weights) is dropped: it was for the other exercise.
+ * history (prefill: the progression's suggestion) when `last` is given, else blank (a barbell lift:
+ * the empty bar in the slot's unit). A working set's own weight (per-set weights) is dropped: it was
+ * for the other exercise.
  */
 export function swapTo(d: GymDraft, slot: SlotId, exercise: string, last: Record<string, LastWeight> = {}): GymDraft {
   const cur = d.exercises[slot];
   if (hasDoneSet(cur)) return d;
-  const w = prefill(last, exercise, d.holdIncrease);
+  // A custom plan lift's swap keeps the plan lift's rep range and progression for its suggestion
+  const w = prefill(last, exercise, d.holdIncrease, cur.unit, planHintOpts(d, slot));
   const { skippedForSession: _skipped, ...rest } = cur;
   return withSlot(d, slot, {
     ...rest,
@@ -60,7 +122,9 @@ export function pickBusy(d: GymDraft, slot: SlotId, picked: string, last: Record
   const cur = d.exercises[slot].exercise;
   const busy = d.busy.filter((b) => b !== picked);
   if (cur && cur !== picked && !busy.includes(cur)) busy.push(cur);
-  const sel = selectExercise({ equipment: d.equipment, slot, busy, lastUsed: picked });
+  // A custom plan day's lift picks from its own candidates (selectPlanLift): selectExercise knows only
+  // the six built-in slots and throws on any other key
+  const sel = d.plan ? selectPlanLift({ d, key: slot, equipment: d.equipment, busy, lastUsed: picked }) : selectExercise({ equipment: d.equipment, slot, busy, lastUsed: picked });
   // The option was possible and is now free, so selectExercise takes it.
   const next = { ...d, busy };
   return sel.exercise === picked ? swapTo(next, slot, picked, last) : next;

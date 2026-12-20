@@ -4,7 +4,9 @@ import createError from 'http-errors';
 
 import { createAttemptLimiter } from '../../../lib/attempt-limiter';
 import { createSharedLimiter } from '../../../lib/shared-attempts';
-import { PROFILE_FIELDS, PROFILE_READ_FIELDS, stepsChangeOf, toProfile } from '../../../lib/profile';
+import { acquireLocalLock, sharedLockInTransaction } from '../../../lib/owner-lock';
+import { withRecipeListLock } from '../../../lib/mcp-recipe-lists';
+import { PROFILE_FIELDS, PROFILE_READ_FIELDS, goalWrite, mergePreferences, stepsChangeOf, toProfile } from '../../../lib/profile';
 import { ProfileInput, ProfilePatchInput, formulaBasisOfInput, type MeResponse } from '../../../shared/schemas';
 import { CALORIE_FLOOR } from '../../../shared/targets';
 
@@ -29,6 +31,11 @@ const signedIn = (ctx: Ctx) => {
   if (!user?.documentId) throw new errors.UnauthorizedError();
   return user;
 };
+
+/** Profile keys only the server writes (profile.md `pushupRungBy`): dropped from an app write, never refused. */
+const SERVER_OWNED = ['pushupRungBy'];
+const withoutServerOwned = (input: unknown): unknown =>
+  input && typeof input === 'object' && !Array.isArray(input) ? Object.fromEntries(Object.entries(input).filter(([k]) => !SERVER_OWNED.includes(k))) : input;
 
 const roleOf = (roles: Array<{ name: string }> = []): MeResponse['role'] =>
   roles.some((r) => r.name === 'Member') ? 'Member' : 'Pending';
@@ -102,7 +109,9 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       const raw = ctx.request.body as Record<string, unknown> | undefined;
       const input = raw && typeof raw === 'object' && 'data' in raw ? raw.data : raw;
 
-      const parsed = ProfilePatchInput.safeParse(input ?? {});
+      // pushupRungBy (profile.md) is server-owned: a PATCH that sends it has it ignored, not refused,
+      // as a PUT drops it; the rest of the patch applies
+      const parsed = ProfilePatchInput.safeParse(withoutServerOwned(input ?? {}));
       if (!parsed.success) {
         throw new errors.ValidationError('Invalid profile', {
           issues: parsed.error.issues.map(({ path, message, code }) => ({ path, message, code })),
@@ -132,8 +141,40 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       if ('favoriteRecipes' in patch) data.favoriteRecipes = patch.favoriteRecipes ?? [];
       if ('hiddenRecipes' in patch) data.hiddenRecipes = [...new Set((patch.hiddenRecipes as string[] | null | undefined) ?? [])];
       Object.assign(data, stepsChangeOf(current, patch));
-      const row = await profiles().updateForUser(user.documentId, { data, fields: PROFILE_READ_FIELDS });
-      ctx.body = toProfile(row, { complete: true });
+      // maintenance.md §1: the goal's rules, against the stored profile
+      const goal = goalWrite(current as Record<string, unknown>, patch);
+      if (!goal.ok) throw new errors.ValidationError('Invalid profile', { code: goal.code, issues: [{ path: ['maintainWeightKg'], message: 'Keeping steady needs a weight to keep', code: 'custom' }] });
+      Object.assign(data, goal.data);
+      // The app's write of the rung is now the latest: Claude's marker goes
+      if ('pushupRung' in patch) data.pushupRungBy = null;
+      // #960: a PATCH of either recipe list takes the lists' lock, as Claude's changes and their undo do
+      const lists = 'favoriteRecipes' in patch || 'hiddenRecipes' in patch;
+      const listLocked = <T>(work: () => Promise<T>): Promise<T> => (lists ? withRecipeListLock(strapi, user.documentId, work) : work());
+      if (!('preferences' in patch)) {
+        const row = (await listLocked(() => profiles().updateForUser(user.documentId, { data, fields: PROFILE_READ_FIELDS }))) as Parameters<typeof toProfile>[0];
+        ctx.body = toProfile(row, { complete: true });
+        return;
+      }
+      // preferences.md §2: merged by key under the owner's lock, read and written in one transaction,
+      // so two devices' PATCHes to different keys at the same moment both land. The answer is the
+      // merged object, which the app adopts
+      delete data.preferences;
+      const key = `profile-preferences:${user.documentId}`;
+      const release = await acquireLocalLock(key);
+      try {
+        ctx.body = await listLocked(() => strapi.db.transaction(async ({ trx, onCommit, onRollback }: { trx: never; onCommit(cb: () => void): void; onRollback(cb: () => void): void }) => {
+          await sharedLockInTransaction(strapi, trx, key);
+          onCommit(release);
+          onRollback(release);
+          const stored = (await profiles().findForUser(user.documentId, { fields: ['preferences', 'preferencesUpdatedAt'] })) as { preferences?: unknown; preferencesUpdatedAt?: unknown } | null;
+          Object.assign(data, mergePreferences(stored?.preferences, stored?.preferencesUpdatedAt, patch.preferences as Record<string, unknown>));
+          const row = await profiles().updateForUser(user.documentId, { data, fields: PROFILE_READ_FIELDS });
+          return toProfile(row, { complete: true });
+        }));
+      } catch (error) {
+        release();
+        throw error;
+      }
     },
 
     /** PUT /api/me/profile (Member): the whole ProfileInput, as is or in `{ data }`. */
@@ -160,20 +201,40 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       // PUT never puts the user back on version 1; null clears it
       // stepRampCap (profile.md): the same, so an older app's PUT keeps the user's ceiling
       // eatingDisorderSafe (profile.md): the same; an older app's PUT never turns it off
-      for (const f of ['medicationMode', 'medicationStartDate', 'waterGoalMl', 'targetsVersion', 'stepRampCap', 'eatingDisorderSafe'] as const) {
+      // pushupRung (profile.md): the same, so an older app's PUT keeps the rung; a PUT that sends it
+      // (null included) is the app's write, so Claude's marker goes
+      // goal and maintainWeightKg (maintenance.md §1): the same, so an older app's PUT keeps them
+      for (const f of ['medicationMode', 'medicationStartDate', 'waterGoalMl', 'targetsVersion', 'stepRampCap', 'eatingDisorderSafe', 'pushupRung', 'goal', 'maintainWeightKg'] as const) {
         if (!(f in (parsed.data as Record<string, unknown>))) delete data[f];
       }
+      if ('pushupRung' in data) data.pushupRungBy = null;
       // "Not for me" (REC-04): an app that doesn't send it (an older release) never wipes the list
       if (Array.isArray(parsed.data.hiddenRecipes)) data.hiddenRecipes = [...new Set(parsed.data.hiddenRecipes)];
       else delete data.hiddenRecipes;
+      // preferences.md §2: a PUT that leaves `preferences` out keeps it (no client sends it in a PUT);
+      // one that sends it replaces the object, each of its keys stamped now
+      if (parsed.data.preferences !== undefined) {
+        const now = new Date().toISOString();
+        data.preferences = parsed.data.preferences;
+        data.preferencesUpdatedAt = Object.fromEntries(Object.keys(parsed.data.preferences).map((k) => [k, now]));
+      }
       // The week of a change to an existing steps target (two devices, one automatic change)
-      const stored = (await profiles().findForUser(user.documentId, { fields: ['stepsTarget', 'timezone'] })) as {
+      const stored = (await profiles().findForUser(user.documentId, { fields: ['stepsTarget', 'timezone', 'goal', 'maintainWeightKg'] })) as {
         stepsTarget?: number | null;
         timezone?: string | null;
+        goal?: string | null;
+        maintainWeightKg?: number | string | null;
       } | null;
       Object.assign(data, stepsChangeOf(stored, { stepsTarget: parsed.data.stepsTarget ?? null, timezone: parsed.data.timezone }));
+      // maintenance.md §1: the goal's rules, on the fields this PUT sends (left out keeps them)
+      const sentGoal = Object.fromEntries((['goal', 'maintainWeightKg', 'timezone'] as const).filter((f) => f in (parsed.data as Record<string, unknown>)).map((f) => [f, (parsed.data as Record<string, unknown>)[f] ?? null]));
+      const goal = goalWrite(stored, sentGoal);
+      if (!goal.ok) throw new errors.ValidationError('Invalid profile', { code: goal.code, issues: [{ path: ['maintainWeightKg'], message: 'Keeping steady needs a weight to keep', code: 'custom' }] });
+      Object.assign(data, goal.data);
 
-      const row = await profiles().updateForUser(user.documentId, { data, fields: PROFILE_READ_FIELDS });
+      // #960: a PUT writes the favourites (and "Not for me" when sent), so it takes the lists' lock,
+      // as Claude's one-recipe changes and their undo do
+      const row = (await withRecipeListLock(strapi, user.documentId, () => profiles().updateForUser(user.documentId, { data, fields: PROFILE_READ_FIELDS }))) as Parameters<typeof toProfile>[0];
       ctx.body = toProfile(row, { complete: true });
     },
   };

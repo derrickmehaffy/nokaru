@@ -28,14 +28,14 @@ const lunch = {
   eatenAt: '2026-11-28T18:30:00.000Z',
   localDate: '2026-11-28',
   slot: 'lunch',
-  description: 'Greek yogurt, vanilla protein, berries',
+  description: 'Pasta with tomato sauce and peas, garlic bread, parmesan',
   items: [
-    { name: 'Greek yogurt', portion: '1 cup', calories: 150, proteinG: 23 },
-    { name: 'Vanilla protein powder', portion: '1 scoop', calories: 120, proteinG: 24 },
-    { name: 'Blueberries', portion: '1/2 cup', calories: 42, proteinG: 0.5 },
+    { name: 'Pasta with tomato sauce and peas', portion: '1 cup', calories: 150, proteinG: 23 },
+    { name: 'Garlic bread', portion: '1 slice', calories: 120, proteinG: 4 },
+    { name: 'Parmesan', portion: '2 tbsp', calories: 42, proteinG: 3.8 },
   ],
   calories: 312,
-  proteinG: 47.5,
+  proteinG: 30.8,
   source: 'manual',
   servings: 1,
 } as const;
@@ -44,7 +44,7 @@ const dinner = {
   eatenAt: '2026-11-29T01:15:00.000Z',
   localDate: '2026-11-28',
   slot: 'dinner',
-  description: 'Steak, rice and broccoli',
+  description: 'Bean and cheese enchiladas',
   calories: null,
   source: 'recipe',
   recipe: 'k3n8h2a9d0f7s6g5j4l1q2w3',
@@ -56,7 +56,7 @@ const weighIn = {
   clientId: 'a5c4d1b2-6e7f-4182-9dce-3f4a5b6c7d8e',
   measuredAt: '2026-11-28T13:00:00.000Z',
   localDate: '2026-11-28',
-  weightKg: 90.9,
+  weightKg: 70.9,
   source: 'manual',
 } as const;
 
@@ -71,8 +71,8 @@ const profile = {
   birthDate: '1968-11-23',
   sex: 'average',
   activityLevel: 'sedentary',
-  goalWeightKg: 70,
-  startWeightKg: 88,
+  goalWeightKg: 50,
+  startWeightKg: 68,
   startDate: '2026-11-28',
   calorieTarget: null,
   units: 'imperial',
@@ -93,7 +93,7 @@ describe('schemas accept the sample day', () => {
   });
 
   it('MealEntry adds server fields', () => {
-    const entry = { ...lunch, ...meta, estimateStatus: 'done', notes: 'Assumed plain nonfat yogurt.', deletedAt: null };
+    const entry = { ...lunch, ...meta, estimateStatus: 'done', notes: 'Assumed plain dried pasta.', deletedAt: null };
     expect(MealEntry.parse(entry).estimateStatus).toBe('done');
     expect(MealEntry.safeParse({ ...entry, estimateStatus: 'failed', estimateError: 'daily_limit' }).success).toBe(true);
     expect(MealEntry.safeParse({ ...entry, estimateStatus: 'nope' }).success).toBe(false);
@@ -105,7 +105,7 @@ describe('schemas accept the sample day', () => {
     expect(MealItem.safeParse({ ...lunch.items[0], proteinG: -1 }).success).toBe(false);
   });
 
-  it('WeightEntryInput and WeightEntry: a 90.9 kg weigh-in', () => {
+  it('WeightEntryInput and WeightEntry: a 70.9 kg weigh-in', () => {
     expect(WeightEntryInput.safeParse(weighIn).success).toBe(true);
     expect(WeightEntry.safeParse({ ...weighIn, ...meta, deletedAt: null }).success).toBe(true);
   });
@@ -113,11 +113,11 @@ describe('schemas accept the sample day', () => {
   it('SavedMealInput and SavedMeal', () => {
     const saved = {
       clientId: 'b6d5e2c3-7f80-4293-aedf-4a5b6c7d8e9f',
-      name: 'Yogurt bowl',
+      name: 'Bean chili',
       description: lunch.description,
       items: lunch.items,
       calories: 312,
-      proteinG: 47.5,
+      proteinG: 30.8,
     };
     expect(SavedMealInput.safeParse(saved).success).toBe(true);
     expect(SavedMeal.safeParse({ ...saved, ...meta, deletedAt: null }).success).toBe(true);
@@ -126,10 +126,10 @@ describe('schemas accept the sample day', () => {
   it('Recipe', () => {
     const recipe = {
       documentId: 'k3n8h2a9d0f7s6g5j4l1q2w3',
-      title: 'Lemon chicken and rice',
+      title: 'Tomato and lentil curry',
       summary: 'Bright, quick, high protein.',
-      ingredients: [{ qty: '200 g', name: 'chicken thigh' }],
-      steps: ['Season the chicken.', 'Pan-fry 6 minutes a side.'],
+      ingredients: [{ qty: '200 g', name: 'red lentils' }],
+      steps: ['Simmer the lentils.', 'Stir in the tomato.'],
       prepMinutes: 25,
       servings: 2,
       caloriesPerServing: 520,

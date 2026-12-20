@@ -12,15 +12,20 @@ import { setClock } from '@/data/clock';
 import { createMemoryDb } from '@/data/db.memory';
 import type { Db } from '@/data/db';
 import { DbProvider } from '@/data/DbProvider';
-import { dayOffs, mealEntries } from '@/data/schema';
+import { dayOffs, mealEntries, savedMeals } from '@/data/schema';
+import { myFoods } from '@/features/foods/schema';
 import { useNetwork } from '@/state/network';
 import { useProfile } from '@/state/profile';
 import { setServerUrl } from '@/state/serverUrl';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { ChangesScreen } from '../ChangesScreen';
 import { useAppConfig } from '@/features/appConfig/appConfig';
+import { waterEntries } from '@/features/water/schema';
+import { workoutSessions } from '@/features/gym/schema';
 import { userRecipes } from '@/features/recipes/mine/schema';
 import { eq } from 'drizzle-orm';
+import Storage from 'expo-sqlite/kv-store';
+import { rungAt } from '@/features/gym/pushupLadder';
 
 jest.mock('expo-secure-store', () => {
   const store = new Map<string, string>();
@@ -35,6 +40,9 @@ jest.mock('expo-router', () => ({ useRouter: () => ({ back: jest.fn(), canGoBack
 // The pull after an undo: by default a pass that changes nothing
 const mockSyncAll = jest.fn(async (..._args: unknown[]) => ({}));
 jest.mock('@/data/sync', () => ({ ...jest.requireActual('@/data/sync'), syncAll: (...args: unknown[]) => mockSyncAll(...args) }));
+// The profile read after a push-up surface undo
+const mockRefreshAuth = jest.fn(async () => 'signedIn');
+jest.mock('@/auth/state', () => ({ ...jest.requireActual('@/auth/state'), refreshAuth: () => mockRefreshAuth() }));
 const secure = SecureStore as unknown as { __store: Map<string, string> };
 
 const NOW = Date.parse('2026-12-01T12:00:00.000Z');
@@ -155,6 +163,29 @@ it('409 already_undone and 404 (the entry is gone) each say so; offline, Undo is
   expect(screen.getByTestId('claude-change-undo-c2').props.accessibilityState).toMatchObject({ disabled: true });
 });
 
+// Server #887 (mcp-food-tools.md §5): an expired leftover's undo is refused for good; a full cap
+// can clear, so that row keeps its Undo
+it('409 leftover_expired says so and drops Undo; a full cap says which and keeps Undo for a retry', async () => {
+  list = [change('c4'), change('c3'), change('c2')];
+  undoAnswer = { status: 409, code: 'leftover_expired' };
+  await renderIt();
+  await undoIt('c4');
+  expect(await screen.findByTestId('claude-change-note-c4')).toHaveTextContent('That leftover has expired, so this can’t be undone.');
+  expect(screen.queryByTestId('claude-change-undo-c4')).toBeNull();
+  undoAnswer = { status: 400, code: 'too_many_saved_meals' };
+  await undoIt('c3');
+  expect(await screen.findByTestId('claude-change-note-c3')).toHaveTextContent('Your saved meals are full. Remove one, then try again.');
+  expect(screen.getByTestId('claude-change-undo-c3')).toBeOnTheScreen();
+  undoAnswer = { status: 400, code: 'too_many_foods' };
+  await undoIt('c2');
+  expect(await screen.findByTestId('claude-change-note-c2')).toHaveTextContent('My foods is full. Remove one, then try again.');
+  // Room made: the retry goes through
+  undoAnswer = { status: 200 };
+  await undoIt('c2');
+  expect(await screen.findByTestId('claude-change-note-c2')).toHaveTextContent('Undone');
+  expect(screen.queryByTestId('claude-change-undo-c2')).toBeNull();
+});
+
 // QA 1 on #256: an undo deletes what Claude logged and can't itself be undone, so it asks first,
 // naming the entry from the phone's own row
 it('Undo asks first, naming the meal; Cancel sends nothing', async () => {
@@ -240,6 +271,55 @@ describe('voice-logged gym commands (mcp-live-gym.md §8a)', () => {
     }
     // The meal still has its Undo
     expect(screen.getByTestId('claude-change-undo-c1')).toBeOnTheScreen();
+  });
+});
+
+describe('water logged by Claude (mcp-write.md req. 22, log_water)', () => {
+  afterEach(() => useAppConfig.setState({ liveCommands: false, mcpWater: false }));
+  const drink = (clientId: string, documentId: string, amountMl: number, deletedAt: string | null = null) =>
+    db
+      .insert(waterEntries)
+      .values({ clientId, documentId, updatedAt: '2026-12-01T11:40:00.000Z', deletedAt, loggedAt: '2026-12-01T11:40:00.000Z', localDate: '2026-12-01', amountMl, source: 'manual', timeZone: 'UTC' })
+      .run();
+  const waterItem = (id: string, p: Partial<Change> = {}) => change(id, { tool: 'log_water', type: 'water', ...p });
+
+  it('asks for them only while the server says its connector logs water, beside gym in one include', async () => {
+    useAppConfig.setState({ mcpWater: true });
+    await renderIt();
+    await waitFor(() => expect(calls[0]).toBe('GET /api/me/claude-changes?limit=50&include=water'));
+    calls.length = 0;
+    useAppConfig.setState({ liveCommands: true, mcpWater: true });
+    await renderIt();
+    await waitFor(() => expect(calls[0]).toBe('GET /api/me/claude-changes?limit=50&include=gym%2Cwater'));
+  });
+
+  it("each shows the phone's own amount in the profile's unit, with Undo while undoable", async () => {
+    useAppConfig.setState({ mcpWater: true });
+    drink('w-1', 'doc-w2', 500);
+    drink('w-2', 'doc-w1', 250, NOW.toString());
+    list = [waterItem('w3', { documentId: 'not-here' }), waterItem('w2'), waterItem('w1', { undoable: false })];
+    await renderIt();
+    expect(await screen.findByTestId('claude-change-w2')).toHaveTextContent(/^Logged water · 17 fl oz20 min ago · claude\.​aiUndo$/);
+    expect(screen.getByTestId('claude-change-undo-w2')).toBeOnTheScreen();
+    // Not on this phone yet: just what was done, still undoable
+    expect(screen.getByTestId('claude-change-w3')).toHaveTextContent(/^Logged water20 min ago/);
+    // Deleted since on the phone: no Undo, and says why
+    expect(screen.queryByTestId('claude-change-undo-w1')).toBeNull();
+    expect(screen.getByTestId('claude-change-note-w1')).toHaveTextContent('Entry deleted, so it can’t be undone here.');
+  });
+
+  it('metric shows ml; Undo asks first, naming the amount, then undoes', async () => {
+    useAppConfig.setState({ mcpWater: true });
+    useProfile.setState({ profile: { timezone: 'UTC', units: 'metric', theme: 'dark' } as unknown as Profile });
+    drink('w-1', 'doc-w2', 500);
+    list = [waterItem('w2')];
+    await renderIt();
+    expect(await screen.findByTestId('claude-change-w2')).toHaveTextContent(/^Logged water · 500 ml/);
+    await fireEvent.press(screen.getByTestId('claude-change-undo-w2'));
+    expect(await screen.findByTestId('claude-undo-confirm')).toHaveTextContent(/Remove the water Claude logged\?500 ml/);
+    await fireEvent.press(screen.getByTestId('claude-undo-confirm-ok'));
+    expect(await screen.findByTestId('claude-change-note-w2')).toHaveTextContent('Undone');
+    expect(calls).toContain('POST /api/me/claude-changes/w2/undo');
   });
 });
 
@@ -331,5 +411,252 @@ describe('your own recipes (mcp-recipes.md §4)', () => {
     await undoIt('r7');
     expect(await screen.findByTestId('claude-change-note-r7')).toBeOnTheScreen();
     expect(mockSyncAll).not.toHaveBeenCalled();
+  });
+});
+
+describe('usuals and My foods (mcp-food-tools.md §5)', () => {
+  afterEach(() => useAppConfig.setState({ claudeFoodChanges: false, liveCommands: false }));
+
+  it('asks for them only while the server lists them, beside gym in one include', async () => {
+    await renderIt();
+    await waitFor(() => expect(calls[0]).toBe('GET /api/me/claude-changes?limit=50'));
+    calls.length = 0;
+    useAppConfig.setState({ claudeFoodChanges: true, liveCommands: true });
+    await renderIt();
+    await waitFor(() => expect(calls[0]).toBe('GET /api/me/claude-changes?limit=50&include=gym%2Csaved_meals%2Cmy_foods'));
+  });
+
+  it('each names the usual or the food from the phone, and Undo asks in its own words', async () => {
+    useAppConfig.setState({ claudeFoodChanges: true });
+    db.insert(savedMeals).values({ clientId: 's1', documentId: 'doc-s1', updatedAt: '2026-12-01T11:40:00.000Z', name: 'Oat bowl', description: 'Oats and berries', items: [], calories: 300, proteinG: 10, kind: 'usual' } as never).run();
+    db.insert(myFoods).values({ clientId: 'f1', documentId: 'doc-f1', updatedAt: '2026-12-01T11:40:00.000Z', name: 'Seed crackers', servingSize: '4 crackers', kcalPerServing: 120, proteinPerServing: 3, source: 'manual' } as never).run();
+    db.insert(myFoods).values({ clientId: 'f2', documentId: 'doc-f2', updatedAt: '2026-12-01T11:40:00.000Z', deletedAt: NOW.toString(), name: 'Bean dip', servingSize: '2 tbsp', kcalPerServing: 60, proteinPerServing: 3, source: 'manual' } as never).run();
+    list = [
+      change('s1', { tool: 'save_usual', type: 'saved_meal' }),
+      change('f1', { tool: 'update_food', type: 'my_food' }),
+      change('f2', { tool: 'delete_food', type: 'my_food' }),
+    ];
+    await renderIt();
+    expect(await screen.findByTestId('claude-change-s1')).toHaveTextContent(/^Saved a usual/);
+    expect(screen.getByTestId('claude-change-s1')).toHaveTextContent(/Oat bowl/);
+    expect(screen.getByTestId('claude-change-f1')).toHaveTextContent(/^Edited a food in My foods/);
+    expect(screen.getByTestId('claude-change-f1')).toHaveTextContent(/Seed crackers/);
+    expect(screen.getByTestId('claude-change-f2')).toHaveTextContent(/^Deleted a food from My foods/);
+    await fireEvent.press(screen.getByTestId('claude-change-undo-s1'));
+    expect(screen.getByTestId('claude-undo-confirm')).toHaveTextContent(/Remove the usual Claude saved\?Oat bowl/);
+    await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+    await fireEvent.press(screen.getByTestId('claude-change-undo-f2'));
+    expect(screen.getByTestId('claude-undo-confirm')).toHaveTextContent(/Bring back the food Claude deleted\?Bean dip/);
+    await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+    await undoIt('f1');
+    expect(await screen.findByTestId('claude-change-note-f1')).toHaveTextContent('Undone');
+  });
+
+  it('a usual or food not on this phone reads as no entry, never as a day off', async () => {
+    db.insert(dayOffs).values({ clientId: 'doc-x', documentId: 'doc-x', updatedAt: NOW.toString(), localDate: '2026-11-28', note: null } as never).run();
+    list = [change('x', { tool: 'update_usual', type: 'saved_meal', documentId: 'doc-x' }), change('y', { tool: 'create_food', type: 'my_food', documentId: 'doc-x' })];
+    await renderIt();
+    expect(await screen.findByTestId('claude-change-x')).toHaveTextContent(/^Edited a usual/);
+    expect(screen.getByTestId('claude-change-x')).not.toHaveTextContent(/Nov 28/);
+    expect(screen.getByTestId('claude-change-y')).not.toHaveTextContent(/Nov 28/);
+  });
+});
+
+describe('the push-up surface (profile.md, pushupRung)', () => {
+  beforeEach(() => {
+    mockRefreshAuth.mockClear();
+    Storage.removeItemSync('gym.pushupRung');
+  });
+  afterEach(() => useAppConfig.setState({ liveCommands: false, mcpRecipes: false, pushupRung: false }));
+
+  it('asks for them only while the server has the push-up rung, alongside gym and recipes', async () => {
+    await renderIt();
+    await waitFor(() => expect(calls[0]).toBe('GET /api/me/claude-changes?limit=50'));
+    calls.length = 0;
+    useAppConfig.setState({ pushupRung: true });
+    await renderIt();
+    await waitFor(() => expect(calls[0]).toBe('GET /api/me/claude-changes?limit=50&include=pushup_rung'));
+    calls.length = 0;
+    useAppConfig.setState({ liveCommands: true, mcpRecipes: true, pushupRung: true });
+    await renderIt();
+    await waitFor(() => expect(calls[0]).toBe('GET /api/me/claude-changes?limit=50&include=gym%2Crecipes%2Cpushup_rung'));
+  });
+
+  it('names the surface as it is on the phone, and Undo asks in its own words', async () => {
+    Storage.setItemSync('gym.pushupRung', 'bench');
+    list = [{ ...change('p1', { tool: 'set_pushup_rung', type: 'pushup_rung', documentId: 'profile-doc' }), pushupRung: { from: 'floor', to: 'bench' } } as Change];
+    await renderIt();
+    expect(await screen.findByTestId('claude-change-p1')).toHaveTextContent(/^Changed your push-up surface · /);
+    expect(screen.getByTestId('claude-change-p1')).toHaveTextContent(new RegExp(rungAt('bench').name));
+    await fireEvent.press(screen.getByTestId('claude-change-undo-p1'));
+    expect(screen.getByTestId('claude-undo-confirm')).toHaveTextContent(/^Put your push-up surface back as it was\?/);
+    expect(screen.getByTestId('claude-undo-confirm')).not.toHaveTextContent(/Undo this change\?/);
+  });
+
+  it("names the surface Claude set, not the phone's since (QA 1 on #712); an unknown value falls back to the phone's", async () => {
+    Storage.setItemSync('gym.pushupRung', 'bench');
+    list = [
+      { ...change('p4', { tool: 'set_pushup_rung', type: 'pushup_rung', documentId: 'profile-doc', undoable: false }), pushupRung: { from: 'counter', to: 'desk' } } as Change,
+      { ...change('p5', { tool: 'set_pushup_rung', type: 'pushup_rung', documentId: 'profile-doc' }), pushupRung: { from: null, to: 'trampoline' } } as Change,
+    ];
+    await renderIt();
+    expect(await screen.findByTestId('claude-change-p4')).toHaveTextContent(new RegExp(`^Changed your push-up surface · ${rungAt('desk').name}`));
+    expect(screen.getByTestId('claude-change-p4')).not.toHaveTextContent(new RegExp(rungAt('bench').name));
+    expect(screen.getByTestId('claude-change-p5')).toHaveTextContent(new RegExp(`^Changed your push-up surface · ${rungAt('bench').name}`));
+  });
+
+  it("Claude's first choice (from: null) still names the surface Claude set (QA 1 on #720, M5)", async () => {
+    Storage.setItemSync('gym.pushupRung', 'bench');
+    list = [{ ...change('p6', { tool: 'set_pushup_rung', type: 'pushup_rung', documentId: 'profile-doc' }), pushupRung: { from: null, to: 'desk' } } as Change];
+    await renderIt();
+    expect(await screen.findByTestId('claude-change-p6')).toHaveTextContent(new RegExp(`^Changed your push-up surface · ${rungAt('desk').name}`));
+  });
+
+  it('after an undo, reads the profile again (not a table pull) and names the surface as it is now', async () => {
+    Storage.setItemSync('gym.pushupRung', 'floor');
+    mockRefreshAuth.mockImplementationOnce(async () => {
+      Storage.setItemSync('gym.pushupRung', 'knees');
+      return 'signedIn';
+    });
+    list = [change('p2', { tool: 'set_pushup_rung', type: 'pushup_rung', documentId: null })];
+    await renderIt();
+    expect(await screen.findByTestId('claude-change-p2')).toHaveTextContent(new RegExp(rungAt('floor').name));
+    await undoIt('p2');
+    expect(await screen.findByTestId('claude-change-note-p2')).toHaveTextContent('Undone');
+    await waitFor(() => expect(screen.getByTestId('claude-change-p2')).toHaveTextContent(new RegExp(rungAt('knees').name)));
+    expect(mockRefreshAuth).toHaveBeenCalledTimes(1);
+    expect(mockSyncAll).not.toHaveBeenCalled();
+  });
+
+  it('no refresh when the undo did not happen', async () => {
+    undoAnswer = { status: 409, code: 'changed_since' };
+    list = [change('p3', { tool: 'set_pushup_rung', type: 'pushup_rung', documentId: null })];
+    await renderIt();
+    await undoIt('p3');
+    expect(await screen.findByTestId('claude-change-note-p3')).toBeOnTheScreen();
+    expect(mockRefreshAuth).not.toHaveBeenCalled();
+  });
+});
+
+describe('past-session set edits (mcp-past-sets.md §4; Security on #826)', () => {
+  afterEach(() => useAppConfig.setState({ liveCommands: false, pastSetChanges: false }));
+  const ws = (exerciseId: string, setIndex: number, o: Record<string, unknown> = {}) => ({
+    exerciseId,
+    setIndex,
+    warmup: false,
+    weight: 100,
+    unit: 'lb',
+    reps: 10,
+    done: true,
+    ...o,
+  });
+  const session = (documentId: string, sets: unknown[], deletedAt: string | null = null) =>
+    db
+      .insert(workoutSessions)
+      .values({
+        clientId: `c-${documentId}`,
+        documentId,
+        updatedAt: '2026-12-01T11:40:00.000Z',
+        deletedAt,
+        localDate: '2026-11-28',
+        startedAt: '2026-11-28T18:00:00.000Z',
+        endedAt: '2026-11-28T18:50:00.000Z',
+        sequenceNo: 7,
+        planWeek: 3,
+        sets,
+        cardio: [],
+      } as never)
+      .run();
+  const item = (id: string, tool: string, pastSet: unknown, p: Partial<Change> = {}) =>
+    ({ ...change(id, { tool, type: 'workout_set', documentId: 'doc-s1', clientId: 'call-1', ...p }), pastSet }) as unknown as Change;
+
+  it('asks for them only while the server lists them, beside gym in one include', async () => {
+    useAppConfig.setState({ pastSetChanges: true });
+    await renderIt();
+    await waitFor(() => expect(calls[0]).toBe('GET /api/me/claude-changes?limit=50&include=workout_sets'));
+    calls.length = 0;
+    useAppConfig.setState({ liveCommands: true, pastSetChanges: true });
+    await renderIt();
+    await waitFor(() => expect(calls[0]).toBe('GET /api/me/claude-changes?limit=50&include=gym%2Cworkout_sets'));
+    calls.length = 0;
+    useAppConfig.setState({ liveCommands: false, pastSetChanges: false });
+    await renderIt();
+    await waitFor(() => expect(calls[0]).toBe('GET /api/me/claude-changes?limit=50'));
+  });
+
+  it("each names the lift, the set and the day from the phone's copy of the session, found by its documentId only", async () => {
+    useAppConfig.setState({ pastSetChanges: true });
+    // Leg press: a warm-up (0), then working sets 1..3 (shifted by one warm-up); chest press as the dumbbell bench
+    session('doc-s1', [
+      ws('leg-press', 0, { warmup: true }),
+      ws('leg-press', 1),
+      ws('leg-press', 2),
+      ws('leg-press', 3),
+      ws('chest-press', 1, { swapId: 'db-bench' }),
+    ]);
+    list = [
+      item('p1', 'update_past_set', { action: 'update', exerciseId: 'leg-press', setIndex: 2, warmup: false }),
+      item('p2', 'add_past_set', { action: 'add', exerciseId: 'chest-press', setIndex: 1, warmup: false }),
+      item('p3', 'remove_past_set', { action: 'remove', exerciseId: 'leg-press', setIndex: 4, warmup: false }),
+      item('p4', 'update_past_set', { action: 'update', exerciseId: 'leg-press', setIndex: 0, warmup: true }),
+      // Written before the server kept which set: the day only
+      item('p5', 'update_past_set', null),
+      // A session this phone doesn't have: the tool's line only
+      item('p6', 'add_past_set', null, { documentId: 'not-here' }),
+    ];
+    await renderIt();
+    expect(await screen.findByTestId('claude-change-p1')).toHaveTextContent(/^Edited a set in a past workout · Leg press, set 2 · Nov 28/);
+    // The set as stored now: the swap's name
+    expect(screen.getByTestId('claude-change-p2')).toHaveTextContent(/^Added a set to a past workout · Dumbbell .*, set 1 · Nov 28/);
+    // A removed set isn't there any more: no number
+    expect(screen.getByTestId('claude-change-p3')).toHaveTextContent(/^Removed a set from a past workout · Leg press · Nov 28/);
+    expect(screen.getByTestId('claude-change-p4')).toHaveTextContent(/^Edited a set in a past workout · Leg press, warm-up · Nov 28/);
+    expect(screen.getByTestId('claude-change-p5')).toHaveTextContent(/^Edited a set in a past workout · Nov 28/);
+    expect(screen.getByTestId('claude-change-p6')).toHaveTextContent(/^Added a set to a past workout20 min ago/);
+    // The call's clientId (call-1) never stands in for the session's
+    expect(screen.getByTestId('claude-change-undo-p1')).toBeOnTheScreen();
+  });
+
+  it('Undo asks in its own words, naming the set, then undoes and pulls the session back', async () => {
+    useAppConfig.setState({ pastSetChanges: true });
+    session('doc-s1', [ws('leg-press', 1), ws('leg-press', 2)]);
+    list = [item('p1', 'add_past_set', { action: 'add', exerciseId: 'leg-press', setIndex: 2, warmup: false })];
+    await renderIt();
+    await fireEvent.press(await screen.findByTestId('claude-change-undo-p1'));
+    expect(await screen.findByTestId('claude-undo-confirm')).toHaveTextContent(/Remove the set Claude added\?Leg press, set 2 · Nov 28/);
+    await fireEvent.press(screen.getByTestId('claude-undo-confirm-ok'));
+    expect(await screen.findByTestId('claude-change-note-p1')).toHaveTextContent('Undone');
+    expect(calls).toContain('POST /api/me/claude-changes/p1/undo');
+    // Through normal sync: the server wrote the sets back, the phone pulls them
+    await waitFor(() => expect(mockSyncAll).toHaveBeenCalled());
+  });
+
+  it("the other confirms, and no Undo says why: edited since, or the workout deleted", async () => {
+    useAppConfig.setState({ pastSetChanges: true });
+    session('doc-s1', [ws('leg-press', 1)]);
+    session('doc-gone', [ws('leg-press', 1)], NOW.toString());
+    list = [
+      item('p1', 'update_past_set', { action: 'update', exerciseId: 'leg-press', setIndex: 1, warmup: false }),
+      item('p2', 'remove_past_set', { action: 'remove', exerciseId: 'leg-press', setIndex: 2, warmup: false }),
+      item('p3', 'update_past_set', { action: 'update', exerciseId: 'leg-press', setIndex: 1, warmup: false }, { undoable: false }),
+      item('p4', 'update_past_set', { action: 'update', exerciseId: 'leg-press', setIndex: 1, warmup: false }, { undoable: false, documentId: 'doc-gone' }),
+    ];
+    await renderIt();
+    await fireEvent.press(await screen.findByTestId('claude-change-undo-p1'));
+    expect(await screen.findByTestId('claude-undo-confirm')).toHaveTextContent(/^Put the set back as it was\?/);
+    await fireEvent.press(screen.getByText('Cancel'));
+    await fireEvent.press(screen.getByTestId('claude-change-undo-p2'));
+    expect(await screen.findByTestId('claude-undo-confirm')).toHaveTextContent(/^Bring back the set Claude removed\?/);
+    await fireEvent.press(screen.getByText('Cancel'));
+    expect(screen.getByTestId('claude-change-note-p3')).toHaveTextContent('Changed since, so it can’t be undone here.');
+    expect(screen.getByTestId('claude-change-note-p4')).toHaveTextContent('Entry deleted, so it can’t be undone here.');
+  });
+
+  it('a malformed pastSet reads as none: the row stays, with the day only', async () => {
+    useAppConfig.setState({ pastSetChanges: true });
+    session('doc-s1', [ws('leg-press', 1)]);
+    list = [item('p1', 'update_past_set', { action: 'drop-table', exerciseId: 'leg-press', setIndex: 1, warmup: false })];
+    await renderIt();
+    expect(await screen.findByTestId('claude-change-p1')).toHaveTextContent(/^Edited a set in a past workout · Nov 28/);
   });
 });

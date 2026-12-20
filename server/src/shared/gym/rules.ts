@@ -57,6 +57,15 @@ export function slotOf(exerciseId: string): string | null {
 /** Slots whose working sets stay at 2 from week 2 (the library's `sets: "always 2"`). */
 const ALWAYS_TWO = new Set(EXERCISES.filter((e) => e.sets === 'always 2').map((e) => e.id));
 
+/**
+ * The most working sets one lift can have in a session (owner feedback 2026-12-16: "I cannot add
+ * more than 3 sets"). `maxSets` stays the plan's prescription; Add a set keeps going past it, the
+ * extra sets optional, up to this ceiling. Every layer takes it: a lift's live snapshot rows
+ * (LIVE_MAX_SETS_PER_EXERCISE, 20) fit it with its warm-ups, and the session's MAX_SETS (60) caps
+ * the day as a whole.
+ */
+export const MAX_SETS_PER_LIFT = 10;
+
 export interface SetsPrescription {
   requiredSets: number;
   optionalSets: number;
@@ -81,6 +90,14 @@ export function setsFor({ planWeek, exercise, lighterWeek }: { planWeek: number;
 
 // --- 3. Progression hint -------------------------------------------------------------------------
 
+/** A lift's rep range (training-plans.md §6): `min` is the back-off line, `max` the add-weight line. */
+export interface RepRange {
+  min: number;
+  max: number;
+}
+/** The built-in plan's range: back off under 8, add weight at 12 on every set, build to 15 on a big jump. */
+export const DEFAULT_REP_RANGE: Readonly<RepRange> = Object.freeze({ min: 8, max: 12 });
+
 export interface LoggedSet {
   weight: number;
   unit: WeightUnit;
@@ -89,26 +106,32 @@ export interface LoggedSet {
   warmup: boolean;
   /** eased-sets.md: a lighter set on a sore day; left out of progression like a warm-up. */
   eased?: boolean;
+  /** #950: how the set felt; a hard last working set holds the weight (never speeds it up). */
+  effort?: 'easy' | 'ok' | 'hard' | null;
+  /** #950: a drop set is left out of progression like an eased one; `failure` holds like `hard`. */
+  tag?: 'drop' | 'failure' | null;
 }
 
 export type ProgressionHint =
   | { type: 'firstTime'; copyKey: 'lift.firstTime' }
   | { type: 'hold'; reason: 'noCompletedWorkingSets'; copyKey: 'hint.none' }
-  | { type: 'hold'; nextWeight: number; unit: WeightUnit; targetReps: 12; copyKey: 'hint.holdWeight' }
+  | { type: 'hold'; nextWeight: number; unit: WeightUnit; targetReps: number; copyKey: 'hint.holdWeight' }
+  /** #950: every set reached the top, but the last working set was hard or taken to failure. */
+  | { type: 'hold'; nextWeight: number; unit: WeightUnit; targetReps: number; copyKey: 'hint.holdHard' }
   | { type: 'backOff'; nextWeight: number; unit: WeightUnit; copyKey: 'hint.backOff' }
-  | { type: 'repsTo15'; nextWeight: number; unit: WeightUnit; targetReps: 15; copyKey: 'hint.repsTo15' }
+  | { type: 'repsTo15'; nextWeight: number; unit: WeightUnit; targetReps: number; copyKey: 'hint.repsTo15' }
   | { type: 'addWeight'; nextWeight: number; unit: WeightUnit; copyKey: 'hint.addWeight' }
-  /** Assisted: every set reached 12, so take one step of help off. */
+  /** Assisted: every set reached the top of the range (12), so take one step of help off. */
   | { type: 'reduceAssist'; nextWeight: number; unit: WeightUnit; copyKey: 'hint.reduceAssist' }
   /** Assisted: 12 on every set with no help left on the stack. */
   | { type: 'unassisted'; copyKey: 'hint.unassisted' }
   /** Bodyweight or band: not yet 12 on every set. No weight is ever suggested. */
-  | { type: 'repsTo12'; targetReps: 12; copyKey: 'hint.repsTo12' }
+  | { type: 'repsTo12'; targetReps: number; copyKey: 'hint.repsTo12' }
   /** Bodyweight or band: 12 on every set, so make the move a little harder. */
   | { type: 'harder'; copyKey: 'hint.harder' };
 
-/** The completed working sets: not warm-ups, and not eased (eased-sets.md §3). */
-const working = (sets: LoggedSet[]) => sets.filter((s) => s.done && !s.warmup && s.eased !== true);
+/** The completed working sets: not warm-ups, not eased (eased-sets.md §3), and not drop sets (#950). */
+const working = (sets: LoggedSet[]) => sets.filter((s) => s.done && !s.warmup && s.eased !== true && s.tag !== 'drop');
 
 /**
  * eased-sets.md §3: an exercise's past sessions (newest first, each that session's sets for it)
@@ -151,22 +174,27 @@ export function progressionHint({
   increment,
   previousTopWeight,
   load = 'external',
+  repRange = DEFAULT_REP_RANGE,
 }: {
   lastSessionSets: LoggedSet[] | null;
   increment: { value: number; unit: WeightUnit };
   previousTopWeight: { weight: number; unit: WeightUnit } | null;
   load?: ExerciseLoad;
+  /** training-plans.md §6: the rep range of the plan lift being started; the built-in 8–12 when absent. */
+  repRange?: RepRange;
   [extra: string]: unknown;
 }): ProgressionHint {
+  const { min, max } = repRange;
+  const high = Math.min(max + 3, 50);
   if (!lastSessionSets || lastSessionSets.length === 0) return { type: 'firstTime', copyKey: 'lift.firstTime' };
 
   const done = working(lastSessionSets);
   if (done.length === 0) return { type: 'hold', reason: 'noCompletedWorkingSets', copyKey: 'hint.none' };
 
   if (load === 'bodyweight' || load === 'band') {
-    return done.every((s) => (s.reps ?? 0) >= 12)
+    return done.every((s) => (s.reps ?? 0) >= max)
       ? { type: 'harder', copyKey: 'hint.harder' }
-      : { type: 'repsTo12', targetReps: 12, copyKey: 'hint.repsTo12' };
+      : { type: 'repsTo12', targetReps: max, copyKey: 'hint.repsTo12' };
   }
 
   const assisted = load === 'assisted';
@@ -181,12 +209,16 @@ export function progressionHint({
   if (previousTopWeight) {
     const previousKg = toKg(previousTopWeight.weight, previousTopWeight.unit);
     const harder = assisted ? topKg < previousKg - SAME_WEIGHT_KG : topKg > previousKg + SAME_WEIGHT_KG;
-    if (harder && reps.some((r) => r < 8)) {
+    if (harder && reps.some((r) => r < min)) {
       return { type: 'backOff', nextWeight: at(previousKg), unit, copyKey: 'hint.backOff' };
     }
   }
 
-  if (reps.every((r) => r >= 12)) {
+  if (reps.every((r) => r >= max)) {
+    // #950: a hard (or to-failure) last working set holds the weight or the help: effort only ever
+    // slows progression, never speeds it, and a session without effort follows the rule as before
+    const last = done[done.length - 1];
+    if (last.effort === 'hard' || last.tag === 'failure') return { type: 'hold', nextWeight: at(topKg), unit, targetReps: max, copyKey: 'hint.holdHard' };
     const incrementKg = toKg(increment.value, increment.unit);
     if (assisted) {
       const nextKg = topKg - incrementKg;
@@ -195,13 +227,13 @@ export function progressionHint({
       return { type: 'reduceAssist', nextWeight: at(nextKg), unit, copyKey: 'hint.reduceAssist' };
     }
     // Exactly 10% is not "more than 10%" (A9)
-    if (incrementKg / topKg > 0.1 + EPS && reps.some((r) => r < 15)) {
-      return { type: 'repsTo15', nextWeight: at(topKg), unit, targetReps: 15, copyKey: 'hint.repsTo15' };
+    if (incrementKg / topKg > 0.1 + EPS && reps.some((r) => r < high)) {
+      return { type: 'repsTo15', nextWeight: at(topKg), unit, targetReps: high, copyKey: 'hint.repsTo15' };
     }
     return { type: 'addWeight', nextWeight: at(topKg + incrementKg), unit, copyKey: 'hint.addWeight' };
   }
 
-  return { type: 'hold', nextWeight: at(topKg), unit, targetReps: 12, copyKey: 'hint.holdWeight' };
+  return { type: 'hold', nextWeight: at(topKg), unit, targetReps: max, copyKey: 'hint.holdWeight' };
 }
 
 // --- 4. Incline-walk progression -----------------------------------------------------------------
@@ -320,10 +352,15 @@ export function inclineStep({
 export interface OffPlanFields {
   repeatOf?: string | null;
   routineId?: string | null;
+  /** training-plans.md §5: set on a session done on a custom plan. */
+  planId?: string | null;
 }
 
-/** gym-repeats.md §1: a plan session has neither `repeatOf` nor `routineId`. */
-export const isPlanSession = (s: OffPlanFields): boolean => (s.repeatOf ?? null) === null && (s.routineId ?? null) === null;
+/**
+ * gym-repeats.md §1, training-plans.md §5: a built-in plan session has no `repeatOf`, no
+ * `routineId` and no `planId`. A custom-plan session is off the built-in plan, as a repeat is.
+ */
+export const isPlanSession = (s: OffPlanFields): boolean => (s.repeatOf ?? null) === null && (s.routineId ?? null) === null && (s.planId ?? null) === null;
 
 /** gym-repeats.md §5: what a session is, for labels. */
 export const sessionKind = (s: OffPlanFields): 'plan' | 'repeat' | 'routine' => ((s.routineId ?? null) !== null ? 'routine' : (s.repeatOf ?? null) !== null ? 'repeat' : 'plan');

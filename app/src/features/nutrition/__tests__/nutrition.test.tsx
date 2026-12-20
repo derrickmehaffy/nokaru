@@ -54,12 +54,12 @@ const PROFILE: Profile = {
   documentId: 'prof1',
   updatedAt: '2026-11-28T12:00:00.000Z',
   heightCm: 191,
-  birthDate: '1968-11-23',
+  birthDate: '2003-11-23',
   formulaBasis: 'average',
   sex: 'average',
   activityLevel: 'sedentary',
-  startWeightKg: 88,
-  goalWeightKg: 70,
+  startWeightKg: 72,
+  goalWeightKg: 54,
   startDate: '2026-11-01',
   calorieTarget: 1860,
   proteinTargetG: 145,
@@ -225,6 +225,9 @@ describe('Nutrition details', () => {
 
   it('Progress links to it (the week)', async () => {
     await renderRouter(routes, { initialUrl: '/progress' });
+    // On the cover the link is in Progress › Food (UX deep dive #10)
+    const food = await screen.findByTestId('progress-chip-food').catch(() => null);
+    if (food) await fireEvent.press(food);
     await fireEvent.press(await screen.findByTestId('progress-nutrition'));
     expect(await screen.findByTestId('nutrition-period')).toHaveTextContent('Nov 23 – Nov 29');
   });

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ComponentProps } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentRef } from 'react';
 import { emaTrend } from '@nokaru/shared';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions, type ScrollViewInstance } from 'react-native';
 import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
@@ -7,7 +7,7 @@ import { Button } from '@/auth/ui/kit';
 import { now } from '@/data/clock';
 import { useDb } from '@/data/DbProvider';
 import { useLive } from '@/data/live';
-import { lastWeighIns, weighInsSince, weighInWindow } from '@/data/queries';
+import { lastWeighIns, latestWeighIn, weighInsSince, weighInWindow } from '@/data/queries';
 import { dateLabel, HERO_MAX_SCALE } from '@/features/today/logic';
 import { useLocalDate } from '@/features/today/useTodayData';
 import { unitFor } from '@/features/water/units';
@@ -19,6 +19,7 @@ import { body, caption, display, fonts, label, sectionLabel } from '@/theme/type
 import { Icon } from '@/ui/Icon';
 import { WIDE_BREAKPOINT } from '@/ui/navItems';
 import { ScreenHeader } from '@/ui/ScreenHeader';
+import { focusUntilKeyboard } from '@/ui/focusUntilKeyboard';
 import { LiftChart } from './LiftChart';
 import { rangeStart, weekChangeKg, type ChartRange } from './chart';
 import { goalDateRange } from './goalDate';
@@ -31,6 +32,7 @@ import { BodyCard, MeasureSheet, PhotosSetupSheet } from './body/BodyCard';
 import { MuscleSets, TypicalSheet } from './MuscleSets';
 import { EffortWeeks } from '@/features/activity/EffortWeeks';
 import { ConsistencyCard } from '@/features/history/ConsistencyCard';
+import { MonthReviewTop, ShareMonthFor } from './MonthReview';
 import { HeldWeighIns } from '@/features/health/HeldWeighIns';
 import { healthCopy } from '@/features/health/copy';
 import { WaterProgress } from './WaterProgress';
@@ -45,6 +47,8 @@ import {
   unitWord,
   weightInput,
 } from './logic';
+import { useUnitPrefs } from '@/units/display';
+import { weightFigureOrBoth, weightOther, weightSpoken, weightText } from '@/units/weight';
 
 /**
  * Progress (phase 3): the trend hero with the week's change, the scale reading and the change
@@ -56,29 +60,52 @@ export function ProgressScreen() {
   const { t } = useTheme();
   const db = useDb();
   const wide = useWindowDimensions().width >= WIDE_BREAKPOINT;
-  // Section chips (cover only): where each group starts in the scroll, measured as it lays out
+  // Tabs on the cover (UX deep dive #10): one section at a time, not ~8 screens of scroll
   const scrollRef = useRef<ScrollViewInstance | null>(null);
-  const offsets = useRef<Partial<Record<SectionId, number>>>({});
-  // A section with nothing in it (Lifts with no workouts, say) lays out 0 tall: its chip is hidden,
-  // so it never lands on the next section (QA 2 on #641)
-  const [empty, setEmpty] = useState<Partial<Record<SectionId, boolean>>>({});
-  const measured = (id: SectionId, e: { nativeEvent: { layout: { y: number; height: number } } }) => {
-    offsets.current[id] = e.nativeEvent.layout.y;
-    const none = e.nativeEvent.layout.height < 1;
-    setEmpty((cur) => (cur[id] === none ? cur : { ...cur, [id]: none }));
-  };
-  const jump = (id: SectionId) => {
-    const y = offsets.current[id];
-    if (y !== undefined) scrollRef.current?.scrollTo({ y: Math.max(0, y - 8), animated: true });
-  };
-  const profile = useProfile((s) => s.profile);
-  const tz = profile?.timezone ?? deviceTimeZone();
-  const units = profile?.units ?? 'imperial';
-  const unit = unitWord(units);
-  const today = useLocalDate(tz);
   // The "Log weight" app shortcut opens nokaru:///progress?focus=weight: focus the field only
   const router = useRouter();
   const shortcutFocus = useLocalSearchParams<{ focus?: string }>().focus === 'weight';
+  const [tab, setTab] = useState<SectionId>('weight');
+  // The link's arrival picks Weight, whichever tab was open (QA 2 on #761: it landed on Lifts). Set
+  // while rendering, as React does for state that follows a prop: no state set inside an effect.
+  const [seenFocus, setSeenFocus] = useState(shortcutFocus);
+  if (shortcutFocus !== seenFocus) {
+    setSeenFocus(shortcutFocus);
+    if (shortcutFocus) setTab('weight');
+  }
+  const pick = (id: SectionId) => {
+    // Leaving Weight ends the link's focus retries, so none lands after the user moved on (QA 2 on
+    // #782: a tap on Body during the retries once left the keyboard up over Body)
+    stopFocusing.current?.();
+    stopFocusing.current = null;
+    setTab(id);
+    scrollRef.current?.scrollTo({ y: 0, animated: false });
+  };
+  // A tab with nothing in it yet (Lifts with no workouts, say) lays out 0 tall: it says so
+  const [tabEmpty, setTabEmpty] = useState(false);
+  const profile = useProfile((s) => s.profile);
+  const tz = profile?.timezone ?? deviceTimeZone();
+  const units = profile?.units ?? 'imperial';
+  const showBoth = useUnitPrefs().showBoth;
+  const prefs = { units, showBoth };
+  const unit = unitWord(units);
+  const today = useLocalDate(tz);
+  // The link's arrival focuses the field until the keyboard is up: on a cold launch Android drops a
+  // focus that comes before the window has input focus (QA 2 on #779: 0–2 in 5), so it retries
+  // (focusUntilKeyboard). autoFocus is the first try and is spent once the field has had focus, so a
+  // return to Weight doesn't open the keyboard again (QA 2 on #774). Then the param is cleared, so the
+  // next arrival is a change again however Progress was left (QA 2 on #761); clearing it doesn't stop
+  // the retries, unmounting does.
+  const [autoFocusOnce, setAutoFocusOnce] = useState(shortcutFocus);
+  const weightField = useRef<ComponentRef<typeof TextInput> | null>(null);
+  const stopFocusing = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    if (!shortcutFocus) return;
+    stopFocusing.current?.();
+    stopFocusing.current = focusUntilKeyboard(weightField);
+    router.setParams({ focus: undefined });
+  }, [shortcutFocus, router]);
+  useEffect(() => () => stopFocusing.current?.(), []);
 
   // The one weigh-in source (QA PR 16): the same window as Today's trend chip and the check-in.
   const weights = useLive(() => weighInWindow(db, today), [db, today], ['weight_entries']);
@@ -88,10 +115,12 @@ export function ProgressScreen() {
   const [range, setRange] = useState<ChartRange>('30d');
   const [measuring, setMeasuring] = useState(false);
   const [photosSetup, setPhotosSetup] = useState(false);
+  const [sharingMonth, setSharingMonth] = useState<string | null>(null);
   const [typicalFrom, setTypicalFrom] = useState<ComponentProps<typeof TypicalSheet>['from'] | null>(null);
   const recent = useLive(() => lastWeighIns(db, 7), [db], ['weight_entries']);
-  const summary = trendSummary(weights, profile?.startWeightKg ?? null, units);
-  const latest = recent[0];
+  const summary = trendSummary(weights, profile?.startWeightKg ?? null, units, showBoth);
+  // The hero's scale line: the newest day's weigh-in by the shared pick, as the chart (#1036)
+  const latest = useLive(() => latestWeighIn(db), [db], ['weight_entries']);
   const trend90 = useMemo(() => emaTrend([...weights]), [weights]);
   const trendAll = useMemo(() => emaTrend([...allWeights]), [allWeights]);
   const weekKg = weekChangeKg(trend90);
@@ -149,10 +178,12 @@ export function ProgressScreen() {
       : `Last weigh-in · ${shortDate(latest.localDate)}`
     : latest
     ? latest.localDate === today
-      ? `Scale today ${bareWeight(latest.weightKg, units)}`
-      : `Last weigh-in ${bareWeight(latest.weightKg, units)} · ${shortDate(latest.localDate)}`
+      ? `Scale today ${weightFigureOrBoth(latest.weightKg, prefs)}`
+      : `Last weigh-in ${weightFigureOrBoth(latest.weightKg, prefs)} · ${shortDate(latest.localDate)}`
     : null;
-  const changeLine = summary.change && profile?.startDate ? `${summary.change} since ${shortDate(profile.startDate)}` : null;
+  // Started today: "since this morning", not "since Dec 7" on Dec 7 (UX deep dive, QA 2 C3)
+  const changeLine =
+    summary.change && profile?.startDate ? `${summary.change} since ${profile.startDate === today ? 'this morning' : shortDate(profile.startDate)}` : null;
 
   const hero = (
     <View style={[styles.hero, { backgroundColor: t.surfaceHi, borderColor: t.accentSoft }]}>
@@ -160,7 +191,7 @@ export function ProgressScreen() {
         <Text testID="hero-label" accessibilityRole="header" style={[sectionLabel, { color: t.muted, flexShrink: 1 }]}>
           {fewWeighIns ? 'Trend needs a few more weigh-ins' : 'Trend weight'}
         </Text>
-        {!fewWeighIns && weekKg != null ? <WeekChange kg={weekKg} units={units} /> : null}
+        {!fewWeighIns && weekKg != null ? <WeekChange kg={weekKg} units={units} showBoth={showBoth} /> : null}
       </View>
       <View
         accessible
@@ -168,8 +199,8 @@ export function ProgressScreen() {
           heroKg == null
             ? 'No weigh-ins yet'
             : fewWeighIns
-              ? `Latest weigh-in ${bareWeight(heroKg, units)} ${unit}. Trend needs a few more weigh-ins`
-              : `Trend weight ${bareWeight(heroKg, units)} ${unit}`
+              ? `Latest weigh-in ${weightSpoken(heroKg, prefs)}. Trend needs a few more weigh-ins`
+              : `Trend weight ${weightSpoken(heroKg, prefs)}`
         }
         style={styles.heroNumber}
       >
@@ -180,6 +211,11 @@ export function ProgressScreen() {
           {unit}
         </Text>
       </View>
+      {heroKg != null && weightOther(heroKg, prefs) ? (
+        <Text testID="weight-hero-other" importantForAccessibility="no" style={[label, { color: t.muted }]}>
+          {weightOther(heroKg, prefs)}
+        </Text>
+      ) : null}
       {summary.trendKg == null ? (
         <Text style={[label, { color: t.muted }]}>Log your first weigh-in below.</Text>
       ) : null}
@@ -190,7 +226,9 @@ export function ProgressScreen() {
       <View style={styles.logRow}>
         <View style={[styles.field, { backgroundColor: t.surface2 }]}>
           <TextInput
-            autoFocus={shortcutFocus}
+            ref={weightField}
+            autoFocus={autoFocusOnce}
+            onFocus={() => setAutoFocusOnce(false)}
             accessibilityLabel={`Weight in ${units === 'imperial' ? 'pounds' : 'kilograms'}`}
             // TalkBack reads the error with the field (RN has no aria-describedby on Android)
             accessibilityHint={error ?? undefined}
@@ -237,7 +275,7 @@ export function ProgressScreen() {
   );
   const stairsEl = stairs ? <Staircase view={stairs} goalDate={goalDate} /> : null;
   const historyEl = <HistoryPreview db={db} today={today} profile={profile} />;
-  const consistencyEl = <ConsistencyCard db={db} today={today} startDate={profile?.startDate ?? null} />;
+  const consistencyEl = <ConsistencyCard db={db} today={today} startDate={profile?.startDate ?? null} units={units} onShareMonth={setSharingMonth} />;
   const liftsEl = <LiftChart db={db} units={units} />;
   // Nutrition details (owner request): calories and protein by day, week and month
   const nutritionEl = (
@@ -272,14 +310,14 @@ export function ProgressScreen() {
       </Text>
       {recent.length === 0 ? <Text style={[label, { color: t.muted }]}>No weigh-ins yet.</Text> : null}
       {recent.map((w) => {
-        const value = `${bareWeight(w.weightKg, units)} ${unit}`;
+        const value = weightText(w.weightKg, prefs);
         const queued = w.documentId == null;
         return (
           <View
             key={w.clientId}
             testID="weigh-in"
             accessible
-            accessibilityLabel={`${shortDate(w.localDate)}: ${value}${w.source === 'health_connect' ? `, ${healthCopy['health.weight.via']}` : ''}${queued ? ', not synced yet' : ''}`}
+            accessibilityLabel={`${shortDate(w.localDate)}: ${weightSpoken(w.weightKg, prefs)}${w.source === 'health_connect' ? `, ${healthCopy['health.weight.via']}` : ''}${queued ? ', not synced yet' : ''}`}
             style={styles.row}
           >
             <View style={{ flex: 1, gap: 2 }}>
@@ -302,8 +340,10 @@ export function ProgressScreen() {
   return (
     <View testID="progress" style={{ flex: 1, backgroundColor: t.bg }}>
       <ScreenHeader title="Progress" eyebrow={dateLabel(now(), tz)} />
-      {wide ? null : <SectionChips hidden={empty} onJump={jump} />}
+      {wide ? null : <SectionTabs selected={tab} onPick={pick} />}
       <ScrollView ref={scrollRef} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+        {/* Last month in review, on days 1–7 of a new month (owner decision 2026-12-03) */}
+        <MonthReviewTop db={db} today={today} startDate={profile?.startDate ?? null} units={units} onShare={setSharingMonth} />
         {wide ? (
           <View testID="progress-wide" style={styles.columns}>
             <View style={styles.column}>
@@ -328,32 +368,52 @@ export function ProgressScreen() {
           </View>
         ) : (
           <>
-            {/* The section chips jump to these groups (UX audit: ~8 cover screens with no way to jump) */}
-            <View testID="progress-section-weight" style={styles.group} onLayout={(e) => measured('weight', e)}>
-              {hero}
-              {chart}
+            {/* One section at a time on the cover (UX deep dive #10); the inner screen shows them all */}
+            <View
+              key={tab}
+              testID={`progress-section-${tab}`}
+              style={styles.group}
+              onLayout={(e) => {
+                const none = e.nativeEvent.layout.height < 1;
+                setTabEmpty((cur) => (cur === none ? cur : none));
+              }}
+            >
+              {tab === 'weight' ? (
+                <>
+                  {hero}
+                  {chart}
+                  {stairsEl}
+                  <HeldWeighIns />
+                  {list}
+                </>
+              ) : tab === 'body' ? (
+                bodyEl
+              ) : tab === 'food' ? (
+                <>
+                  {consistencyEl}
+                  {nutritionEl}
+                  {waterEl}
+                </>
+              ) : tab === 'activity' ? (
+                <>
+                  {stepsEl}
+                  {activeEl}
+                  {effortEl}
+                </>
+              ) : tab === 'lifts' ? (
+                <>
+                  {musclesEl}
+                  {liftsEl}
+                </>
+              ) : (
+                historyEl
+              )}
             </View>
-            <View testID="progress-section-body" style={styles.group} onLayout={(e) => measured('body', e)}>
-              {bodyEl}
-            </View>
-            {consistencyEl}
-            {stairsEl}
-            {nutritionEl}
-            {waterEl}
-            <View testID="progress-section-activity" style={styles.group} onLayout={(e) => measured('activity', e)}>
-              {stepsEl}
-              {activeEl}
-              {effortEl}
-            </View>
-            <View testID="progress-section-lifts" style={styles.group} onLayout={(e) => measured('lifts', e)}>
-              {musclesEl}
-              {liftsEl}
-            </View>
-            <View testID="progress-section-history" style={styles.group} onLayout={(e) => measured('history', e)}>
-              {historyEl}
-              <HeldWeighIns />
-              {list}
-            </View>
+            {tabEmpty ? (
+              <Text testID="progress-tab-empty" style={[body, { color: t.muted, paddingHorizontal: 4 }]}>
+                {tab === 'lifts' ? 'Lifts show here after your first gym session.' : 'Nothing here yet.'}
+              </Text>
+            ) : null}
           </>
         )}
       </ScrollView>
@@ -362,6 +422,8 @@ export function ProgressScreen() {
       {photosSetup ? <PhotosSetupSheet onClose={() => setPhotosSetup(false)} /> : null}
       {/* P5: last in the screen, so it covers the screen, not the muscle-sets card (QA 2, #473) */}
       {typicalFrom ? <TypicalSheet from={typicalFrom} onClose={() => setTypicalFrom(null)} /> : null}
+      {/* The share card: last in the screen, so it covers the screen, not the review's card (QA 2 on #910) */}
+      {sharingMonth ? <ShareMonthFor db={db} month={sharingMonth} today={today} startDate={profile?.startDate ?? null} units={units} onClose={() => setSharingMonth(null)} /> : null}
     </View>
   );
 }
@@ -369,6 +431,7 @@ export function ProgressScreen() {
 export const SECTIONS = [
   { id: 'weight', label: 'Weight' },
   { id: 'body', label: 'Body' },
+  { id: 'food', label: 'Food' },
   { id: 'activity', label: 'Activity' },
   { id: 'lifts', label: 'Lifts' },
   { id: 'history', label: 'History' },
@@ -376,13 +439,22 @@ export const SECTIONS = [
 export type SectionId = (typeof SECTIONS)[number]['id'];
 
 /**
- * One row of chips under the header on the cover: each jumps to its section of the long Progress
- * scroll. Scrolls sideways when the text is large; 48 dp tall, 8 dp apart (rubric T1).
+ * The cover's tabs under the header (UX deep dive #10): one section of Progress at a time. Scrolls
+ * sideways when the text is large; 48 dp tall, 8 dp apart (rubric T1).
  */
-function SectionChips({ hidden, onJump }: { hidden: Partial<Record<SectionId, boolean>>; onJump: (id: SectionId) => void }) {
+function SectionTabs({ selected, onPick }: { selected: SectionId; onPick: (id: SectionId) => void }) {
   const { t } = useTheme();
+  // The selected tab stays in view: at large text the row scrolls, and a tab picked by the "Log
+  // weight" link could sit off-screen (QA 2 on #761: Weight selected, row still at Lifts)
+  const rowRef = useRef<ScrollViewInstance | null>(null);
+  const xs = useRef<Partial<Record<SectionId, number>>>({});
+  useEffect(() => {
+    const x = xs.current[selected];
+    if (x !== undefined) rowRef.current?.scrollTo({ x: Math.max(0, x - 16), animated: true });
+  }, [selected]);
   return (
     <ScrollView
+      ref={rowRef}
       testID="progress-sections"
       horizontal
       showsHorizontalScrollIndicator={false}
@@ -390,36 +462,47 @@ function SectionChips({ hidden, onJump }: { hidden: Partial<Record<SectionId, bo
       // 48 dp on the cover (QA 2 on #641): the row keeps its content's height.
       style={{ flexGrow: 0, flexShrink: 0 }}
       contentContainerStyle={styles.chips}
-      accessibilityLabel="Jump to a section"
+      accessibilityRole="tablist"
+      accessibilityLabel="Progress sections"
     >
-      {SECTIONS.filter((s) => !hidden[s.id]).map((s) => (
-        <Pressable
-          key={s.id}
-          testID={`progress-chip-${s.id}`}
-          accessibilityRole="button"
-          accessibilityLabel={s.label}
-          accessibilityHint="Scrolls to this section"
-          onPress={() => onJump(s.id)}
-          style={({ pressed }) => [styles.chip, { backgroundColor: pressed ? t.surfaceHi : t.surface2, borderColor: t.border }]}
-        >
-          <Text style={[label, { color: t.text, fontFamily: fonts.body600 }]}>{s.label}</Text>
-        </Pressable>
-      ))}
+      {SECTIONS.map((s) => {
+        const on = s.id === selected;
+        return (
+          <Pressable
+            key={s.id}
+            testID={`progress-chip-${s.id}`}
+            accessibilityRole="tab"
+            accessibilityLabel={s.label}
+            accessibilityState={{ selected: on }}
+            onLayout={(e) => {
+              xs.current[s.id] = e.nativeEvent.layout.x;
+            }}
+            onPress={() => onPick(s.id)}
+            style={({ pressed }) => [
+              styles.chip,
+              { backgroundColor: on ? t.surfaceHi : pressed ? t.surfaceHi : t.surface2, borderColor: on ? t.accent : t.border },
+            ]}
+          >
+            <Text style={[label, { color: on ? t.text : t.muted, fontFamily: on ? fonts.body600 : fonts.body500 }]}>{s.label}</Text>
+          </Pressable>
+        );
+      })}
     </ScrollView>
   );
 }
 
 /** "↓ 0.9 lb this week": the trend's change over 7 days, neutral colours either way. */
-function WeekChange({ kg, units }: { kg: number; units: 'imperial' | 'metric' }) {
+function WeekChange({ kg, units, showBoth }: { kg: number; units: 'imperial' | 'metric'; showBoth: boolean }) {
   const { t } = useTheme();
   const shown = bareWeight(Math.abs(kg), units);
+  const amount = weightText(Math.abs(kg), { units, showBoth });
   const icon = shown === '0.0' ? 'trending_flat' : kg < 0 ? 'trending_down' : 'trending_up';
-  const words = shown === '0.0' ? 'No change this week' : `${kg < 0 ? 'Down' : 'Up'} ${shown} ${unitWord(units)} this week`;
+  const words = shown === '0.0' ? 'No change this week' : `${kg < 0 ? 'Down' : 'Up'} ${weightSpoken(Math.abs(kg), { units, showBoth })} this week`;
   return (
     <View accessible accessibilityLabel={words} style={styles.week}>
       <Icon name={icon} size={18} color={t.accent} />
       <Text style={[label, { color: t.accent, fontFamily: fonts.body600 }]}>
-        {shown === '0.0' ? 'No change' : `${shown} ${unitWord(units)}`} this week
+        {shown === '0.0' ? 'No change' : amount} this week
       </Text>
     </View>
   );

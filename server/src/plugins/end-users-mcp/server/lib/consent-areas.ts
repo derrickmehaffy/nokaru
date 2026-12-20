@@ -22,6 +22,18 @@ export interface ConsentArea {
   field?: string;
   /** Shown next to a health area's checkbox. */
   disclosure?: string;
+  /**
+   * What `write` on this area allows, in plain words ("Change your push-up surface"), shown under the
+   * area when write is offered and with the write wording. Only for an area whose write isn't
+   * already named by the screen's write paragraph.
+   */
+  writeLine?: string;
+}
+
+/** The wording versions a per-area consent is logged with: without and with a `write` level. */
+export interface ConsentWording {
+  areas: string;
+  write: string;
 }
 
 /** The levels a consent offers without the write scope, and with it (M7b). */

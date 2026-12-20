@@ -30,7 +30,7 @@ const calibratedItems = [
 ];
 const calibratedMeal = { ...mealEstimate, items: calibratedItems, calories: 582, adjustment: 1.2, rawCalories: 485, range: { low: 466, high: 728 } };
 const labelEstimate: PhotoEstimate = { kind: 'label', servingSize: '1 bar (40 g)', kcalPerServing: 190, proteinPerServing: 20, confidence: 'high', notes: null };
-const scaleEstimate: PhotoEstimate = { kind: 'scale', value: 200.4, unit: 'lb', weightKg: 90.9, confidence: 'high', notes: null };
+const scaleEstimate: PhotoEstimate = { kind: 'scale', value: 141.6, unit: 'lb', weightKg: 64.2, confidence: 'high', notes: null };
 const unknownEstimate: PhotoEstimate = { kind: 'unknown', reason: 'A photo of a keyboard.' };
 
 /** A stand-in photo estimator: records every call, answers from a queue (the last answer repeats). */
@@ -245,7 +245,7 @@ describe('POST /api/estimate/scale', () => {
     const photos = await photoRows().count();
     const res = await request().post('/api/estimate/scale').set(as(A.token)).attach('image', jpeg, { filename: 'p.jpg', contentType: 'image/jpeg' });
     expect(res.status).toBe(200);
-    expect(res.body.data).toEqual({ value: 200.4, unit: 'lb', weightKg: 90.9, confidence: 'high', notes: null });
+    expect(res.body.data).toEqual({ value: 141.6, unit: 'lb', weightKg: 64.2, confidence: 'high', notes: null });
     expect(fake.calls[0].mode).toBe('scale');
     expect(await getStrapi().db.query(MEAL_UID).count()).toBe(meals);
     expect(await getStrapi().db.query('api::weight-entry.weight-entry').count()).toBe(weights);
@@ -336,6 +336,25 @@ describe('POST /api/meal-entries/photo', () => {
     const res = await createWithPhoto(A.token, entry({ description: 'Protein bar', source: 'label', label }), 'label');
     expect(res.status).toBe(201);
     expect(res.body.data).toMatchObject({ calories: 190, estimateExact: true, hasPhoto: false });
+    expect(fake.calls).toHaveLength(0);
+  });
+
+  it.each(['meal', 'label'])('mode=%s: a localDate outside the window → 400 date_out_of_range, before any image work, model call or row (sync.md)', async (mode) => {
+    // Test today is pinned to 2026-12-01: the window is 2025-11-29 to 2027-12-03
+    for (const localDate of ['2025-11-28', '2027-12-04', '1999-01-04']) {
+      const data = entry({ localDate, eatenAt: `${localDate}T18:30:00.000Z` });
+      const res = await createWithPhoto(A.token, data, mode);
+      expect(res.status).toBe(400);
+      expect(res.body.error.details).toMatchObject({ code: 'date_out_of_range', issues: [{ path: ['localDate'] }] });
+      expect(await getStrapi().db.query(MEAL_UID).count({ where: { clientId: data.clientId } })).toBe(0);
+    }
+    expect(fake.calls).toHaveLength(0);
+    expect(await usageRows().count()).toBe(0);
+    // Even a clientId already saved gets the 400, not the 409: the date is checked first
+    const saved = entry();
+    expect((await createWithPhoto(A.token, saved)).status).toBe(201);
+    fake.calls.length = 0;
+    expect((await createWithPhoto(A.token, { ...saved, localDate: '2025-11-28' }, mode)).status).toBe(400);
     expect(fake.calls).toHaveLength(0);
   });
 

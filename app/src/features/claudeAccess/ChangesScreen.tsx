@@ -1,24 +1,31 @@
 import { eq, or } from 'drizzle-orm';
 import { useCallback, useEffect, useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
-import { formatWeight } from '@nokaru/shared';
 
 import { apiFetch } from '@/api/client';
-import { handleForbidden } from '@/auth/state';
+import { handleForbidden, refreshAuth } from '@/auth/state';
 import { now } from '@/data/clock';
 import type { Db } from '@/data/db';
 import { useDb } from '@/data/DbProvider';
-import { dayOffs, mealEntries, weightEntries } from '@/data/schema';
+import { dayOffs, mealEntries, savedMeals, weightEntries } from '@/data/schema';
+import { myFoods } from '@/features/foods/schema';
 import { syncAll } from '@/data/sync';
+import { loadRung, rungAt } from '@/features/gym/pushupLadder';
 import { userRecipes } from '@/features/recipes/mine/schema';
 import { Section, SettingsScreen } from '@/features/settings/ui';
+import { waterEntries } from '@/features/water/schema';
+import { formatAmount, unitFor } from '@/features/water/units';
 import { useNetwork } from '@/state/network';
 import { useProfile } from '@/state/profile';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, caption, fonts, label, title as titleType } from '@/theme/type';
-import { fetchClaudeChanges, undoClaudeChange, type ClaudeChange } from './api';
+import { fetchClaudeChanges, undoClaudeChange, type ClaudeChange, type UndoResult } from './api';
 import { breakableHost, relativeWhen, shortDay } from './copy';
+import { pastSetEntry } from './pastSet';
+import { errorKind } from '@/features/meal/logSafe';
+import { showBothUnits } from '@/features/preferences/prefs';
+import { weightText } from '@/units/weight';
 
 export const changesCopy = {
   title: 'Changes by Claude',
@@ -31,10 +38,29 @@ export const changesCopy = {
   delete_meal: 'Deleted a meal',
   log_weight: 'Logged a weigh-in',
   mark_day_off: 'Marked a day off',
+  log_water: 'Logged water',
   // The user's own recipes (mcp-recipes.md §4)
   create_recipe: 'Added a recipe',
   update_recipe: 'Edited a recipe',
   delete_recipe: 'Deleted a recipe',
+  // The push-up ladder's surface (profile.md, pushupRung)
+  set_pushup_rung: 'Changed your push-up surface',
+  // A past workout's sets (mcp-past-sets.md §4): the row adds the lift, set and day from the phone
+  add_past_set: 'Added a set to a past workout',
+  update_past_set: 'Edited a set in a past workout',
+  remove_past_set: 'Removed a set from a past workout',
+  past_set_other: 'Changed a past workout',
+  // App copy, new for sign-off: usuals and My foods changed by Claude (mcp-food-tools.md §5)
+  save_usual: 'Saved a usual',
+  update_usual: 'Edited a usual',
+  delete_usual: 'Deleted a saved meal',
+  log_usual: 'Logged a saved meal',
+  create_food: 'Added to My foods',
+  update_food: 'Edited a food in My foods',
+  delete_food: 'Deleted a food from My foods',
+  log_food: 'Logged a food from My foods',
+  pastSetN: 'set {n}',
+  pastSetWarmup: 'warm-up',
   // Voice-logged gym commands (mcp-live-gym.md §8a, wording with App 1): no numbers, no exercise
   gym_log_set: 'Logged a set by voice',
   gym_do_later: 'Moved a lift to later',
@@ -49,6 +75,10 @@ export const changesCopy = {
   undone: 'Undone',
   changedSince: 'You’ve changed this since, so it can’t be undone here.',
   already: 'Already undone.',
+  // App copy, new for sign-off (mcp-food-tools.md §5's wording for the leftover)
+  leftoverExpired: 'That leftover has expired, so this can’t be undone.',
+  savedMealsFull: 'Your saved meals are full. Remove one, then try again.',
+  foodsFull: 'My foods is full. Remove one, then try again.',
   gone: 'This can’t be undone any more: the entry is gone.',
   failed: 'That didn’t go through. Try again.',
   more: 'Show older',
@@ -65,35 +95,75 @@ export const changesCopy = {
   confirm_delete_meal: 'Bring back the meal Claude deleted?',
   confirm_log_weight: 'Remove the weigh-in Claude logged?',
   confirm_mark_day_off: 'Remove the day off Claude marked?',
+  confirm_log_water: 'Remove the water Claude logged?',
   confirm_create_recipe: 'Remove the recipe Claude added?',
   confirm_update_recipe: 'Put the recipe back as it was?',
   confirm_delete_recipe: 'Bring back the recipe Claude deleted?',
+  confirm_set_pushup_rung: 'Put your push-up surface back as it was?',
+  confirm_add_past_set: 'Remove the set Claude added?',
+  confirm_update_past_set: 'Put the set back as it was?',
+  confirm_remove_past_set: 'Bring back the set Claude removed?',
+  // App copy, new for sign-off (mcp-food-tools.md §5)
+  confirm_save_usual: 'Remove the usual Claude saved?',
+  confirm_update_usual: 'Put the usual back as it was?',
+  confirm_delete_usual: 'Bring back the saved meal Claude deleted?',
+  confirm_log_usual: 'Remove the meal Claude logged?',
+  confirm_create_food: 'Remove the food Claude added?',
+  confirm_update_food: 'Put the food back as it was?',
+  confirm_delete_food: 'Bring back the food Claude deleted?',
+  confirm_log_food: 'Remove the meal Claude logged?',
   confirm_other: 'Undo this change?',
   confirmNote: 'This can’t be redone.',
   cancel: 'Cancel',
 } as const;
+
+/** The note under a row after its Undo. */
+const UNDO_NOTE: Record<UndoResult, string> = {
+  undone: changesCopy.undone,
+  changed_since: changesCopy.changedSince,
+  already: changesCopy.already,
+  gone: changesCopy.gone,
+  leftover_expired: changesCopy.leftoverExpired,
+  saved_meals_full: changesCopy.savedMealsFull,
+  foods_full: changesCopy.foodsFull,
+};
 const TOOL: Record<string, keyof typeof changesCopy> = {
   log_meal: 'log_meal',
   update_meal: 'update_meal',
   delete_meal: 'delete_meal',
   log_weight: 'log_weight',
   mark_day_off: 'mark_day_off',
+  log_water: 'log_water',
   create_recipe: 'create_recipe',
   update_recipe: 'update_recipe',
   delete_recipe: 'delete_recipe',
+  set_pushup_rung: 'set_pushup_rung',
+  add_past_set: 'add_past_set',
+  update_past_set: 'update_past_set',
+  remove_past_set: 'remove_past_set',
+  save_usual: 'save_usual',
+  update_usual: 'update_usual',
+  delete_usual: 'delete_usual',
+  log_usual: 'log_usual',
+  create_food: 'create_food',
+  update_food: 'update_food',
+  delete_food: 'delete_food',
+  log_food: 'log_food',
 };
 
-/** The entry's own words, from the phone (the list never carries entry text or numbers): a meal's description, a weight, a date. */
-export function localDetail(db: Db, c: Pick<ClaudeChange, 'type' | 'clientId' | 'documentId'>, units: 'imperial' | 'metric'): string | null {
+/** The entry's own words, from the phone (the list never carries entry text or numbers): a meal's description, a weight, an amount of water, a date. */
+export function localDetail(db: Db, c: Pick<ClaudeChange, 'type' | 'clientId' | 'documentId' | 'pushupRung' | 'pastSet'>, units: 'imperial' | 'metric'): string | null {
   return localEntry(db, c, units).detail;
 }
 
 /** The local row for a change: its words, and whether it's there, deleted, or not on this phone. */
 export function localEntry(
   db: Db,
-  c: Pick<ClaudeChange, 'type' | 'clientId' | 'documentId'>,
+  c: Pick<ClaudeChange, 'type' | 'clientId' | 'documentId' | 'pushupRung' | 'pastSet'>,
   units: 'imperial' | 'metric',
 ): { detail: string | null; state: 'live' | 'deleted' | 'unknown' } {
+  // A past workout's set (mcp-past-sets.md §4): found by the session's documentId only
+  if (c.type === 'workout_set') return pastSetEntry(db, c);
   const state = (row: { deletedAt: string | null } | undefined) => (!row ? 'unknown' : row.deletedAt ? 'deleted' : 'live');
   const ids = <T extends { clientId: unknown; documentId: unknown }>(t: T) => {
     const conds = [];
@@ -109,13 +179,33 @@ export function localEntry(
   if (c.type === 'weight') {
     const w = ids(weightEntries);
     const row = w ? db.select({ kg: weightEntries.weightKg, deletedAt: weightEntries.deletedAt }).from(weightEntries).where(w).get() : undefined;
-    return { detail: row?.kg != null ? formatWeight(row.kg, units) : null, state: state(row) };
+    return { detail: row?.kg != null ? weightText(row.kg, { units, showBoth: showBothUnits() }) : null, state: state(row) };
+  }
+  if (c.type === 'water') {
+    const w = ids(waterEntries);
+    const row = w ? db.select({ ml: waterEntries.amountMl, deletedAt: waterEntries.deletedAt }).from(waterEntries).where(w).get() : undefined;
+    return { detail: row?.ml != null ? formatAmount(row.ml, unitFor(units), showBothUnits()) : null, state: state(row) };
   }
   if (c.type === 'recipe') {
     const w = ids(userRecipes);
     const row = w ? db.select({ title: userRecipes.title, deletedAt: userRecipes.deletedAt }).from(userRecipes).where(w).get() : undefined;
     return { detail: row?.title ?? null, state: state(row) };
   }
+  // A usual or leftover, and a My food (mcp-food-tools.md §5): named from the phone's own row
+  if (c.type === 'saved_meal') {
+    const w = ids(savedMeals);
+    const row = w ? db.select({ name: savedMeals.name, deletedAt: savedMeals.deletedAt }).from(savedMeals).where(w).get() : undefined;
+    return { detail: row?.name ?? null, state: state(row) };
+  }
+  if (c.type === 'my_food') {
+    const w = ids(myFoods);
+    const row = w ? db.select({ name: myFoods.name, deletedAt: myFoods.deletedAt }).from(myFoods).where(w).get() : undefined;
+    return { detail: row?.name ?? null, state: state(row) };
+  }
+  // One rung per account, kept on the phone: the row names the surface as it is now
+  // The surface Claude set (the server's `to`), even after the phone changed it since (QA 1 on #712);
+  // an older server without it: the surface as it is now
+  if (c.type === 'pushup_rung') return { detail: rungAt(c.pushupRung?.to ?? loadRung()).name, state: 'live' };
   const w = ids(dayOffs);
   const row = w ? db.select({ d: dayOffs.localDate, deletedAt: dayOffs.deletedAt }).from(dayOffs).where(w).get() : undefined;
   return { detail: row?.d ? shortDay(`${row.d}T12:00:00.000Z`) : null, state: state(row) };
@@ -187,15 +277,23 @@ export function ChangesScreen() {
     setBusy(c.id);
     try {
       const r = await undoClaudeChange(c.id);
-      setNotes((n) => ({ ...n, [c.id]: r === 'undone' ? changesCopy.undone : r === 'changed_since' ? changesCopy.changedSince : r === 'gone' ? changesCopy.gone : changesCopy.already }));
-      setChanges((cur) => cur?.map((x) => (x.id === c.id ? { ...x, undoable: false, undoneAt: r === 'undone' ? new Date(now()).toISOString() : x.undoneAt } : x)) ?? cur);
+      setNotes((n) => ({ ...n, [c.id]: UNDO_NOTE[r] }));
+      // A full cap can clear (remove a usual or a food, then try again): keep its Undo
+      const full = r === 'saved_meals_full' || r === 'foods_full';
+      if (!full) setChanges((cur) => cur?.map((x) => (x.id === c.id ? { ...x, undoable: false, undoneAt: r === 'undone' ? new Date(now()).toISOString() : x.undoneAt } : x)) ?? cur);
       // The undo changed the entry on the server: pull it, then read the rows again, so a row names
       // the entry as it is now (an edited recipe's old title back), not as the phone last had it
       // (QA 2 on #662)
-      if (r === 'undone') {
+      // The rung lives on the profile, not in a synced table: read /api/me again, which puts the
+      // server's rung back on the phone (rungSync.applyServerRung), then name it in the row
+      if (r === 'undone' && c.type === 'pushup_rung') {
+        refreshAuth()
+          .then(() => setChanges((cur) => (cur ? [...cur] : cur)))
+          .catch((e: unknown) => console.warn('changes: refresh after undo failed', errorKind(e)));
+      } else if (r === 'undone') {
         syncAll(db, apiFetch, { onForbidden: () => handleForbidden() })
           .then(() => setChanges((cur) => (cur ? [...cur] : cur)))
-          .catch((e: unknown) => console.warn('changes: sync after undo failed', e));
+          .catch((e: unknown) => console.warn('changes: sync after undo failed', errorKind(e)));
       }
     } catch {
       setNotes((n) => ({ ...n, [c.id]: changesCopy.failed }));
@@ -225,7 +323,7 @@ export function ChangesScreen() {
             // A gym item has no entry on the phone to look up and no Undo here (untick it on the gym
             // day): its words and its status only, never a number or an exercise (§8a)
             const gym = c.type === 'gym';
-            const what = gym ? gymWhat(c) : changesCopy[TOOL[c.tool] ?? 'other'];
+            const what = gym ? gymWhat(c) : changesCopy[TOOL[c.tool] ?? (c.type === 'workout_set' ? 'past_set_other' : 'other')];
             const { detail, state } = gym ? { detail: null, state: 'unknown' as const } : localEntry(db, c, units);
             const when = relativeWhen(c.at, now());
             const meta = [when, c.byClient].filter(Boolean).join(' · ');

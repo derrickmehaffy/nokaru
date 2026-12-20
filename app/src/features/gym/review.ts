@@ -14,9 +14,10 @@ import { effortCopy } from '@/features/activity/effort';
 
 import { withWarmups } from './copy';
 import { doneWorkingSets } from './setCount';
-import { exerciseInfo, type SlotId } from './library';
+import { liftName, type SlotId } from './library';
 import { formatWeight, weekLabel } from './plan';
 import type { WorkoutCardio, WorkoutSessionRow, WorkoutSet } from './schema';
+import { liftSpoken, liftText } from '@/units/lift';
 
 export const reviewCopy = {
   title: 'Gym session',
@@ -28,7 +29,6 @@ export const reviewCopy = {
   'hr.a11y.max': '{n} highest',
   'hr.a11y.drop': 'fell {n} in the minute after',
   'title.walk': 'Incline walk',
-  'eyebrow.session': 'Session {n} · Week {week}',
   'at.gym': 'At {gym}',
   'at.removed': 'At a removed gym',
   'time.range': '{start} – {end} · {min} min',
@@ -37,12 +37,19 @@ export const reviewCopy = {
   'set.warmup': 'Warm‑up',
   'set.n': 'Set {n}',
   'set.notDone': 'not done',
-  'set.text': '{weight} {unit} × {reps}',
+  'set.text': '{weight} × {reps}',
   'set.bodyweight': 'BW × {reps}',
-  'set.bodyweightPlus': 'BW + {weight} {unit} × {reps}',
+  'set.bodyweightPlus': 'BW + {weight} × {reps}',
   'set.band': 'Band × {reps}',
-  'set.help': '{weight} {unit} of help × {reps}',
+  'set.help': '{weight} of help × {reps}',
   'set.noHelp': 'No help × {reps}',
+  // What a screen reader says for each (QA 2 on #926: never "9.1 kg (20 lb) × 10")
+  'set.text.spoken': '{weight}, {reps}',
+  'set.bodyweight.spoken': 'Bodyweight, {reps}',
+  'set.bodyweightPlus.spoken': 'Bodyweight plus {weight}, {reps}',
+  'set.band.spoken': 'Band, {reps}',
+  'set.help.spoken': '{weight} of help, {reps}',
+  'set.noHelp.spoken': 'No help, {reps}',
   'head.count': '{done} of {total}',
   'head.a11y': '{n}. {name}, {done} of {total} sets done',
   swapped: 'Swapped from {name}',
@@ -71,6 +78,8 @@ export interface ReviewSet {
   label: string;
   /** "90 lb × 10", "BW × 12", "Band × 12", "40 lb of help × 8", "No help × 8", or "not done". */
   text: string;
+  /** The same for a screen reader, in words: "90 pounds, 10 reps", "Bodyweight, 12 reps". */
+  spoken: string;
   done: boolean;
   warmup: boolean;
   /** Its heart rate (activity.md §2), once Health Connect has it; null otherwise. */
@@ -114,30 +123,30 @@ export interface SessionReview {
   totals: { exercisesDone: number; exercisesTotal: number; setsDone: number; setsTotal: number; warmupsDone: number; cardio: { kind: WorkoutCardio['kind']; minutes: number }[] };
 }
 
-const nameOf = (id: string) => exerciseInfo(id)?.name ?? id;
+const nameOf = liftName;
 
 /**
  * A set by the exercise's load in the catalog (as the gym day's "Last time" line): BW only for a
  * real bodyweight move, Band for a band one, help for an assisted machine, and otherwise the
  * weight as entered, 0 included ("0 lb × 10": a machine ticked with no weight, never "BW").
  */
-function setText(s: WorkoutSet, exerciseId: string): string {
-  if (!s.done || s.reps == null) return reviewCopy['set.notDone'];
+function setText(s: WorkoutSet, exerciseId: string): { text: string; spoken: string } {
+  if (!s.done || s.reps == null) return { text: reviewCopy['set.notDone'], spoken: reviewCopy['set.notDone'] };
+  const reps = s.reps;
+  const said = `${reps} ${reps === 1 ? 'rep' : 'reps'}`;
+  const both = (key: SetKey, weighted: boolean) => ({
+    text: rfmt(key, weighted ? { weight: liftText(s.weight, s.unit), reps } : { reps }),
+    spoken: rfmt(`${key}.spoken` as ReviewCopyKey, weighted ? { weight: liftSpoken(s.weight, s.unit), reps: said } : { reps: said }),
+  });
   const load = exerciseLoad(exerciseId);
   // Added weight on a bodyweight move (a vest, a dumbbell held): say it, never drop it (QA)
-  if (load === 'bodyweight') {
-    return s.weight > 0
-      ? rfmt('set.bodyweightPlus', { weight: formatWeight(s.weight), unit: s.unit, reps: s.reps })
-      : rfmt('set.bodyweight', { reps: s.reps });
-  }
-  if (load === 'band') return rfmt('set.band', { reps: s.reps });
-  if (load === 'assisted') {
-    return s.weight === 0
-      ? rfmt('set.noHelp', { reps: s.reps })
-      : rfmt('set.help', { weight: formatWeight(s.weight), unit: s.unit, reps: s.reps });
-  }
-  return rfmt('set.text', { weight: formatWeight(s.weight), unit: s.unit, reps: s.reps });
+  if (load === 'bodyweight') return s.weight > 0 ? both('set.bodyweightPlus', true) : both('set.bodyweight', false);
+  if (load === 'band') return both('set.band', false);
+  if (load === 'assisted') return s.weight === 0 ? both('set.noHelp', false) : both('set.help', true);
+  return both('set.text', true);
 }
+
+type SetKey = 'set.text' | 'set.bodyweight' | 'set.bodyweightPlus' | 'set.band' | 'set.help' | 'set.noHelp';
 
 /** Whole minutes between two instants, at least 1 (as the "Session saved" card counts). */
 export function sessionMinutes(startedAt: string, endedAt: string | null): number | null {
@@ -148,7 +157,7 @@ export function sessionMinutes(startedAt: string, endedAt: string | null): numbe
 }
 
 export function buildReview(
-  row: Pick<WorkoutSessionRow, 'clientId' | 'localDate' | 'sequenceNo' | 'startedAt' | 'endedAt' | 'sets' | 'cardio'> & Partial<Pick<WorkoutSessionRow, 'effort' | 'repeatOf' | 'routineId'>>,
+  row: Pick<WorkoutSessionRow, 'clientId' | 'localDate' | 'sequenceNo' | 'startedAt' | 'endedAt' | 'sets' | 'cardio'> & Partial<Pick<WorkoutSessionRow, 'effort' | 'repeatOf' | 'routineId' | 'planId'>>,
 ): SessionReview {
   const sets = row.sets ?? [];
   const cardio = row.cardio ?? [];
@@ -169,10 +178,18 @@ export function buildReview(
   let setsTotal = 0;
   let warmupsDone = 0;
   const known = new Set<string>(SLOTS);
+  const saved = [...new Set(sets.map((s) => s.exerciseId))];
   // Program order, then any slot this app doesn't know (a newer library), in saved order.
-  const all = [...SLOTS, ...[...new Set(sets.map((s) => s.exerciseId))].filter((id) => !known.has(id))] as SlotId[];
-  // A repeat (gym-repeats.md) copies only the lifts it repeats: the plan's other slots weren't skipped
-  const slots = sessionKind(row) === 'repeat' ? all.filter((slot) => sets.some((s) => s.exerciseId === slot)) : all;
+  const all = [...SLOTS, ...saved.filter((id) => !known.has(id))] as SlotId[];
+  const slots: SlotId[] =
+    (row.planId ?? null) !== null
+      ? // A custom plan's session (training-plans.md §5) lists its own lifts, never the built-in six:
+        // the save writes them in plan-day order (draft.ts toSessionInput), so saved order is plan order
+        (saved as SlotId[])
+      : // A repeat (gym-repeats.md) copies only the lifts it repeats: the plan's other slots weren't skipped
+        sessionKind(row) === 'repeat'
+        ? all.filter((slot) => sets.some((s) => s.exerciseId === slot))
+        : all;
   if (!walkOnly) {
     for (const slot of slots) {
       const mine = sets.filter((s) => s.exerciseId === slot).sort((a, b) => a.setIndex - b.setIndex);
@@ -181,10 +198,14 @@ export function buildReview(
         continue;
       }
       const swapId = mine.find((s) => s.swapId)?.swapId ?? null;
+      // Mixed variants (owner feedback 2026-12-16): the working sets done as more than one of the
+      // slot's variants. One item still (the slot is one lift), named for each; each set says its own.
+      const variants = [...new Set(mine.filter((s) => !s.warmup).map((s) => s.swapId ?? slot))];
+      const mixed = variants.length > 1;
       let n = 0;
       const rows: ReviewSet[] = mine.map((s) => ({
-        label: s.warmup ? reviewCopy['set.warmup'] : rfmt('set.n', { n: ++n }),
-        text: setText(s, swapId ?? slot),
+        label: s.warmup ? reviewCopy['set.warmup'] : mixed ? `${rfmt('set.n', { n: ++n })} · ${nameOf(s.swapId ?? slot)}` : rfmt('set.n', { n: ++n }),
+        ...setText(s, s.swapId ?? swapId ?? slot),
         done: s.done && s.reps != null,
         warmup: s.warmup,
         hr: s.done ? (s.hr ?? null) : null,
@@ -196,8 +217,8 @@ export function buildReview(
         kind: 'exercise',
         slot,
         exerciseId: swapId ?? slot,
-        name: nameOf(swapId ?? slot),
-        swappedFrom: swapId && swapId !== slot ? nameOf(slot) : null,
+        name: mixed ? variants.map(nameOf).join(' + ') : nameOf(swapId ?? slot),
+        swappedFrom: !mixed && swapId && swapId !== slot ? nameOf(slot) : null,
         sets: rows,
         done,
         total: working.length,

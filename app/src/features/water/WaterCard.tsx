@@ -12,7 +12,8 @@ import { body, caption, fonts, label, title } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
 import { logWater, relogWater, removeWater, totalMl, WaterDayFullError, waterOn } from './data';
 import { halfOf, QUICK_ADD_COUNT, useWaterSettings, type Container } from './settings';
-import { amountNumber, formatAmount, spokenAmount, toMl, type WaterUnit } from './units';
+import { formatAmount, spokenAmount, systemFigure, systemUnit, toMl, type WaterUnit } from './units';
+import { useUnitPrefs } from '@/units/display';
 
 export const waterCopy = {
   title: 'Water',
@@ -60,6 +61,7 @@ export function WaterCard({
   /** onUndo null: a notice with nothing to undo (the toast shows no Undo). */
   onToast: (message: string, onUndo: (() => void) | null) => void;
 }) {
+  const showBoth = useUnitPrefs().showBoth;
   const { t } = useTheme();
   const router = useRouter();
   const settings = useWaterSettings(unit);
@@ -81,7 +83,7 @@ export function WaterCard({
   const remove = (row: (typeof rows)[number]) => {
     setList(false);
     removeWater(db, row.clientId)
-      .then(() => onToast(wfmt(waterCopy.removed, { amount: formatAmount(row.amountMl, unit) }), () => void relogWater(db, row).catch(() => undefined)))
+      .then(() => onToast(wfmt(waterCopy.removed, { amount: formatAmount(row.amountMl, unit, showBoth) }), () => void relogWater(db, row).catch(() => undefined)))
       .catch((e: unknown) => console.warn('water: could not remove', e));
   };
 
@@ -90,15 +92,17 @@ export function WaterCard({
       <Pressable
         testID="water-total"
         accessibilityRole="button"
-        accessibilityLabel={wfmt(waterCopy.a11y, { done: spokenAmount(done, unit), goal: spokenAmount(settings.goalMl, unit) })}
+        accessibilityLabel={wfmt(waterCopy.a11y, { done: spokenAmount(done, unit, showBoth), goal: spokenAmount(settings.goalMl, unit, showBoth) })}
         accessibilityHint={waterCopy.listTitle}
         onPress={() => setList(true)}
         style={styles.head}
       >
         <Icon name="water_drop" size={20} color={t.steps} />
-        <Text style={[label, { color: t.text, fontFamily: fonts.body600, flex: 1 }]}>{waterCopy.title}</Text>
+        {/* The title never shrinks: at large text the amount moves to its own line instead of breaking
+            "Water" mid-word (UX deep dive #6) */}
+        <Text style={[label, { color: t.text, fontFamily: fonts.body600, flexGrow: 1, flexShrink: 0 }]}>{waterCopy.title}</Text>
         <Text style={[label, { color: t.text, fontFamily: fonts.numeral600 }]}>
-          {wfmt(waterCopy.of, { done: amountNumber(done, unit), goal: amountNumber(settings.goalMl, unit), unit })}
+          {wfmt(waterCopy.of, { done: systemFigure(done, unit), goal: systemFigure(settings.goalMl, unit), unit: systemUnit(unit) })}
         </Text>
         <Icon name="chevron_right" size={18} color={t.muted} />
       </Pressable>
@@ -112,14 +116,14 @@ export function WaterCard({
             key={c.id}
             testID={`water-add-${c.id}`}
             accessibilityRole="button"
-            accessibilityLabel={wfmt(waterCopy.addA11y, { name: c.name, amount: spokenAmount(c.ml, unit) })}
+            accessibilityLabel={wfmt(waterCopy.addA11y, { name: c.name, amount: spokenAmount(c.ml, unit, showBoth) })}
             accessibilityHint={waterCopy.addHint}
-            onPress={() => add(c.ml, wfmt(waterCopy.logged, { amount: formatAmount(c.ml, unit) }))}
-            onLongPress={() => add(halfOf(c.ml), wfmt(waterCopy.loggedHalf, { name: c.name, amount: formatAmount(halfOf(c.ml), unit) }))}
+            onPress={() => add(c.ml, wfmt(waterCopy.logged, { amount: formatAmount(c.ml, unit, showBoth) }))}
+            onLongPress={() => add(halfOf(c.ml), wfmt(waterCopy.loggedHalf, { name: c.name, amount: formatAmount(halfOf(c.ml), unit, showBoth) }))}
             style={({ pressed }) => [styles.button, { backgroundColor: t.surface2, opacity: pressed ? 0.8 : 1 }]}
           >
             <Text style={[label, { color: t.text, fontFamily: fonts.body600 }]}>{wfmt(waterCopy.add, { name: c.name })}</Text>
-            <Text style={[caption, { color: t.muted }]}>{formatAmount(c.ml, unit)}</Text>
+            <Text style={[caption, { color: t.muted }]}>{formatAmount(c.ml, unit, showBoth)}</Text>
           </Pressable>
         ))}
         <Pressable
@@ -141,7 +145,7 @@ export function WaterCard({
         onClose={() => setOther(false)}
         onAdd={(ml) => {
           setOther(false);
-          add(ml, wfmt(waterCopy.logged, { amount: formatAmount(ml, unit) }));
+          add(ml, wfmt(waterCopy.logged, { amount: formatAmount(ml, unit, showBoth) }));
         }}
       />
 
@@ -157,12 +161,12 @@ export function WaterCard({
               {rows.map((r) => (
                 <View key={r.clientId} testID={`water-entry-${r.clientId}`} style={styles.entry}>
                   <Text style={[body, { color: t.text, flex: 1 }]}>
-                    {timeLabel(r.loggedAt, tz)} · {formatAmount(r.amountMl, unit)}
+                    {timeLabel(r.loggedAt, tz)} · {formatAmount(r.amountMl, unit, showBoth)}
                   </Text>
                   <Pressable
                     testID={`water-remove-${r.clientId}`}
                     accessibilityRole="button"
-                    accessibilityLabel={wfmt(waterCopy.removeA11y, { amount: spokenAmount(r.amountMl, unit), time: timeLabel(r.loggedAt, tz) })}
+                    accessibilityLabel={wfmt(waterCopy.removeA11y, { amount: spokenAmount(r.amountMl, unit, showBoth), time: timeLabel(r.loggedAt, tz) })}
                     onPress={() => remove(r)}
                     style={styles.remove}
                   >

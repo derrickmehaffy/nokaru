@@ -34,13 +34,22 @@ export const healthCopy = {
   'health.sleep.pick': 'Nights come from',
   'health.sleep.denied': "Nokaru can't read your sleep yet. Allow it in Health Connect.",
   'health.recovery.title': 'Recovery hint',
-  'health.recovery.why': 'On gym days, a quiet line when your overnight resting heart rate is above your usual. Read from Health Connect when the app is open; it stays on this phone.',
+  'health.recovery.why': 'On gym days, a quiet line when your overnight heart rate is above your usual or your HRV is below it. Read from Health Connect when the app is open; it stays on this phone.',
   'health.recovery.learning': 'Learning your usual: {n} of 14 nights.',
-  'health.recovery.noData': 'No resting heart rate or HRV from your apps yet. The hint starts when one arrives.',
+  'health.recovery.noData': "No resting heart rate or HRV from your apps yet. Some apps don't share them with Health Connect (Samsung Health, for one); a Zepp, Garmin, WHOOP or Oura app can. The hint starts when one arrives.",
   'health.recovery.ready': 'Comparing each night with your usual from {app}.',
-  'health.recovery.denied': "Nokaru can't read your resting heart rate yet. Allow it in Health Connect.",
-  'health.recovery.revoked': 'Resting heart rate access was turned off in Health Connect, so the recovery hint is off.',
+  'health.recovery.denied': "Nokaru can't read your resting heart rate or HRV yet. Allow either one in Health Connect.",
+  'health.recovery.revoked': 'Resting heart rate and HRV access were turned off in Health Connect, so the recovery hint is off.',
   'health.sleep.revoked': 'Sleep access was turned off in Health Connect, so Sleep from your watch is off. Nights already here stay.',
+  // Gym sessions to Health Connect (docs/contracts/gym.md, #168; App 1 draft, not from the deck:
+  // the PM confirms on the PR). Says what leaves Nokaru and that other apps can read it (contract)
+  'health.gymWrite.title': 'Save gym sessions to Health Connect',
+  'health.gymWrite.why': "Each gym session you start on this phone after turning this on is added as strength training: when it started and ended, nothing else. Apps you allow in Health Connect can see it.",
+  'health.gymWrite.off': 'Turning this off stops adding sessions. Ones already added stay in Health Connect.',
+  'health.gymWrite.denied': "Nokaru can't add workouts to Health Connect yet. Allow it in Health Connect.",
+  'health.gymWrite.revoked': 'Adding workouts was turned off in Health Connect, so this is off. Sessions already added stay there.',
+  // Connect: Nokaru writes only with the setting above on
+  'health.connect.write': 'Nokaru adds nothing to Health Connect unless you turn on Save gym sessions in Settings › Health Connect.',
   // Connect (Setup3-cover, Settings)
   // deck (kept: this phase reads steps only)
   'health.connect.title': 'Bring in your steps',
@@ -103,6 +112,8 @@ export const healthCopy = {
   'steps.chip.of': 'of {n}',
   // deck
   'steps.chip.sub': 'steps',
+  // Not connected: said on the chip too, not only to screen readers (UX deep dive #6); a tap connects
+  'steps.chip.notConnected': 'Not connected',
   // Spoken only (screen readers), never a bare "—". deck (kept)
   'steps.spoken.notConnected': 'not connected',
   // deck (kept)

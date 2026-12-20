@@ -8,6 +8,7 @@ import FoodsRoute from '@/app/foods/index';
 import FoodRoute from '@/app/foods/[clientId]';
 import NewFoodRoute from '@/app/foods/new';
 import * as apiClient from '@/api/client';
+import * as foodsLogic from '@/features/foods/logic';
 import { ApiError } from '@/api/client';
 import { setClock } from '@/data/clock';
 import type { Db } from '@/data/db';
@@ -330,5 +331,59 @@ describe('add from a label photo', () => {
     });
     expect(screen.getByRole('button', { name: 'Photograph the label' })).toBeDisabled();
     expect(screen.getByText('Reading a photo needs a connection. You can still type the numbers.')).toBeOnTheScreen();
+  });
+});
+
+// QA 1's mutants on #660: the row stays hidden as the delete commits, and comes back if the delete fails
+describe('a delete from the edit screen, when the Undo window ends (#660)', () => {
+  async function deleteRiceCakes() {
+    const id = await seedFood('Rice cakes');
+    await renderRouter(routes, { initialUrl: '/foods' });
+    await fireEvent.press(await screen.findByRole('button', { name: /^Rice cakes,/ }));
+    await screen.findByTestId('food-edit');
+    await fireEvent.press(screen.getByRole('button', { name: 'Delete food' }));
+    expect(await screen.findByText('Food deleted')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: /^Rice cakes,/ })).toBeNull();
+    return id;
+  }
+  const endWindow = async () => {
+    await act(async () => {
+      jest.advanceTimersByTime(UNDO_MS + 100);
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+  };
+
+  it('the row stays hidden while the delete commits (no flash back)', async () => {
+    jest.useFakeTimers({ now: at('08:10') });
+    try {
+      const id = await deleteRiceCakes();
+      // Hold the list as it is: an un-hide before the live read drops the row would show it again
+      setDbChangeSource(() => () => undefined);
+      await endWindow();
+      expect(screen.queryByText('Food deleted')).toBeNull();
+      expect(food(id)?.deletedAt).toEqual(expect.any(String));
+      expect(screen.queryByRole('button', { name: /^Rice cakes,/ })).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('a failed delete brings the row back', async () => {
+    const del = jest.spyOn(foodsLogic, 'deleteFood').mockRejectedValueOnce(new Error('disk full'));
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    jest.useFakeTimers({ now: at('08:10') });
+    try {
+      const id = await deleteRiceCakes();
+      await endWindow();
+      expect(del).toHaveBeenCalledWith(expect.anything(), id);
+      expect(screen.getByRole('button', { name: /^Rice cakes,/ })).toBeOnTheScreen();
+      expect(food(id)?.deletedAt).toBeNull();
+    } finally {
+      jest.useRealTimers();
+      del.mockRestore();
+      warn.mockRestore();
+    }
   });
 });

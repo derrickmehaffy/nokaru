@@ -1,7 +1,8 @@
 import { z } from 'zod';
 
+import { MAINTAIN_CONSTANTS } from '../shared/checkin/constants';
 import { emaTrend, isManualWeighIn } from '../shared/trend';
-import { ClientIdArg, LocalDateArg, NO_DIAGNOSIS, READ_SCOPE, ToolError, WRITE_SCOPE, daysBetween, round1, type Ctx } from './common';
+import { ClientIdArg, LocalDateArg, NO_DIAGNOSIS, READ_SCOPE, ToolError, WRITE_SCOPE, daysBetween, granted, round1, type Ctx } from './common';
 
 const WEIGHT = 'api::weight-entry.weight-entry';
 /** Weigh-ins before `from` that seed the trend, so it matches the app's at `from`. */
@@ -18,6 +19,8 @@ export const weightTools = () => [
     outputSchema: z.object({
       entries: z.array(z.object({ date: z.string(), weightKg: z.number(), source: z.string() })),
       trend: z.array(z.object({ date: z.string(), trendKg: z.number() })),
+      /** maintenance.md §4: in maintain, the steady band in kg; absent otherwise. */
+      steadyBand: z.object({ lowKg: z.number(), highKg: z.number() }).optional(),
     }),
     handler: async (args: { from: string; to: string }, ctx: Ctx) => {
       daysBetween(args.from, args.to);
@@ -36,7 +39,12 @@ export const weightTools = () => [
         manual: isManualWeighIn(r.source as string),
       }));
       const inRange = rows.filter((r) => (r.localDate as string) >= args.from);
+      // maintenance.md §4: the band, only in maintain and only when the profile's goal is readable
+      const goal = await granted(() => ctx.read.profile(['goal', 'maintainWeightKg']));
+      const centre = goal?.goal === 'maintain' ? Number(goal.maintainWeightKg) : NaN;
+      const steadyBand = Number.isFinite(centre) ? { lowKg: round1(centre - MAINTAIN_CONSTANTS.bandKg), highKg: round1(centre + MAINTAIN_CONSTANTS.bandKg) } : undefined;
       return {
+        ...(steadyBand ? { steadyBand } : {}),
         entries: inRange.map((r) => ({ date: r.localDate as string, weightKg: round1(Number(r.weightKg)), source: r.source as string })),
         trend: emaTrend(points)
           .filter((p) => p.localDate >= args.from)

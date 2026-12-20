@@ -76,6 +76,8 @@ export function dailyTargets(p: Profile, asOf: string): DailyTargets | null {
       goalWeightKg: p.goalWeightKg,
       // Version 1 until the user accepts the update (targets-v2.md §2): never a silent change
       targetsVersion: p.targetsVersion,
+      // maintenance.md §2: no deficit in maintain (set only through app-config maintenanceGoal)
+      goal: p.goal,
     },
     asOf,
   );
@@ -138,9 +140,18 @@ export function eatenText(servings: number | null | undefined): string | null {
 }
 
 /** The row's status line (copy deck: meal.status.*). */
-export function statusLine(status: MealStatus, m: Pick<MealRow, 'calories' | 'proteinG'>): string {
+export function statusLine(
+  status: MealStatus,
+  m: Pick<MealRow, 'calories' | 'proteinG'>,
+  opts: { kcal?: boolean } = {},
+): string {
   const kcal = groupThousands(m.calories ?? 0);
   const p = Math.round(m.proteinG ?? 0);
+  // Without the kcal (Today's meal row shows it on the right already: UX deep dive #6)
+  if (opts.kcal === false) {
+    if (status === 'low') return 'Check items';
+    if (status === 'estimated' || status === 'exact') return `${p} g protein`;
+  }
   switch (status) {
     case 'estimating':
       return 'Estimating…';

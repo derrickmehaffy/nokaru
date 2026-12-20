@@ -26,6 +26,8 @@ import { ConnectScreen } from './ConnectScreen';
 import { healthCopy } from './copy';
 import { stepsForDay } from './data';
 import { openHcSettings } from './hc';
+import { GymWriteSwitch } from './GymWriteSwitch';
+import { MaxHrSetting } from './MaxHrSetting';
 import { RecoveryHintSwitch } from './RecoveryHintSwitch';
 import { SleepFromWatch } from './SleepFromWatch';
 import { WeightFromScale } from './WeightFromScale';
@@ -149,6 +151,8 @@ export function HealthScreen() {
       {connected ? <WeightFromScale /> : null}
       {connected ? <SleepFromWatch /> : null}
       {connected ? <RecoveryHintSwitch /> : null}
+      {connected ? <GymWriteSwitch /> : null}
+      {connected ? <MaxHrSetting /> : null}
       <ImportCard />
     </SettingsScreen>
   );

@@ -319,14 +319,12 @@ describe('the gym day: above the first exercise', () => {
     expect(recoveryDayFor(TODAY).lighter).toBe(false);
   });
 
-  it('after Go lighter, no optional set: no "+ set" on any card, and Undo brings it back (QA 1 on #582)', async () => {
+  it('after Go lighter, one set each, and Add a set still adds more if wanted (owner feedback 2026-12-16; was QA 1 on #582)', async () => {
     await openGymDay();
     const slot = possibleSlots(loadDraft()!)[0];
     expect(screen.getByTestId(`add-set-${slot}`)).toBeTruthy();
     await fireEvent.press(screen.getByTestId('recovery-lighter'));
-    expect(screen.queryByTestId(`add-set-${slot}`)).toBeNull();
-    expect(screen.queryByText(copy['lift.optional2nd'], { exact: false })).toBeNull();
-    expect(screen.queryByText(copy['lift.optional3rd'], { exact: false })).toBeNull();
+    expect(screen.getByTestId(`add-set-${slot}`)).toHaveTextContent(copy['lift.optional2nd'], { exact: false });
     await fireEvent.press(screen.getByTestId('recovery-undo'));
     expect(screen.getByTestId(`add-set-${slot}`)).toBeTruthy();
   });

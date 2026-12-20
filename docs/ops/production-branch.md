@@ -80,8 +80,10 @@ without git metadata and without a `git archive`. Verification can't rely on the
 **Proposal:** `/api/health` gains a `source` field: a SHA-256 over the server's own source files.
 It is computed once in `prebuild`, by the same script that writes `build-info.json`, and stored
 there; it is never computed per request. The input is a sorted list of path and content hash for
-the files matched by an **include list** of source paths (`src/**`, `config/**`, `database/**`,
-`package.json`, `package-lock.json` and the like, kept in the script). Symlinks are skipped. With an
+the files matched by an **include list** of source paths (`src/**`, `config/**`, `database/**`
+and the like, kept in the script). `config/env/production/`, `package.json` and
+`package-lock.json` are left out, because Strapi Cloud writes or rewrites them during its build
+(found with `?parts=1`, #686). Symlinks are skipped. With an
 include list rather than a list of exclusions, files the host or the build adds (`.npmrc`, `.env*`,
 build output) never feed it. production-verify runs **the same script from production's head** in
 CI and polls until health reports that value.
@@ -94,6 +96,11 @@ CI and polls until health reports that value.
 - **If Cloud's copy of the tree differed** (an extra or rewritten file), verify would fail loudly
   and never pass by mistake. The first switch (Timing, step 4) is a promotion with no changes, and
   it proves the fingerprint matches before anything real depends on it.
+- **A dependency-only change isn't covered:** with the package files left out, a promotion that
+  changes only `package.json`/`package-lock.json` keeps the same value, so verify passes as soon as
+  health answers. For those, the owner checks in Strapi Cloud → Deployments that the deploy of
+  production's head finished, and tells the PM, before release-publish (a person's step: no
+  workflow reads Cloud's deploy status, and only the owner can see it).
 - **A promotion that doesn't touch `server/`** leaves the fingerprint the same, so verify passes as
   soon as health answers. That is correct, because the running server is the expected one.
 

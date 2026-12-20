@@ -10,6 +10,13 @@ import { sql } from 'drizzle-orm';
 import About from '@/app/settings/about';
 import Developer from '@/app/settings/developer';
 import SettingsIndex from '@/app/settings/index';
+import SettingsTargets from '@/app/settings/targets';
+import SettingsGym from '@/app/settings/gym';
+import SettingsAppearance from '@/app/settings/appearance';
+import SettingsCheckIn from '@/app/settings/checkin';
+import SettingsAccount from '@/app/settings/account';
+import SettingsReminders from '@/app/settings/reminders';
+import SettingsFood from '@/app/settings/food';
 import Licences from '@/app/settings/licences';
 import { AUTH_TOKEN_KEY } from '@/api/client';
 import { START_SEEDED_KEY, USER_ID_KEY } from '@/auth/accountGuard';
@@ -32,6 +39,13 @@ import { DEFAULT_SERVER_URL, SERVER_URL_KEY, setServerUrl } from '@/state/server
 import { setProfile, useProfile } from '@/state/profile';
 import { clearProfilePatch, PROFILE_PATCH_KEY, queueProfilePatch } from '@/state/profilePatch';
 import { useSession } from '@/state/session';
+import { useNetwork } from '@/state/network';
+import { useAppConfig } from '@/features/appConfig/appConfig';
+import { SLEEP_BEDTIME_KEY } from '@/features/checkin/sleepBedtime';
+import { PHOTOS_ON_KEY } from '@/features/progress/body/photos/files';
+import * as photosData from '@/features/progress/body/photos/data';
+import { setReminderPref, timeLabel, useReminderPrefs } from '@/features/reminders/prefs';
+
 import { checkinCopy } from '@/features/checkin/copy';
 import { settingsCopy } from '@/features/settings/copy';
 import { useSettings } from '@/state/settings';
@@ -82,10 +96,10 @@ jest.mock('react-native/Libraries/Utilities/useColorScheme', () => ({
 const SAM = { documentId: 'sam1', name: 'Sam Example', email: 'sam@example.com' };
 const PROFILE = {
   sex: 'average',
-  birthDate: '1968-11-23',
+  birthDate: '2003-11-23',
   heightCm: 191,
-  startWeightKg: 88,
-  goalWeightKg: 70,
+  startWeightKg: 72,
+  goalWeightKg: 54,
   activityLevel: 'sedentary',
   timezone: 'UTC',
   calorieTarget: null,
@@ -119,10 +133,24 @@ function Root() {
 const routes = {
   _layout: Root,
   'settings/index': SettingsIndex,
+  // Settings in sections (UX deep dive #8)
+  'settings/targets': SettingsTargets,
+  'settings/gym': SettingsGym,
+  'settings/account': SettingsAccount,
   'settings/about': About,
   'settings/developer': Developer,
   'settings/licences': Licences,
+  'settings/profile': () => <Text>Profile screen</Text>,
+  'settings/appearance': SettingsAppearance,
+  'settings/checkin': SettingsCheckIn,
+  'body-photos': () => <Text>Photos screen</Text>,
   login: () => <Text>Login screen</Text>,
+};
+
+/** The screen's /api/me fetch has answered (Settings › Targets has no profile card to wait for). */
+const settle = async () => {
+  await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).includes('/api/me'))).toBe(true));
+  await act(async () => undefined);
 };
 
 async function openDeveloper() {
@@ -146,7 +174,7 @@ function seedEverything(db: Db) {
     .values({ ...base, clientId: 'm1', eatenAt: NOW, localDate: '2026-11-28', slot: 'lunch', description: 'Soup', source: 'text' } as never)
     .run();
   db.insert(weightEntries)
-    .values({ ...base, clientId: 'w1', measuredAt: NOW, localDate: '2026-11-28', weightKg: 88, source: 'manual' } as never)
+    .values({ ...base, clientId: 'w1', measuredAt: NOW, localDate: '2026-11-28', weightKg: 72, source: 'manual' } as never)
     .run();
   db.insert(savedMeals)
     .values({ ...base, clientId: 's1', name: 'Bowl', description: 'Bowl', items: [], calories: 400, proteinG: 30 } as never)
@@ -177,6 +205,8 @@ function seedEverything(db: Db) {
   db.run(sql`insert into user_recipes (clientId, updatedAt, title, ingredients, steps, servings, prepMinutes, tags) values ('r1', ${NOW}, 'Chili', '[{"qty":"1 lb","name":"Beef"}]', '[]', 4, 30, '[]')`);
   db.run(sql`insert into sleep_nights (clientId, updatedAt, localDate, minutesAsleep, minutesInBed, staged, source, timeZone) values ('n1', ${NOW}, '2026-11-28', 420, 450, 1, 'health_connect', 'UTC')`);
   db.run(sql`insert into body_measurements (clientId, updatedAt, localDate, measuredAt, waistCm) values ('b1', ${NOW}, '2026-11-28', ${NOW}, 96.5)`);
+  db.run(sql`insert into kept_lifts (clientId, updatedAt, exerciseId, addedAt) values ('k1', ${NOW}, 'lift-x', ${NOW})`);
+  db.run(sql`insert into training_plans (clientId, updatedAt, name, source, weeks, days, lighterWeeks, weekSets, active, revision) values ('t1', ${NOW}, 'Example plan', 'scratch', 4, '[]', '[]', '[]', 1, 1)`);
   // P10 PR B: a progress photo's row (local only); its file goes with the wipe too
   db.run(sql`insert into body_photos (localDate, pose, file) values ('2026-11-28', 'front', ${'a'.repeat(32) + '.jpg'})`);
   enqueueOne(db);
@@ -238,6 +268,142 @@ describe('appearance', () => {
     expect(screen.getByTestId('scheme')).toHaveTextContent('dark');
     await fireEvent.press(screen.getByRole('radio', { name: 'Light' }));
     expect(screen.getByTestId('scheme')).toHaveTextContent('light');
+  });
+});
+
+describe('the settings audit sub-pages (2026-12-17, §5)', () => {
+  // A complete synthetic profile (the shared schema needs every field)
+  const FULL = { documentId: 'prof1', updatedAt: '2026-12-01T12:00:00.000Z', heightCm: 180, birthDate: '1990-01-01', formulaBasis: 'average', activityLevel: 'sedentary', startWeightKg: 80, goalWeightKg: 75, startDate: '2026-12-01', calorieTarget: null, proteinTargetG: null, stepsTarget: null, units: 'metric', timezone: 'UTC', theme: 'dark' };
+  afterEach(() => {
+    useNetwork.setState({ online: true });
+    useAppConfig.setState({ bodyMeasurements: false });
+    Storage.removeItemSync(SLEEP_BEDTIME_KEY);
+    Storage.removeItemSync(PHOTOS_ON_KEY);
+  });
+
+  it('Appearance & units: the theme, and units moved from Profile, saved like any profile change', async () => {
+    useNetwork.setState({ online: false });
+    setProfile(FULL, { fromServer: true });
+    await renderRouter(routes, { initialUrl: '/settings/appearance' });
+    expect(await screen.findByRole('radio', { name: 'Dark' })).toBeChecked();
+    const units = screen.getByTestId('settings-units');
+    expect(within(units).getByRole('radio', { name: 'Metric units' })).toBeChecked();
+    await fireEvent.press(within(units).getByRole('radio', { name: 'Imperial units' }));
+    await waitFor(() => expect(useProfile.getState().profile?.units).toBe('imperial'));
+    expect(JSON.parse(Storage.getItemSync(PROFILE_PATCH_KEY) as string).patch).toMatchObject({ units: 'imperial' });
+    expect(await screen.findByTestId('settings-units-note')).toHaveTextContent(/^Saved on this phone/);
+    // The same choice again saves nothing more
+    await fireEvent.press(within(screen.getByTestId('settings-units')).getByRole('radio', { name: 'Imperial units' }));
+  });
+
+  it('Check-in & progress: the bedtime you aim for, set and removed here, the same value the sleep card reads', async () => {
+    await renderRouter(routes, { initialUrl: '/settings/checkin' });
+    const row = await screen.findByTestId('settings-bedtime');
+    expect(row).toHaveTextContent(/Not set/);
+    await fireEvent.press(row);
+    await fireEvent.press(within(screen.getByTestId('reminder-time-sheet')).getByRole('radio', { name: timeLabel('22:30') }));
+    expect(Storage.getItemSync(SLEEP_BEDTIME_KEY)).toBe('22:30');
+    expect(screen.getByTestId('settings-bedtime')).toHaveTextContent(new RegExp(timeLabel('22:30')));
+    await fireEvent.press(screen.getByTestId('settings-bedtime-clear'));
+    expect(Storage.getItemSync(SLEEP_BEDTIME_KEY)).toBeNull();
+    expect(screen.getByTestId('settings-bedtime')).toHaveTextContent(/Not set/);
+  });
+
+  it('Check-in & progress: the waist card lives here, not under Reminders', async () => {
+    useAppConfig.setState({ bodyMeasurements: true });
+    await renderRouter({ ...routes, 'settings/reminders': SettingsReminders }, { initialUrl: '/settings/checkin' });
+    const waist = await screen.findByTestId('reminder-waist');
+    expect(useReminderPrefs.getState().prefs.waist.on).toBe(false);
+    await fireEvent.press(waist);
+    expect(useReminderPrefs.getState().prefs.waist.on).toBe(true);
+    await act(async () => router.push('/settings/reminders'));
+    await screen.findByTestId('reminders-rows');
+    expect(screen.queryByTestId('reminder-waist')).toBeNull();
+    expect(screen.queryByTestId('reminder-photos')).toBeNull();
+    setReminderPref('waist', { on: false });
+  });
+
+  it('Check-in & progress: progress photos off opens the sheet that says where they are kept; on opens the photos', async () => {
+    jest.spyOn(photosData, 'photosSupported').mockReturnValue(true);
+    await renderRouter(routes, { initialUrl: '/settings/checkin' });
+    const row = await screen.findByTestId('settings-photos');
+    expect(row).toHaveTextContent(/Off/);
+    await fireEvent.press(row);
+    expect(await screen.findByTestId('body-photos-setup-panel')).toBeOnTheScreen();
+  });
+
+  it('Check-in & progress: progress photos on: the row says so and opens the photos screen', async () => {
+    jest.spyOn(photosData, 'photosSupported').mockReturnValue(true);
+    Storage.setItemSync(PHOTOS_ON_KEY, '1');
+    await renderRouter(routes, { initialUrl: '/settings/checkin' });
+    const row = await screen.findByTestId('settings-photos');
+    expect(row).toHaveTextContent(/On/);
+    await fireEvent.press(row);
+    expect(await screen.findByText('Photos screen')).toBeOnTheScreen();
+  });
+});
+
+describe('appearance follows the profile theme (settings audit 2026-12-17)', () => {
+  // A complete synthetic profile (the shared schema needs every field)
+  const FULL = { documentId: 'prof1', updatedAt: '2026-12-01T12:00:00.000Z', heightCm: 180, birthDate: '1990-01-01', formulaBasis: 'average', activityLevel: 'sedentary', startWeightKg: 80, goalWeightKg: 75, startDate: '2026-12-01', calorieTarget: null, proteinTargetG: null, stepsTarget: null, units: 'metric', timezone: 'UTC', theme: 'dark' };
+  const pendingTheme = () => {
+    const raw = Storage.getItemSync(PROFILE_PATCH_KEY);
+    return raw ? ((JSON.parse(raw) as { patch?: { theme?: string } }).patch?.theme ?? null) : null;
+  };
+  afterEach(() => useNetwork.setState({ online: true }));
+
+  it('a pick changes the device at once and queues the profile theme, offline too', async () => {
+    useNetwork.setState({ online: false });
+    setProfile(FULL, { fromServer: true });
+    await render(
+      <ThemeProvider>
+        <AppearancePicker />
+      </ThemeProvider>,
+    );
+    await fireEvent.press(screen.getByRole('radio', { name: 'Light' }));
+    expect(useSettings.getState().themePreference).toBe('light');
+    expect(useProfile.getState().profile?.theme).toBe('light');
+    expect(pendingTheme()).toBe('light');
+  });
+
+  it('picking the theme the profile already has queues nothing; no profile, nothing either', async () => {
+    useNetwork.setState({ online: false });
+    setProfile(FULL, { fromServer: true });
+    await render(
+      <ThemeProvider>
+        <AppearancePicker />
+      </ThemeProvider>,
+    );
+    await fireEvent.press(screen.getByRole('radio', { name: 'Dark' }));
+    expect(pendingTheme()).toBeNull();
+    useProfile.setState({ profile: null });
+    await fireEvent.press(screen.getByRole('radio', { name: 'System' }));
+    expect(useSettings.getState().themePreference).toBe('system');
+    expect(pendingTheme()).toBeNull();
+  });
+
+  it("a read from the server brings the web's choice; the phone's own save doesn't, and a waiting change wins", () => {
+    setProfile({ ...FULL, theme: 'light' }, { fromServer: true });
+    expect(useSettings.getState().themePreference).toBe('light');
+    useSettings.setState({ themePreference: 'dark' });
+    setProfile({ ...FULL, theme: 'system' });
+    expect(useSettings.getState().themePreference).toBe('dark');
+    useNetwork.setState({ online: false });
+    queueProfilePatch({ theme: 'dark' });
+    setProfile({ ...FULL, theme: 'light' }, { fromServer: true });
+    expect(useSettings.getState().themePreference).toBe('dark');
+  });
+});
+
+describe('Notifications (settings audit 2026-12-17, H and J)', () => {
+  it('Reminders is now Notifications: the reminders with water, and the notice alerts moved from About', async () => {
+    await renderRouter({ ...routes, 'settings/reminders': SettingsReminders }, { initialUrl: '/settings/reminders' });
+    await screen.findByTestId('reminders-rows');
+    expect(screen.getByTestId('water-reminder')).toBeOnTheScreen();
+    expect(screen.getByRole('switch', { name: /^Tell me about important notices/ })).toBeOnTheScreen();
+    await act(async () => router.push('/settings/about'));
+    expect(await screen.findByTestId('notices-alerts-where')).toHaveTextContent('Alerts for these are in Settings › Notifications');
+    expect(screen.queryByRole('switch', { name: /^Tell me about important notices/ })).toBeNull();
   });
 });
 
@@ -380,7 +546,7 @@ describe('server switch', () => {
     Storage.setItemSync(USER_ID_KEY, 'sam1');
     Storage.setItemSync(START_SEEDED_KEY, 'sam1');
     const tables = userTables(mockDb);
-    expect(tables).toEqual(expect.arrayContaining(['meal_entries', 'weight_entries', 'saved_meals', 'day_offs', 'sync_state', 'outbox', 'workout_sessions', 'rekey_map', 'incline_feedback', 'check_ins', 'daily_steps', 'water_entries', 'my_foods', 'activity_sessions', 'user_recipes', 'sleep_nights', 'body_measurements', 'body_photos']));
+    expect(tables).toEqual(expect.arrayContaining(['meal_entries', 'weight_entries', 'saved_meals', 'day_offs', 'sync_state', 'outbox', 'workout_sessions', 'rekey_map', 'incline_feedback', 'check_ins', 'daily_steps', 'water_entries', 'my_foods', 'activity_sessions', 'user_recipes', 'sleep_nights', 'body_measurements', 'body_photos', 'kept_lifts', 'training_plans']));
     for (const t of tables) expect(rowCount(mockDb, t)).toBeGreaterThan(0);
 
     await render(
@@ -505,12 +671,91 @@ describe('Test connection', () => {
   });
 });
 
+describe('Settings › name card (UI/UX deep dive #5)', () => {
+  it('is disabled until a profile is on the phone', async () => {
+    await renderRouter(routes, { initialUrl: '/settings' });
+    await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
+    expect(screen.getByTestId('profile-card')).toBeDisabled();
+  });
+
+  it('opens Profile once the profile is loaded', async () => {
+    useProfile.setState({
+      profile: {
+        documentId: 'prof1',
+        updatedAt: NOW,
+        heightCm: 191,
+        birthDate: '2003-11-23',
+        formulaBasis: 'average',
+        activityLevel: 'sedentary',
+        startWeightKg: 72,
+        goalWeightKg: 54,
+        startDate: '2026-11-28',
+        calorieTarget: null,
+        proteinTargetG: null,
+        stepsTarget: null,
+        units: 'metric',
+        timezone: 'UTC',
+        theme: 'dark',
+        favoriteRecipes: [],
+      },
+    });
+    await renderRouter(routes, { initialUrl: '/settings' });
+    await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
+    const card = screen.getByTestId('profile-card');
+    expect(card).toHaveProp('accessibilityRole', 'button');
+    await waitFor(() => expect(card).toBeEnabled());
+    await fireEvent.press(card);
+    expect(await screen.findByText('Profile screen')).toBeOnTheScreen();
+  });
+});
+
 describe('Settings › Gym rows (QA 1 on #604)', () => {
   it('shows the body figure choice, the music buttons switch and the set-tick vibrate switch (on)', async () => {
-    await renderRouter(routes, { initialUrl: '/settings' });
+    await renderRouter(routes, { initialUrl: '/settings/gym' });
     await waitFor(() => expect(screen.getByTestId('body-figure-row')).toBeOnTheScreen());
     expect(screen.getByTestId('music-buttons-row')).toBeOnTheScreen();
     expect(screen.getByTestId('tick-vibrate-row').props.accessibilityState).toMatchObject({ checked: true });
+  });
+});
+
+describe('Settings in sections (UX deep dive #8)', () => {
+  it('the home: the profile, one row per section, the connections, Appearance and About; no "Saved meals · Coming soon"', async () => {
+    await renderRouter(routes, { initialUrl: '/settings' });
+    await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
+    const rows = screen.getAllByTestId(/^settings-section-/).map((r) => r.props.testID);
+    // The order of the settings audit's §5 (2026-12-17)
+    expect(rows).toEqual(['settings-section-appearance', 'settings-section-targets', 'settings-section-food', 'settings-section-gym', 'settings-section-checkin', 'settings-section-reminders', 'settings-section-account']);
+    for (const name of [/^Appearance & units/, /^Targets/, /^Food/, /^Gym/, /^Check-in & progress/, /^Notifications/, /^Account/]) expect(screen.getByRole('button', { name })).toBeEnabled();
+    expect(screen.getByTestId('claude-access-row')).toBeOnTheScreen();
+    // The theme moved into Appearance & units: no picker on the home
+    expect(screen.queryByRole('radio', { name: 'Dark' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'About' })).toBeOnTheScreen();
+    expect(screen.queryByText('Saved meals')).toBeNull();
+    // None of the sections' own rows: they're one tap away
+    expect(screen.queryByText('Calories')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull();
+  });
+
+  it('a section row opens its screen: Targets has the daily targets, Back top left', async () => {
+    await renderRouter(routes, { initialUrl: '/settings' });
+    await fireEvent.press(await screen.findByTestId('settings-section-targets'));
+    expect(screen).toHavePathname('/settings/targets');
+    expect(await screen.findByText('1,560')).toBeOnTheScreen();
+    expect(screen.getByText('95 g')).toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: 'Targets' })).toBeOnTheScreen();
+  });
+
+  it('Settings › Food has the water row and no "Saved meals · Coming soon" until it ships', async () => {
+    await renderRouter({ ...routes, 'settings/food': SettingsFood }, { initialUrl: '/settings/food' });
+    expect(screen.getByRole('button', { name: /^Water/ })).toBeOnTheScreen();
+    expect(screen.queryByText('Saved meals')).toBeNull();
+    expect(screen.queryByText('Coming soon')).toBeNull();
+  });
+
+  it('Settings › Reminders has the reminders, both off by default', async () => {
+    await renderRouter({ ...routes, 'settings/reminders': SettingsReminders }, { initialUrl: '/settings/reminders' });
+    expect(screen.getByRole('switch', { name: /^Evening check/ })).toHaveProp('accessibilityState', expect.objectContaining({ checked: false }));
+    expect(screen.getByRole('switch', { name: /^Monday check-in/ })).toHaveProp('accessibilityState', expect.objectContaining({ checked: false }));
   });
 });
 
@@ -518,17 +763,12 @@ describe('sign out', () => {
   it('sign-out clears the token and keeps the outbox', async () => {
     enqueueOne(mockDb);
     Storage.setItemSync(USER_ID_KEY, 'sam1');
-    await renderRouter(routes, { initialUrl: '/settings' });
+    // Settings › Account (UX deep dive #8): whose account, Security, Sign out, Delete account
+    await renderRouter(routes, { initialUrl: '/settings/account' });
     await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
     expect(screen.getByText('Sam Example')).toBeOnTheScreen();
-    expect(screen.getByText('1,550')).toBeOnTheScreen();
-    expect(screen.getByText('125 g')).toBeOnTheScreen();
-    expect(screen.getByRole('button', { name: 'Saved meals, Coming soon' })).toBeDisabled();
     // Security is real now (phase 4): a row into Settings › Security
     expect(screen.getByRole('button', { name: 'Security' })).toBeEnabled();
-    // Reminders are real now (phase 3): both off by default
-    expect(screen.getByRole('switch', { name: /^Evening check/ })).toHaveProp('accessibilityState', expect.objectContaining({ checked: false }));
-    expect(screen.getByRole('switch', { name: /^Monday check-in/ })).toHaveProp('accessibilityState', expect.objectContaining({ checked: false }));
 
     await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
     expect(await screen.findByText("1 entry hasn't synced. It's kept on this device until you sign in again.")).toBeOnTheScreen();
@@ -549,7 +789,7 @@ describe('sign-out with progress photos on this phone (P10 S5)', () => {
   it('the sheet says how many photos are deleted, and signing out deletes them', async () => {
     mockPhotoNames.push(`${'a'.repeat(32)}.jpg`, `${'b'.repeat(32)}.jpg`);
     for (const f of mockPhotoNames) mockDb.run(sql`insert into body_photos (localDate, pose, file) values ('2026-11-28', 'front', ${f})`);
-    await renderRouter(routes, { initialUrl: '/settings' });
+    await renderRouter(routes, { initialUrl: '/settings/account' });
     await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
     await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
     expect(await screen.findByText('Signing out deletes your 2 progress photos from this phone.')).toBeOnTheScreen();
@@ -563,7 +803,7 @@ describe('sign-out with progress photos on this phone (P10 S5)', () => {
   });
 
   it('no photos: no photo line', async () => {
-    await renderRouter(routes, { initialUrl: '/settings' });
+    await renderRouter(routes, { initialUrl: '/settings/account' });
     await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
     await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
     expect(screen.getByRole('header', { name: 'Sign out?' })).toBeOnTheScreen();
@@ -588,15 +828,16 @@ describe('Android Back with the sign-out sheet open (QA 1 on #183)', () => {
       });
     try {
       await renderRouter(routes, { initialUrl: '/settings/about' });
-      await act(async () => router.push('/settings'));
-      await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
+      // Sign out is in Settings › Account (UX deep dive #8)
+      await act(async () => router.push('/settings/account'));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Sign out' })).toBeOnTheScreen());
       await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
       expect(screen.getByRole('header', { name: 'Sign out?' })).toBeOnTheScreen();
 
       await pressBack();
       expect(screen.queryByRole('header', { name: 'Sign out?' })).toBeNull();
-      expect(screen).toHavePathname('/settings');
-      expect(screen.getByText('sam@example.com')).toBeOnTheScreen();
+      expect(screen).toHavePathname('/settings/account');
+      expect(screen.getByRole('button', { name: 'Sign out' })).toBeOnTheScreen();
       expect(useAuth.getState().status).not.toBe('signedOut');
 
       // No sheet open: Back navigates as before.
@@ -629,21 +870,21 @@ describe('a profile change waiting to be saved (follow-up 3)', () => {
   it('Daily targets show the new value at once, with the pending note only on the row that changed (review 4)', async () => {
     setProfile(CACHED);
     queueProfilePatch({ calorieTarget: 1700 });
-    await renderRouter(routes, { initialUrl: '/settings' });
-    await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
-    // The server's copy (computed 1,550) is not shown over the change
+    await renderRouter(routes, { initialUrl: '/settings/targets' });
+    await settle();
+    // The server's copy (computed 1,560) is not shown over the change
     expect(screen.getByText('1,700')).toBeOnTheScreen();
-    expect(screen.queryByText('1,550')).toBeNull();
+    expect(screen.queryByText('1,560')).toBeNull();
     expect(screen.getAllByText(settingsCopy['settings.savePending'])).toHaveLength(1);
     // Protein didn't change: its usual sub-line
-    expect(screen.getByText('105 g counts as a protein day')).toBeOnTheScreen();
+    expect(screen.getByText('80 g counts as a protein day')).toBeOnTheScreen();
   });
 
   it('a pending protein target notes the Protein row only (review 4)', async () => {
     setProfile(CACHED);
     queueProfilePatch({ proteinTargetG: 160 });
-    await renderRouter(routes, { initialUrl: '/settings' });
-    await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
+    await renderRouter(routes, { initialUrl: '/settings/targets' });
+    await settle();
     expect(screen.getByText('160 g')).toBeOnTheScreen();
     expect(screen.getAllByText(settingsCopy['settings.savePending'])).toHaveLength(1);
     expect(screen.getByText('Auto from your profile')).toBeOnTheScreen();
@@ -653,7 +894,7 @@ describe('a profile change waiting to be saved (follow-up 3)', () => {
     setProfile(CACHED);
     queueProfilePatch({ calorieTarget: 1700 });
     Storage.setItemSync(USER_ID_KEY, 'sam1');
-    await renderRouter(routes, { initialUrl: '/settings' });
+    await renderRouter(routes, { initialUrl: '/settings/account' });
     await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
     await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
     expect(await screen.findByText("1 entry hasn't synced. It's kept on this device until you sign in again.")).toBeOnTheScreen();
@@ -668,11 +909,11 @@ describe('a profile change waiting to be saved (follow-up 3)', () => {
   it('a pending change to neither target (steps) adds no note (review 4)', async () => {
     setProfile(CACHED);
     queueProfilePatch({ stepsTarget: 9000 });
-    await renderRouter(routes, { initialUrl: '/settings' });
-    await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
+    await renderRouter(routes, { initialUrl: '/settings/targets' });
+    await settle();
     expect(screen.queryByText(settingsCopy['settings.savePending'])).toBeNull();
     expect(screen.getByText('Auto from your profile')).toBeOnTheScreen();
-    expect(screen.getByText('105 g counts as a protein day')).toBeOnTheScreen();
+    expect(screen.getByText('80 g counts as a protein day')).toBeOnTheScreen();
   });
 
   it('offline with nothing pending: the cached targets, no note', async () => {
@@ -682,9 +923,9 @@ describe('a profile change waiting to be saved (follow-up 3)', () => {
       throw new TypeError('Network request failed');
     });
     try {
-      await renderRouter(routes, { initialUrl: '/settings' });
-      await waitFor(() => expect(screen.getByText("Can't load your profile offline")).toBeOnTheScreen());
-      expect(screen.getByText('1,550')).toBeOnTheScreen();
+      await renderRouter(routes, { initialUrl: '/settings/targets' });
+      await settle();
+      expect(screen.getByText('1,560')).toBeOnTheScreen();
       expect(screen.queryByText(settingsCopy['settings.savePending'])).toBeNull();
     } finally {
       fetchMock.mockImplementation(original);

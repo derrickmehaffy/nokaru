@@ -21,7 +21,7 @@ export async function seedUser(name: string, timezone = 'UTC'): Promise<McpUser>
   const made = await createUser({ role: 'Member', name });
   const row = await q('plugin::end-users.user').findOne({ where: { documentId: made.documentId } });
   await shareWithApps(made.documentId);
-  const profile = { heightCm: 170, birthDate: '1990-01-01', sex: 'male', activityLevel: 'sedentary', goalWeightKg: 70, startWeightKg: 80, startDate: '2026-01-01', units: 'metric', timezone, theme: 'dark' };
+  const profile = { heightCm: 170, birthDate: '1990-01-01', sex: 'male', activityLevel: 'sedentary', goalWeightKg: 50, startWeightKg: 60, startDate: '2026-01-01', units: 'metric', timezone, theme: 'dark' };
   const res = await request().put('/api/me/profile').set(as(made.token)).send({ data: profile });
   if (res.status !== 200) throw new Error(`profile: ${res.status}`);
   return { id: row.id as number, documentId: made.documentId, token: made.token, tz: timezone };

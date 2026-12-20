@@ -5,7 +5,7 @@
 import { useSyncExternalStore } from 'react';
 import { and, desc, eq, isNull, max, sql } from 'drizzle-orm';
 
-import { exerciseLoad, highestPlanSequenceNo, topWorkingWeight, weekOf, type WeightUnit } from '@nokaru/shared';
+import { exerciseLoad, highestPlanSequenceNo, topWorkingWeight, weekOf, type SlotOutcome, type WeightUnit } from '@nokaru/shared';
 
 import { ApiError } from '@/api/client';
 import type { Db } from '@/data/db';
@@ -13,6 +13,7 @@ import { validateInput } from '@/data/inputValidators';
 import { serverHasGymRepeats } from '@/features/appConfig/appConfig';
 import { emitEnqueued, enqueueInTx } from '@/data/outbox';
 import { gyms } from '@/features/gyms/schema';
+import { markMineToWrite } from '@/features/health/gymWrite/store';
 import { atGymWhere, type GymKey } from './lastUsed';
 import {
   WorkoutSessionInput,
@@ -44,6 +45,21 @@ export interface SessionDraftInput {
    * Absent on a plan session. Stored on this phone always; sent only with `gymRepeats` (sync.ts).
    */
   repeatOf?: string;
+  /**
+   * The added lifts' outcomes (lift library, gym.md "Added lifts in `slots`"); absent with none, so
+   * a plan-only session keeps its old body. Not stored on this phone: a pull never asks for it, and
+   * a later edit's PUT leaves it out, which keeps it on the server.
+   */
+  slots?: SlotOutcome[];
+  /**
+   * A custom training plan's session (training-plans.md §5): the plan's documentId, the day's key,
+   * the plan's revision and week, all four or none. Absent on a built-in plan session. Stored on this
+   * phone always; sent only with `trainingPlans` (sync.ts FLAGGED_FIELDS).
+   */
+  planId?: string;
+  planDay?: string;
+  planRevision?: number;
+  planWeekNo?: number;
 }
 
 // Tiny change feed so MoveSummary refreshes after a save without a live query.
@@ -86,12 +102,15 @@ export function saveSession(db: Db, draft: SessionDraftInput): WorkoutSessionRow
   // A session with no gym keeps the phase 1 body: gymId is sent only when there is one.
   if (payload.gymId == null) delete payload.gymId;
   // A plan session keeps its body too: no repeat or routine keys, not even null.
-  for (const k of ['repeatOf', 'routineId', 'routineName'] as const) if (payload[k] == null) delete payload[k];
+  for (const k of ['repeatOf', 'routineId', 'routineName', 'planId', 'planDay', 'planRevision', 'planWeekNo'] as const) if (payload[k] == null) delete payload[k];
   const issues = validateInput('workout_sessions', payload, 'create');
   if (issues && issues.length > 0) throw new ApiError('invalid', { message: 'Invalid workout session', issues });
   db.transaction((tx) => {
     enqueueInTx(tx as unknown as Db, { entity: 'workout_sessions', clientId: input.clientId, op: 'create', payload });
   });
+  // Created here, so this device is the one that writes it to Health Connect (gym.md), if the
+  // setting is on and was on when the session started
+  markMineToWrite(input.clientId, input.startedAt);
   emitEnqueued();
   emitSessionsChanged();
   return db.select().from(workoutSessions).where(eq(workoutSessions.clientId, input.clientId)).get()!;
@@ -114,7 +133,7 @@ export function listSessions(db: Db, limit = 3): WorkoutSessionRow[] {
 }
 
 /** A strength session: at least one DONE working (non-warm-up) set (gym vectors, A1). */
-const strengthWhere = and(
+export const strengthWhere = and(
   isNull(workoutSessions.deletedAt),
   sql`exists (select 1 from json_each(${workoutSessions.sets}) where coalesce(json_extract(value, '$.warmup'), 0) = 0 and json_extract(value, '$.done') = 1)`,
 );
@@ -128,14 +147,14 @@ const strengthWhere = and(
  * devices that both logged session N offline simply continue from N + 1.
  *
  * With the server's `gymRepeats` (gym-repeats.md §2), only plan sessions count (shared
- * highestPlanSequenceNo): a repeat or routine session never advances the plan, even if one were
- * ever numbered above the plan. Without it, phase 1's rule: every strength session counts, and a
+ * highestPlanSequenceNo): a repeat, routine or custom-plan session (training-plans.md §5) never
+ * advances the built-in plan, even if one were ever numbered above the plan. Without it, phase 1's rule: every strength session counts, and a
  * repeat (which reuses the highest number) gives the same answer.
  */
 export function nextSequenceNo(db: Db): number {
   if (serverHasGymRepeats()) {
     const rows = db
-      .select({ sequenceNo: workoutSessions.sequenceNo, repeatOf: workoutSessions.repeatOf, routineId: workoutSessions.routineId })
+      .select({ sequenceNo: workoutSessions.sequenceNo, repeatOf: workoutSessions.repeatOf, routineId: workoutSessions.routineId, planId: workoutSessions.planId })
       .from(workoutSessions)
       .where(strengthWhere)
       .all();

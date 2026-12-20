@@ -65,7 +65,7 @@ it('each week: minutes by kind and effort; unfinished or deleted sessions never 
   expect(screen.getByTestId('effort-weeks-summary')).toHaveTextContent('Workout minutes for the last 6 weeks, by kind.');
   // Every week's numbers, in order, under "Show as list"
   await fireEvent.press(screen.getByRole('button', { name: 'Show as list' }));
-  expect(screen.getByLabelText('Week of Nov 30, strength 50 min, cardio 20 min, easy movement 30 min, effort 450')).toBeOnTheScreen();
+  expect(screen.getByLabelText('Week of Nov 30, strength 50 minutes, cardio 20 minutes, easy movement 30 minutes, effort 450')).toBeOnTheScreen();
   expect(screen.getByLabelText('Week of Nov 23, no workouts')).toBeOnTheScreen();
 });
 

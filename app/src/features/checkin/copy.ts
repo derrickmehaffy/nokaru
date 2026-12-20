@@ -39,6 +39,8 @@ export const checkinCopy = {
   'checkin.stat.active': '{n} of 150 active minutes',
   'checkin.stat.strength': 'Strength {n} of 3 · bonus {b}',
   'checkin.stat.logged': '{n} of 7 days logged',
+  // E5 (estimate-accuracy.md, Research #528), approved by the PM 2026-12-18
+  'checkin.stat.logged.info': 'Logging most meals, even roughly, matters more than exact numbers.',
   // Sleep (P7 PR 2, design 2026-12-02-sleep-app §4): worked out on the device, never stored in stats.
   // Plain numbers only: no score, colour, target or "debt" (Brief 2 §7; a copy test pins it)
   'checkin.sleep.title': 'Sleep',
@@ -50,8 +52,18 @@ export const checkinCopy = {
   'checkin.sleep.sparkNight': '{day} {time}',
   'checkin.sleep.sparkNone': '{day} not recorded',
   'checkin.sleep.about': 'About these numbers',
-  'checkin.sleep.info': "Sleep times come from {app} via Health Connect and are your device's estimate. When a night has no sleep stages, the time shown is time in bed. Many adults aim for 7 hours or more.",
+  'checkin.sleep.info': "Sleep times come from {app} via Health Connect and are your device's estimate. When a night has no sleep stages, the time shown is time in bed. Many adults aim for 7 hours or more. Many people find a regular bedtime helps them feel rested. Needs vary.",
   'checkin.sleep.yourWatch': 'your watch',
+  // Bedtime (review-share-sleep-media.md §3, option B): the user's own pattern and an optional aim they set
+  'checkin.sleep.usual': 'Usual bedtime this week: around {time}',
+  'checkin.sleep.aimed': 'You aimed for {time} · within {window} min on {n} nights',
+  'checkin.sleep.aimedOne': 'You aimed for {time} · within {window} min on 1 night',
+  // No night near it: the aim alone, never "0 nights" or "missed"
+  'checkin.sleep.aimedOnly': 'You aimed for {time}',
+  'checkin.sleep.setBedtime': 'Set a bedtime',
+  'checkin.sleep.changeBedtime': 'Change bedtime',
+  'checkin.sleep.removeBedtime': 'Remove bedtime',
+  'checkin.sleep.bedtimeSheet': 'Bedtime you’re aiming for',
   // Body (P10, design 2026-12-02-p10-body-tracking §2): only for a 4-week waist change of 2 cm or
   // more, worked out on the device, never stored in stats. Neutral both ways; no target or verdict
   'checkin.body.down': 'Waist: {value}, down {change} over 4 weeks',
@@ -73,6 +85,9 @@ export const checkinCopy = {
   'checkin.stat.name.logged': 'Days logged',
   'checkin.rate.tooEarly': 'Your weekly rate shows from week 4, once the early water weight has settled.',
   'checkin.rate.notEnough': 'Weigh in 4 or more days a week to see your rate. Any time of day works; mornings are steadiest.',
+  // App copy, new for sign-off: after a gap (coming-back.md C1), in place of rate.notEnough
+  'checkin.rate.rebuilding': 'Your weekly picture rebuilds over the next 2–3 weeks as you weigh in and log. Nothing changes until then.',
+  'checkin.rate.breaks': 'Weight often goes up a little during breaks; that’s normal and usually settles.',
   'checkin.rate.value': 'About {pct}% a week ({w} a week) over the last 3 weeks',
 
   // Safety (always first; also a Today banner)
@@ -110,6 +125,24 @@ export const checkinCopy = {
   'offer.onTrack': 'Your pace is in the steady range. No change needed.',
   // Research #525 A1 (health copy #491): no cut or extra steps is suggested at or below the goal
   'offer.atGoal': 'Your trend is at your goal weight or below it, so Nokaru isn’t suggesting any change to eating or steps.',
+
+  // Maintenance mode (maintenance.md §3, §5; #958). No loss-rate wording, and never a promise of a
+  // quick effect: a calorie step "may take a few weeks to show" (Research)
+  'offer.maintain': "Your trend has been at your goal for two weeks. Want to switch to keeping your weight steady?",
+  'offer.maintain.option': 'Keep my weight steady ({n} kcal a day)',
+  'offer.maintain.note': 'Nokaru stops aiming for a loss and helps you hold your weight where it is now.',
+  'offer.declined.maintain': 'No change. Nokaru will ask again in 2 weeks.',
+  'offer.accepted.maintain': 'Keeping your weight steady. Target is now {n} kcal.',
+  'offer.steady': 'Your trend has been outside your steady range for two weeks. Want a small change?',
+  'offer.steady.kcalUp': 'Eat {delta} more a day ({n} kcal)',
+  'offer.steady.restart': 'Go back to losing weight ({n} kcal a day)',
+  'offer.steady.note': 'A small change like this may take a few weeks to show in your trend.',
+  'offer.accepted.kcal.steady': 'Target is now {n} kcal. It may take a few weeks to show. Nokaru checks again in 4 weeks.',
+  'offer.accepted.restart': 'Back to losing weight. Target is now {n} kcal. Nokaru checks again in 4 weeks.',
+  'offer.steady.inBand': 'Your trend is in your steady range. No change needed.',
+  'checkin.steady.band': 'Steady range {low}–{high}',
+  // #1049: the eating-disorder setting held back the week's offer. Calm, and no "eat less" anywhere
+  'offer.edSafe': 'Nokaru isn’t suggesting any change this week.',
 
   // Targets: manual edit
   'target.clamped': '{n} kcal is the lowest Nokaru sets for this formula basis. Saved as {n}.',

@@ -7,7 +7,10 @@
  * - "asleep" becomes "in bed" when any night of the week was unstaged.
  * - Bedtime consistency: how many nights started within ±45 minutes of the week's median start,
  *   each in its own zone, counted from 18:00 so midnight doesn't split them.
- * - No scores, colours, "debt" or targets: plain numbers only.
+ * - The usual bedtime: that median start, to the nearest 5 minutes ("around 11:10 PM").
+ * - A bedtime the user set (sleepBedtime.ts): how many nights started within 30 minutes of it.
+ *   Counted, never "missed".
+ * - No scores, colours, "debt" or targets the app sets: plain numbers only.
  */
 export const MIN_NIGHTS = 4;
 export const BEDTIME_WINDOW_MIN = 45;
@@ -29,6 +32,10 @@ export interface SleepWeek {
   inBed: boolean;
   /** Nights starting within ±45 minutes of the median start; null with fewer than 2 starts. */
   nearUsualBedtime: number | null;
+  /** The usual bedtime, "HH:MM" to the nearest 5 minutes; null with fewer than 2 starts. */
+  usualBedtime: string | null;
+  /** Each night's start, in minutes after 18:00 (for the bedtime the user aims for). */
+  starts: number[];
   /** Each of the 7 dates' minutes, null where there's no night (for the sparkline). */
   perDay: (number | null)[];
 }
@@ -66,8 +73,25 @@ export function sleepWeek(dates: readonly string[], nights: readonly NightLite[]
     avgMinutes: Math.round(have.reduce((sum, n) => sum + n.minutesAsleep, 0) / have.length),
     inBed: have.some((n) => !n.staged),
     nearUsualBedtime: mid === null ? null : starts.filter((m) => Math.abs(m - mid) <= BEDTIME_WINDOW_MIN).length,
+    usualBedtime: mid === null ? null : clockOf(Math.round(mid / 5) * 5),
+    starts,
     perDay: week.map((n) => (n ? n.minutesAsleep : null)),
   };
+}
+
+/** Minutes after 18:00 as a clock time, "HH:MM". */
+export function clockOf(afterSix: number): string {
+  const m = (((afterSix + 18 * 60) % 1440) + 1440) % 1440;
+  return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+}
+
+/** A clock time ("23:00") in minutes after 18:00. */
+export const afterSixOf = (time: string) => (Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5)) - 18 * 60 + 1440) % 1440;
+
+/** Nights that started within `window` minutes of the bedtime the user aims for. */
+export function nearAimedBedtime(week: SleepWeek, aim: string, window: number): number {
+  const target = afterSixOf(aim);
+  return week.starts.filter((m) => Math.abs(m - target) <= window).length;
 }
 
 /** "7 h 05 m". */

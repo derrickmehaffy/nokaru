@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useIsFocused, useLocalSearchParams, useNavigation, useRouter, type Href } from 'expo-router';
-import { defaultSlot as slotFor, formatWeight } from '@nokaru/shared';
+import { defaultSlot as slotFor } from '@nokaru/shared';
 
 import { apiFetch } from '@/api/client';
 import { useAuthGateCovered } from '@/auth/gate';
@@ -23,6 +23,7 @@ import { useHealthConnection } from '@/features/health/connect';
 import { healthCopy, hfmt } from '@/features/health/copy';
 import { stepsChipState, useTodaySteps } from '@/features/health/stepsToday';
 import { TodayWorkoutCard } from '@/features/gym/TodayWorkoutCard';
+import { useGymFirst } from '@/features/gym/gymFirst';
 import type { ShownHint } from '@/features/gym/RecoveryLine';
 import { RecoveryInfoSheet } from '@/features/health/recovery/hint';
 import { StartWorkoutRow } from '@/features/activity/StartWorkoutRow';
@@ -63,14 +64,23 @@ import { usePendingDelete } from './pendingDelete';
 import { QuickChips, type QuickChip } from './QuickChips';
 import { StatChips, type Chip } from './StatChips';
 import { UndoToast, useUndoToast } from './UndoToast';
+import { logWeight } from '@/features/progress/logic';
+import { WeighInSheet } from '@/features/progress/WeighInSheet';
 import { WaterCard } from '@/features/water/WaterCard';
 import { recipeMeal } from '@/features/recipes/logic';
 import { RecentMeals } from '@/features/meal/RecentMeals';
 import { useFavoriteRecipes } from '@/features/recipes/prefs';
 import { unitFor } from '@/features/water/units';
 import { useLocalDate, useTodayData } from './useTodayData';
+import { useWelcomeBack, WelcomeBackCard } from './WelcomeBackCard';
 import { offerDue } from '@/features/targetsUpdate/model';
 import { TargetsUpdateBanner, TargetsUpdateSheet, useTargetsUpdate } from '@/features/targetsUpdate/TargetsUpdateSheet';
+import { errorKind } from '@/features/meal/logSafe';
+import { useUnitPrefs } from '@/units/display';
+import { weightFigureOrBoth, weightSpoken } from '@/units/weight';
+
+/** The weight chip's hint: what a tap does (UX deep dive #4). */
+const WEIGH_IN_HINT = "Log today's weight";
 
 export function TodayScreen() {
   const { t } = useTheme();
@@ -126,6 +136,7 @@ export function TodayScreen() {
   const profile = useProfile((s) => s.profile);
   const tz = profile?.timezone ?? deviceTimeZone();
   const units = profile?.units ?? 'imperial';
+  const showBoth = useUnitPrefs().showBoth;
 
   const localDate = useLocalDate(tz);
   const { meals: allMeals, yesterdayDinner, saved, weights, counts, leftovers, week } = useTodayData(db, localDate);
@@ -149,7 +160,8 @@ export function TodayScreen() {
   const currentKg = trendKg;
   const milestone =
     profile && currentKg != null ? nextMilestone(profile.startWeightKg, profile.goalWeightKg, currentKg) : null;
-  const bare = (kg: number) => formatWeight(kg, units).replace(/ (lb|kg)$/, '');
+  const prefs = { units, showBoth };
+  const bare = (kg: number) => weightFigureOrBoth(kg, prefs);
   const unit = units === 'imperial' ? 'lb' : 'kg';
   // Steps: the phone's own day (PM ruling), Health Connect asked only once connected
   const stepsDay = useDeviceToday();
@@ -170,7 +182,7 @@ export function TodayScreen() {
           tint: t.steps,
           name: 'Steps',
           value: '—',
-          sub: healthCopy['steps.chip.sub'],
+          sub: healthCopy['steps.chip.notConnected'],
           spoken: healthCopy['steps.spoken.notConnected'],
           onPress: () => router.push('/settings/health' as Href),
           accessibilityHint: healthCopy['health.connect.cta'],
@@ -193,15 +205,19 @@ export function TodayScreen() {
       tint: t.accent,
       name: 'Trend weight',
       value: trendKg != null ? bare(trendKg) : '—',
-      spoken: trendKg != null ? formatWeight(trendKg, units) : '—',
-      sub: `${unit} trend`,
+      spoken: trendKg != null ? weightSpoken(trendKg, prefs) : '—',
+      // With Show both the value carries both units, so the caption doesn't repeat one
+      sub: showBoth ? 'trend' : `${unit} trend`,
+      // A tap opens a quick weigh-in (UX deep dive #4: two taps from Today, not three on Progress)
+      onPress: () => setWeighing(true),
+      accessibilityHint: WEIGH_IN_HINT,
     },
     {
       icon: 'flag',
       tint: t.gold,
       name: 'Next milestone',
       value: milestone != null ? bare(milestone) : '—',
-      spoken: milestone != null ? formatWeight(milestone, units) : '—',
+      spoken: milestone != null ? weightSpoken(milestone, prefs) : '—',
       sub: milestone != null && currentKg != null ? `${bare(Math.abs(currentKg - milestone))} to go` : 'milestone',
     },
   ];
@@ -211,7 +227,7 @@ export function TodayScreen() {
   const send = (text: string, slot: Slot) => {
     // The box is already cleared (LogBox); on a local write failure, give the text back.
     logTextMeal(db, { text, slot, tz, at: now() }).catch((e: unknown) => {
-      console.warn('today: could not log the meal', e);
+      console.warn('today: could not log the meal', errorKind(e));
       const draft = useLogDraft.getState();
       if (!draft.text) draft.setText(text);
     });
@@ -221,10 +237,10 @@ export function TodayScreen() {
     logExactMeal(db, meal, { slot: useLogDraft.getState().slot ?? slotFor(new Date(now()), tz), tz, at: now() })
       .then((clientId) =>
         showToast(`Added ${meal.description}`, () => {
-          deleteMeal(db, clientId).catch((e: unknown) => console.warn('today: undo failed', e));
+          deleteMeal(db, clientId).catch((e: unknown) => console.warn('today: undo failed', errorKind(e)));
         }),
       )
-      .catch((e: unknown) => console.warn('today: could not log the quick-log', e));
+      .catch((e: unknown) => console.warn('today: could not log the quick-log', errorKind(e)));
   };
 
   const remove = (clientId: string) => {
@@ -243,7 +259,7 @@ export function TodayScreen() {
         // leaves the list on the next live read); un-hiding first flashed it back for a frame (QA 2, #648).
         deleteMeal(db, clientId)
           .catch((e: unknown) => {
-            console.warn('today: could not delete the meal', e);
+            console.warn('today: could not delete the meal', errorKind(e));
             unhide();
           });
       },
@@ -272,10 +288,10 @@ export function TodayScreen() {
         logLeftover(db, l, { slot: useLogDraft.getState().slot ?? slotFor(new Date(now()), tz), tz, at: now() })
           .then(({ clientId }) =>
             showToast(`Added ${l.name}`, () => {
-              undoLeftover(db, clientId, l, now()).catch((e: unknown) => console.warn('today: undo failed', e));
+              undoLeftover(db, clientId, l, now()).catch((e: unknown) => console.warn('today: undo failed', errorKind(e)));
             }),
           )
-          .catch((e: unknown) => console.warn('today: could not log the leftover', e)),
+          .catch((e: unknown) => console.warn('today: could not log the leftover', errorKind(e))),
     });
   }
   if (yesterdayDinner) {
@@ -319,7 +335,7 @@ export function TodayScreen() {
       .then(() => {
         if (withToast) showToast(dayOffCopy[off ? 'toast.marked' : 'toast.unmarked'], () => setDayOff(!off, false));
       })
-      .catch((e: unknown) => console.warn('today: could not change the day off', e));
+      .catch((e: unknown) => console.warn('today: could not change the day off', errorKind(e)));
   };
 
   // --- "Update my targets?" (targets-v2.md §3): a banner while due, its sheet at screen level ----
@@ -334,6 +350,15 @@ export function TodayScreen() {
 
   // --- banner --------------------------------------------------------------------
   const [sheet, setSheet] = useState(false);
+  const [weighing, setWeighing] = useState(false);
+  const saveWeighIn = (kg: number) =>
+    logWeight(db, { weightKg: kg, tz, at: now() })
+      .then(() => {
+        setWeighing(false);
+        // A notice (nothing to undo here, as on Progress): the chip's trend updates with it
+        showToast(historyCopy['weighIn.saved'].replace('{day}', 'today'), null);
+      })
+      .catch((e: unknown) => console.warn('today: could not log the weigh-in', errorKind(e)));
   const unreachable = useSyncStatus((s) => s.unreachable);
   const banner = pickBanner({ expired, offline, unreachable, counts });
   const bannerEl = (
@@ -343,7 +368,7 @@ export function TodayScreen() {
       onReview={() => setSheet(true)}
       onRetry={() => {
         syncAll(db, apiFetch, { onForbidden: () => handleForbidden() }).catch((e: unknown) =>
-          console.warn('today: retry failed', e),
+          console.warn('today: retry failed', errorKind(e)),
         );
       }}
       onSignIn={() => router.replace('/login')}
@@ -352,9 +377,12 @@ export function TodayScreen() {
 
   // The Monday check-in, under the sync slot (both can show); local reads only.
   const checkIn = useCheckInBanner(db);
+  // Back after 7 or more days with nothing logged (coming-back.md A1): one quiet card, no counts
+  const welcomeBack = useWelcomeBack(db, localDate);
   const checkInEl = (
     <>
       <CheckInBanner state={checkIn} onOpen={() => router.push('/checkin' as Href)} />
+      {welcomeBack ? <WelcomeBackCard onWeigh={() => setWeighing(true)} onGym={() => router.push('/move' as Href)} onDismiss={welcomeBack.dismiss} /> : null}
       {targetsUpdate && targetsDue ? <TargetsUpdateBanner openRef={targetsBannerRef} onOpen={() => setTargetsSheet(true)} /> : null}
       {/* The server needs a newer app (app-config minVersionCode): calm, never forced */}
       <UpdatePrompt />
@@ -393,16 +421,20 @@ export function TodayScreen() {
     />
   );
   // Water (owner request): its adds and removes use this screen's undo toast
-  const waterEl = <WaterCard db={db} date={localDate} tz={tz} unit={unitFor(units)} onToast={(message, onUndo) => showToast(message, onUndo)} />;
+  const waterEl = <WaterCard db={db} date={localDate} tz={tz} unit={unitFor(units)} onToast={(message, onUndo) => showToast(message, onUndo, undefined, { place: 'top' })} />;
   // The workout card (Main / Today-inner mockups): the next session opens the plan preview (4b),
-  // its gym button the gym picker; Resume and the readiness check open Move. Its recovery hint's
-  // "Why?" opens the sheet here, at screen level (COMMON §3: never inside a card).
+  // its gym button the gym picker; Resume opens the session (the gym day, deep dive #1) and the
+  // readiness check opens Move. Its recovery hint's "Why?" opens the sheet here, at screen level
+  // (COMMON §3: never inside a card).
   const [recoveryWhy, setRecoveryWhy] = useState<ShownHint | null>(null);
+  const gymFirst = useGymFirst(db, isDayOff, focused);
   const workoutEl = (
     <TodayWorkoutCard
       db={db}
       refreshKey={focused}
       onOpen={() => router.push('/move')}
+      // An open draft only: the gym day resumes it without a Start tap (sessionStart.ts)
+      onResume={() => router.push('/gym/day')}
       onPlan={() => router.push('/gym/plan')}
       onAddGym={() => router.push('/settings/gyms/add')}
       onRecoveryWhy={setRecoveryWhy}
@@ -467,16 +499,18 @@ export function TodayScreen() {
         ) : (
           // The cover: logging comes right after the numbers (QA 2's audit, N3/T3): the meal box's
           // field and hint sit in the first screen at 1.0, first run and with data. Water, the
-          // readiness/workout card and the rows under it follow, in their old order.
+          // readiness/workout card and the rows under it follow, in their old order. On a gym day,
+          // or with a session in progress, the workout card goes above the numbers (deep dive #1).
           <>
             {bannerEl}
             {checkInEl}
+            {gymFirst ? workoutEl : null}
             {heroEl}
             <StatChips chips={chips} notes={stepsNotes} />
             {logEl}
             {listEl}
             {waterEl}
-            {workoutEl}
+            {gymFirst ? null : workoutEl}
             <StartWorkoutRow refreshKey={focused} />
             <TodaySessionRow db={db} refreshKey={focused} />
           </>
@@ -484,6 +518,15 @@ export function TodayScreen() {
       </ScrollView>
       <UndoToast toast={toast} onUndo={undo} />
       <FailedOpsSheet db={db} visible={sheet} onClose={() => setSheet(false)} />
+      <WeighInSheet
+        // A fresh sheet (empty field, no error) each time it opens
+        key={weighing ? 'open' : 'closed'}
+        visible={weighing}
+        title={historyCopy['weighIn.title'].replace('{day}', 'today')}
+        units={units}
+        onClose={() => setWeighing(false)}
+        onSave={saveWeighIn}
+      />
       {targetsSheet && targetsUpdate ? (
         <TargetsUpdateSheet db={db} update={targetsUpdate} onClose={closeTargets} onDone={() => setTargetsSheet(false)} returnFocusRef={targetsBannerRef} />
       ) : null}

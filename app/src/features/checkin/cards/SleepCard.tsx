@@ -5,6 +5,10 @@
  * without the server's `sleepNights` or with fewer than 4 nights. Worked out here from the
  * `sleep_nights` rows, never from or into the week's stats: nothing about sleep is stored on the
  * check-in or sent with it.
+ *
+ * Bedtime (review-share-sleep-media.md §3, option B): "Usual bedtime this week: around 11:10 PM",
+ * and, when the user sets one, "You aimed for 11:00 PM · within 30 min on 4 nights". The aim is
+ * theirs, kept on this phone (sleepBedtime.ts); there's no notification and no score.
  */
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -16,10 +20,13 @@ import { useAppConfig } from '@/features/appConfig/appConfig';
 import { useHealthState } from '@/features/health/healthState';
 import { nightsBetween } from '@/features/health/sleep/data';
 import { useTheme } from '@/theme/ThemeProvider';
-import { body, caption } from '@/theme/type';
+import { body, caption, fonts } from '@/theme/type';
+import { TimeSheet } from '@/features/reminders/RemindersRows';
+import { timeLabel } from '@/features/reminders/prefs';
 import { Icon } from '@/ui/Icon';
 import { cfmt, checkinCopy } from '../copy';
-import { hoursMinutes, sleepWeek } from '../sleepWeek';
+import { AIM_WINDOW_MIN, BEDTIME_CHOICES, readBedtime, saveBedtime } from '../sleepBedtime';
+import { hoursMinutes, nearAimedBedtime, sleepWeek, type SleepWeek } from '../sleepWeek';
 import { Card, CardLabel } from './ui';
 
 const weekday = (date: string) => new Date(`${date}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' });
@@ -61,6 +68,7 @@ function SleepWeekCard({ db, dates }: { db: Db; dates: readonly string[] }) {
           </View>
         ))}
       </View>
+      <Bedtime week={week} />
       <Pressable testID="checkin-sleep-about" accessibilityRole="button" accessibilityState={{ expanded: about }} onPress={() => setAbout((v) => !v)} style={styles.about}>
         <Icon name="info" size={18} color={t.muted} />
         <Text style={[caption, { color: t.muted, flex: 1 }]}>{checkinCopy['checkin.sleep.about']}</Text>
@@ -74,7 +82,52 @@ function SleepWeekCard({ db, dates }: { db: Db; dates: readonly string[] }) {
   );
 }
 
+/** The usual bedtime, and the bedtime the user aims for if they set one, with Set, Change and Remove. */
+function Bedtime({ week }: { week: SleepWeek }) {
+  const { t } = useTheme();
+  const [aim, setAim] = useState(readBedtime);
+  const [picking, setPicking] = useState(false);
+  const near = aim ? nearAimedBedtime(week, aim, AIM_WINDOW_MIN) : 0;
+  const aimed = !aim
+    ? null
+    : near === 0
+      ? cfmt('checkin.sleep.aimedOnly', { time: timeLabel(aim) })
+      : cfmt(near === 1 ? 'checkin.sleep.aimedOne' : 'checkin.sleep.aimed', { time: timeLabel(aim), window: AIM_WINDOW_MIN, n: near });
+  const pick = (time: string | null) => {
+    saveBedtime(time);
+    setAim(time);
+    setPicking(false);
+  };
+  return (
+    <View style={{ gap: 4 }}>
+      {week.usualBedtime ? (
+        <Text testID="checkin-sleep-usual" style={[body, { color: t.text }]}>
+          {cfmt('checkin.sleep.usual', { time: timeLabel(week.usualBedtime) })}
+        </Text>
+      ) : null}
+      {aimed ? (
+        <Text testID="checkin-sleep-aimed" style={[body, { color: t.text }]}>
+          {aimed}
+        </Text>
+      ) : null}
+      <View style={styles.actions}>
+        <Pressable testID="checkin-sleep-set-bedtime" accessibilityRole="button" onPress={() => setPicking(true)} style={styles.action}>
+          <Text style={[body, { color: t.accent, fontFamily: fonts.body600 }]}>{checkinCopy[aim ? 'checkin.sleep.changeBedtime' : 'checkin.sleep.setBedtime']}</Text>
+        </Pressable>
+        {aim ? (
+          <Pressable testID="checkin-sleep-remove-bedtime" accessibilityRole="button" onPress={() => pick(null)} style={styles.action}>
+            <Text style={[body, { color: t.accent, fontFamily: fonts.body600 }]}>{checkinCopy['checkin.sleep.removeBedtime']}</Text>
+          </Pressable>
+        ) : null}
+      </View>
+      <TimeSheet visible={picking} value={aim ?? '23:00'} title={checkinCopy['checkin.sleep.bedtimeSheet']} choices={BEDTIME_CHOICES} onPick={pick} onClose={() => setPicking(false)} />
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  actions: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 16 },
+  action: { minHeight: 48, justifyContent: 'center' },
   bars: { flexDirection: 'row', alignItems: 'flex-end', gap: 6 },
   slot: { flex: 1, justifyContent: 'flex-end', height: '100%' },
   bar: { borderRadius: 2 },

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { AreaDenied, type OwnedReaders, type OwnedWriters } from '../lib/owned';
+import { MAINTAIN_CONSTANTS } from '../shared/checkin/constants';
 import { CALORIE_FLOOR, computeTargets, proteinDayFor, type FormulaBasis } from '../shared/targets';
 import { ToolError, type ToolContext } from '../plugins/end-users-mcp/server/services/registry';
 
@@ -13,6 +14,10 @@ export type Ctx = ToolContext<OwnedReaders, OwnedWriters>;
 
 /** The scope of every read tool. */
 export const READ_SCOPE = 'nokaru.read';
+/** What a confirmed tool says (mcp-write.md §6a; Security, review item 10): never claims to check a spoken yes. */
+export const CONFIRM_NOTE =
+  'This change needs the user’s confirmation. The first call changes nothing and returns a preview: read it to the user, and call again with the same arguments plus `confirmToken` only after they clearly say yes. Never confirm on your own. A token works once, for 2 minutes.';
+
 /** The scope of every write tool (M7b): granted only when the user consented to a `write` level. */
 export const WRITE_SCOPE = 'nokaru.write';
 
@@ -57,12 +62,15 @@ export const localTime = (instant: unknown, tz: string): string | null => {
   return new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(d);
 };
 
-const PROFILE_FIELDS = ['timezone', 'formulaBasis', 'birthDate', 'heightCm', 'startWeightKg', 'goalWeightKg', 'activityLevel', 'calorieTarget', 'proteinTargetG', 'stepsTarget', 'units', 'targetsVersion'];
+const PROFILE_FIELDS = ['timezone', 'formulaBasis', 'birthDate', 'heightCm', 'startWeightKg', 'goalWeightKg', 'activityLevel', 'calorieTarget', 'proteinTargetG', 'stepsTarget', 'units', 'targetsVersion', 'showBothUnits', 'goal', 'maintainWeightKg', 'maintainSince'];
 
 export interface UserSetup {
   timezone: string;
   units: 'imperial' | 'metric';
+  showBothUnits: boolean;
   targets: { calories: number; proteinG: number; proteinDayG: number; stepsTarget: number | null };
+  /** maintenance.md §4: the goal (`lose` when absent), and in maintain the band's centre, since when, and its half-width. */
+  goal: { goal: 'lose' | 'maintain'; maintainWeightKg: number | null; maintainSince: string | null; maintainBandKg: number | null };
 }
 
 /**
@@ -80,10 +88,10 @@ export async function granted<T>(read: () => Promise<T>): Promise<T | undefined>
 }
 
 /** The user's time zone and units: preferences every grant may read (no targets area needed). */
-export async function userPrefs(ctx: Ctx): Promise<{ timezone: string; units: 'imperial' | 'metric' }> {
-  const p = await ctx.read.profile(['timezone', 'units']);
+export async function userPrefs(ctx: Ctx): Promise<{ timezone: string; units: 'imperial' | 'metric'; showBothUnits: boolean }> {
+  const p = await ctx.read.profile(['timezone', 'units', 'showBothUnits']);
   if (!p || !p.timezone) throw new ToolError('This account has not finished setting up Nokaru yet. Finish setup in the app first.');
-  return { timezone: p.timezone as string, units: p.units === 'metric' ? 'metric' : 'imperial' };
+  return { timezone: p.timezone as string, units: p.units === 'metric' ? 'metric' : 'imperial', showBothUnits: p.showBothUnits === true };
 }
 
 /**
@@ -104,18 +112,28 @@ export async function userSetup(ctx: Ctx): Promise<UserSetup> {
     goalWeightKg: Number(p.goalWeightKg),
     // targets-v2.md: the user's formula version, so Claude sees the same targets as the app
     targetsVersion: p.targetsVersion === 2 ? 2 : 1,
+    // maintenance.md §2: no deficit in maintain
+    goal: p.goal === 'maintain' ? 'maintain' : 'lose',
   });
+  const maintaining = p.goal === 'maintain';
   const proteinG = num(p.proteinTargetG) ?? computed.proteinG;
   // Read explicitly: computed access with a variable key is refused in tool code (SEC-036)
   const floor = basis === 'male' ? CALORIE_FLOOR.male : basis === 'female' ? CALORIE_FLOOR.female : CALORIE_FLOOR.average;
   return {
     timezone: p.timezone as string,
     units: p.units === 'metric' ? 'metric' : 'imperial',
+    showBothUnits: p.showBothUnits === true,
     targets: {
       calories: Math.max(num(p.calorieTarget) ?? computed.calories, floor),
       proteinG,
       proteinDayG: proteinDayFor(proteinG),
       stepsTarget: num(p.stepsTarget),
+    },
+    goal: {
+      goal: maintaining ? 'maintain' : 'lose',
+      maintainWeightKg: maintaining ? num(p.maintainWeightKg) : null,
+      maintainSince: maintaining && typeof p.maintainSince === 'string' ? p.maintainSince.slice(0, 10) : null,
+      maintainBandKg: maintaining ? MAINTAIN_CONSTANTS.bandKg : null,
     },
   };
 }

@@ -48,7 +48,7 @@ it("another user's clientId is still a 409 (clientId is globally unique) and lea
   await request().post(weights.path).set(as(A.token)).send({ data });
   const res = await request().post(weights.path).set(as(B.token)).send({ data });
   expect(res.status).toBe(409);
-  expect(JSON.stringify(res.body)).not.toContain('90.9');
+  expect(JSON.stringify(res.body)).not.toContain('64.3');
 
   // Byte for byte the answer B gets for a duplicate of B's own row: nothing about A's row
   const own = weights.input();

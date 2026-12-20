@@ -4,7 +4,7 @@
  * the toast, its Undo and the row's mic, the 409s, Finish and discard.
  */
 import { Alert, AppState, StyleSheet, type AppStateStatus } from 'react-native';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import Storage from 'expo-sqlite/kv-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -284,6 +284,42 @@ describe('polling and applying', () => {
   });
 });
 
+describe('voice logging at a gym pace (QA 1 on #803)', () => {
+  /** What the server's log_set does: a set_done for the set its snapshot names as current. */
+  const logCurrent = (n: number) => {
+    const c = server.state.snapshot!.current!;
+    server.add(setDone(n, { exerciseId: c.exerciseId, setIndex: c.setIndex }, { reps: c.reps, weight: c.weight, at: new Date(Date.now()).toISOString() }));
+  };
+  const doneSets = () => Object.values(stored().exercises).reduce((n, x) => n + x.sets.filter((s) => s.done).length, 0);
+
+  it('11 log_sets 45 s apart tick 11 sets, even when the server holds a newer version (409 stale_snapshot)', async () => {
+    jest.useFakeTimers({ now: NOW });
+    try {
+      await open();
+      await waitFor(() => expect(gets()).toBeGreaterThanOrEqual(1));
+      for (let n = 1; n <= 11; n++) {
+        // Twice in the run the server holds a version past the phone's (as after a bump the phone
+        // lost): its next PUT gets 409 stale_snapshot, as on the device
+        if (n === 3 || n === 8) server.state.snapshot = { ...server.state.snapshot!, version: server.state.snapshot!.version + 5 };
+        logCurrent(n);
+        await act(async () => {
+          jest.advanceTimersByTime(45_000);
+        });
+        await settle();
+        await waitFor(() => expect(server.statusOf(uuid(n))?.status).toBe('applied'));
+        await settle();
+      }
+      expect(doneSets()).toBe(11);
+      // Every result is "applied", never "already_done" (the old snapshot's set again)
+      for (let n = 1; n <= 11; n++) expect(server.statusOf(uuid(n))).toEqual({ status: 'applied', refusal: null });
+      // The server's snapshot is the phone's latest: no PUT was left refused
+      expect(server.state.snapshot!.version).toBe(stored().live!.version);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});
+
 describe('the 409s', () => {
   it('stale_snapshot: ignored, publishing goes on', async () => {
     await open();
@@ -311,10 +347,10 @@ describe('the 409s', () => {
 });
 
 describe('Finish and discard', () => {
-  const pressAlertButton = async (label: string) => {
-    const calls = (Alert.alert as jest.Mock).mock.calls;
-    const buttons = calls[calls.length - 1][2] as { text: string; onPress?: () => void }[];
-    await act(async () => buttons.find((b) => b.text === label)!.onPress!());
+  // Finish with sets left asks in the app's own sheet (ConfirmSheet), not the stock Alert
+  const finishAsk = () => screen.queryAllByTestId('finish-confirm-panel');
+  const pressConfirmButton = async (label: string) => {
+    await fireEvent.press(within(screen.getByTestId('finish-confirm-panel')).getByRole('button', { name: label }));
     await settle();
   };
 
@@ -323,9 +359,9 @@ describe('Finish and discard', () => {
     await waitFor(() => expect(gets()).toBe(1));
     server.add(setDone(1, LEG_SET1, { reps: 7 }));
     await fireEvent.press(screen.getByTestId('finish-save'));
-    await waitFor(() => expect(Alert.alert).toHaveBeenCalled());
+    await waitFor(() => expect(finishAsk()).toHaveLength(1));
     expect(server.statusOf(uuid(1))?.status).toBe('applied');
-    await pressAlertButton(copy['lift.finish.yes']);
+    await pressConfirmButton(copy['lift.finish.yes']);
     const [session] = listSessions(db);
     expect(session.sets.find((s) => s.exerciseId === 'leg-press' && !s.warmup && s.done)?.reps).toBe(7);
     expect(JSON.stringify(session)).not.toMatch(/byVoice|ticks/);
@@ -341,12 +377,15 @@ describe('Finish and discard', () => {
     await fireEvent.press(screen.getByTestId('finish-save'));
     await fireEvent.press(screen.getByTestId('finish-save'));
     await settle();
-    expect(Alert.alert).not.toHaveBeenCalled();
+    expect(finishAsk()).toHaveLength(0);
     server.state.pendingHold = null;
     await act(async () => release());
     await settle();
-    await waitFor(() => expect(Alert.alert).toHaveBeenCalledTimes(1));
-    await pressAlertButton(copy['lift.finish.yes']);
+    await waitFor(() => expect(finishAsk()).toHaveLength(1));
+    await pressConfirmButton(copy['lift.finish.yes']);
+    // Answered once, it doesn't ask again (a second queued ask would reopen it)
+    await settle();
+    expect(finishAsk()).toHaveLength(0);
     expect(listSessions(db)).toHaveLength(1);
   });
 

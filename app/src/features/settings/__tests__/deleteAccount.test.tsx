@@ -10,6 +10,7 @@ import Login from '@/app/(auth)/login';
 import Pending from '@/app/(auth)/pending';
 import DeleteAccountRoute from '@/app/settings/delete-account';
 import SettingsIndex from '@/app/settings/index';
+import SettingsAccount from '@/app/settings/account';
 import Setup1 from '@/app/setup/1';
 import { apiFetch, ApiError, AUTH_TOKEN_KEY, onForbidden, onUnauthorized } from '@/api/client';
 import { START_SEEDED_KEY, USER_ID_KEY } from '@/auth/accountGuard';
@@ -48,10 +49,10 @@ jest.mock('expo-sqlite', () => ({
 const SAM = { documentId: 'sam1', name: 'Sam Example', email: 'sam@example.com' };
 const PROFILE = {
   sex: 'average',
-  birthDate: '1968-11-23',
+  birthDate: '2003-11-23',
   heightCm: 191,
-  startWeightKg: 88,
-  goalWeightKg: 70,
+  startWeightKg: 72,
+  goalWeightKg: 54,
   activityLevel: 'sedentary',
   timezone: 'UTC',
   calorieTarget: null,
@@ -98,6 +99,7 @@ const routes = {
   '(auth)/login': Login,
   '(auth)/pending': Pending,
   'settings/index': SettingsIndex,
+  'settings/account': SettingsAccount,
   'settings/delete-account': DeleteAccountRoute,
   'setup/1': Setup1,
   '(tabs)/index': () => <Text>Today screen</Text>,
@@ -112,7 +114,7 @@ function seedEverything(db: Db) {
     .values({ ...base, clientId: 'm1', eatenAt: NOW, localDate: '2026-11-28', slot: 'lunch', description: 'Soup', source: 'text' } as never)
     .run();
   db.insert(weightEntries)
-    .values({ ...base, clientId: 'w1', measuredAt: NOW, localDate: '2026-11-28', weightKg: 88, source: 'manual' } as never)
+    .values({ ...base, clientId: 'w1', measuredAt: NOW, localDate: '2026-11-28', weightKg: 72, source: 'manual' } as never)
     .run();
   db.insert(savedMeals)
     .values({ ...base, clientId: 's1', name: 'Bowl', description: 'Bowl', items: [], calories: 400, proteinG: 30 } as never)
@@ -162,7 +164,7 @@ afterEach(() => {
 
 /** Signed-in Member at Settings, through the row, to step 1 with the password typed. */
 async function openFlowAndType(password = PASSWORD) {
-  await renderRouter(routes, { initialUrl: '/settings' });
+  await renderRouter(routes, { initialUrl: '/settings/account' });
   await waitFor(() => expect(useAuth.getState().status).toBe('member'));
   await fireEvent.press(await screen.findByRole('button', { name: /^Delete account/ }));
   await waitFor(() => expect(screen).toHavePathname('/settings/delete-account'));
@@ -208,7 +210,8 @@ describe('Delete account', () => {
     expect(screen.getByRole('button', { name: 'Delete my account' })).toBeOnTheScreen();
     // Cancel leaves without deleting.
     await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(screen).toHavePathname('/settings'));
+    // Back to Settings › Account, where Delete account is (UX deep dive #8)
+    await waitFor(() => expect(screen).toHavePathname('/settings/account'));
     expect(deleteCalls()).toHaveLength(0);
     expect(secure.__store.get(AUTH_TOKEN_KEY)).toBe(TOKEN);
   });

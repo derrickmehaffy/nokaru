@@ -26,6 +26,9 @@
  */
 import {
   CheckInInput,
+  PLAN_TEMPLATES,
+  planIssues,
+  TrainingPlanFieldsSchema,
   Correction,
   DailyStepsInput,
   WaterEntryInput,
@@ -49,6 +52,7 @@ import {
   BodyMeasurementInput,
   bodyIssues,
   sessionRepeatIssues,
+  KeptLiftInput,
 } from '@nokaru/shared';
 import { z } from 'zod';
 
@@ -139,6 +143,8 @@ const WorkoutSessionUpdate = z.preprocess(
   updateOf(WorkoutSessionCreate).extend({
     setHeartRates: z.array(SetHeartRatePatch.strict()).max(MAX_SETS).optional(),
     cardioEnrichment: z.array(CardioEnrichmentPatch.strict()).max(MAX_CARDIO).optional(),
+    // Edit sets' precondition (gym.md workout-sessions): write-only, with `sets`
+    ifSetsRev: z.int().min(0).optional(),
   }),
 );
 
@@ -157,6 +163,47 @@ const GymCreate = GymFields.superRefine(costNeedsCurrency);
 /** An update carrying a cost carries its currency too (it can't see the row's current one). */
 const GymUpdate = updateOf(GymFields).superRefine(costNeedsCurrency);
 
+/**
+ * Kept lifts (gym.md "Kept lifts"): the shared KeptLiftInput (a catalogue id, `addedAt` at most 24
+ * hours ahead), strict, with the 24 hours checked against the app's clock too. Both fields are fixed
+ * at create, so an update carries nothing; a removal is the outbox's delete op.
+ */
+const KEPT_AHEAD_MS = 24 * 60 * 60 * 1000;
+const KeptLiftCreate = KeptLiftInput.strict().refine((v) => Date.parse(v.addedAt) <= now() + KEPT_AHEAD_MS, {
+  message: 'Not in the future',
+  path: ['addedAt'],
+});
+const KeptLiftUpdate = z.object({}).strict();
+
+/**
+ * Training plans (training-plans.md §2, §7 "The phone's plan library"): the web builds and edits them.
+ * This phone starts one from a template, unedited, and switches which one is active. So a create is a
+ * template's plan exactly as bundled (`source: 'template'`, a known `templateId`, the template's own
+ * name and content; `revision` 1 stays on the local row, sync never sends it), and an update carries
+ * `active` and nothing else (the server turns the owner's other plans off in the same write, §3).
+ */
+const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+const TrainingPlanCreate = TrainingPlanFieldsSchema.extend({ source: z.literal('template'), templateId: z.string(), revision: z.literal(1) })
+  .strict()
+  .superRefine((plan, ctx) => {
+    const t = PLAN_TEMPLATES.find((x) => x.id === plan.templateId);
+    if (!t) {
+      ctx.addIssue({ code: 'custom', path: ['templateId'], message: 'Not a template' });
+      return;
+    }
+    const p = t.plan;
+    const unedited =
+      plan.name === p.name &&
+      plan.weeks === p.weeks &&
+      sameJson(plan.days, p.days) &&
+      sameJson(plan.weekdays ?? null, p.weekdays ?? null) &&
+      sameJson(plan.lighterWeeks, p.lighterWeeks) &&
+      sameJson(plan.weekSets, p.weekSets);
+    if (!unedited) ctx.addIssue({ code: 'custom', path: ['days'], message: 'A template’s plan, unedited' });
+    for (const issue of planIssues(plan)) ctx.addIssue({ code: 'custom', path: issue.path, message: issue.message });
+  });
+const TrainingPlanUpdate = z.object({ active: z.boolean() }).strict();
+
 export const INPUT_SCHEMAS: Record<PushEntity, { create: z.ZodType; update: z.ZodType }> = {
   meal_entries: { create: MealCreate, update: updateOf(MealCreate).extend({ correction: Correction.nullable().optional() }).strict() },
   weight_entries: { create: WeightCreate, update: updateOf(WeightCreate) },
@@ -172,6 +219,8 @@ export const INPUT_SCHEMAS: Record<PushEntity, { create: z.ZodType; update: z.Zo
   user_recipes: { create: UserRecipeCreate, update: UserRecipeUpdate },
   sleep_nights: { create: SleepNightCreate, update: SleepNightUpdate },
   body_measurements: { create: BodyCreate, update: BodyUpdate },
+  kept_lifts: { create: KeptLiftCreate, update: KeptLiftUpdate },
+  training_plans: { create: TrainingPlanCreate, update: TrainingPlanUpdate },
 };
 
 /** Registered by default for every entity (outbox.ts). Returns zod issues, or null when valid. */

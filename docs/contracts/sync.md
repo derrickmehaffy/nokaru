@@ -7,8 +7,9 @@ Owner: Server session. Changes go through the PM.
 Types: `meal-entries`, `weight-entries`, `saved-meals`, `day-offs`, `workout-sessions`, `gyms`
 ([`gym.md`](gym.md)), `check-ins` and `daily-steps` (phase 2; shapes in `CheckInInput` and
 `DailyStepsInput` in `server/src/shared/schemas.ts`), `water-entries` (v1.3.0, [`water.md`](water.md)),
-`my-foods` ([`my-foods.md`](my-foods.md)) and `activity-sessions` (v1.4.0, [`activity.md`](activity.md))
-(all under `/api`, Bearer, role **Member**).
+`my-foods` ([`my-foods.md`](my-foods.md)), `activity-sessions` (v1.4.0, [`activity.md`](activity.md)) and
+`training-plans` (proposed, [`training-plans.md`](training-plans.md): one active plan per owner, a
+server `revision`, at most 20 live plans) (all under `/api`, Bearer, role **Member**).
 
 **Recipes are public read:** `GET /api/recipes` and `GET /api/recipes/:documentId` work with no
 token, and with any token (Pending included). The app should call them **without**
@@ -32,6 +33,14 @@ admin-only: `POST`, `PUT` and `DELETE` are refused (403) for everyone on the API
     "details": { "issues": [ { "path": ["localDate"], "message": "Not a calendar date", "code": "custom" } ] } } }
   ```
 - **`items` holds at most 50** entries (`MAX_ITEMS`) on meal entries and saved meals.
+- **Dates are bounded.** A record's own date, `localDate` (or a check-in's `weekOf`), on every
+  per-user type that has one (meals, weights, days off, workouts, check-ins, steps, water, sleep,
+  body measurements, activities, day tags), must be within **one calendar year of the server's UTC today, plus 2 days** of time-zone slack,
+  whenever it is **set**: on a create, or on an update that changes it. Outside that is **400**
+  `ValidationError` with `error.details.code: "date_out_of_range"` (and an issue on the field), which
+  the app treats as non-retryable. Edits and tombstones of existing older rows always work. Other
+  dates (birth date, plan `startDate`, `medicationStartDate`, gym `renewalDate`) aren't bounded. The
+  app keeps History backfill to the last 365 days.
 - **Ignored, never refused:**
   - `owner` is always ignored; the server sets the caller as owner;
   - on meal entries, the server-owned fields `estimateStatus`, `estimateError`, `notes`, `hasPhoto`
@@ -84,7 +93,8 @@ admin-only: `POST`, `PUT` and `DELETE` are refused (403) for everyone on the API
 
   The meal is saved in every case; the app offers manual entry.
 - **One live row per owner and key** for `day-offs.localDate`, `weight-entries.externalId` (when
-  not null or empty) and `check-ins.weekOf`. "Live" means `deletedAt` is null.
+  not null or empty), `check-ins.weekOf` and `kept-lifts.exerciseId` (1.9, [`gym.md`](gym.md)
+  "Kept lifts"). "Live" means `deletedAt` is null.
   - A create, or an update that changes the key or brings a tombstoned row back, is refused with
     **409** while the owner has another live row with that key.
   - The 409's `error.details` is `{ code: "already_exists", field, documentId, clientId }`: the

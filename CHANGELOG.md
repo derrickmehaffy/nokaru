@@ -5,6 +5,208 @@ All notable changes to the Nokaru Android app are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.4] - 2026-12-19
+
+### Added
+
+- Your units, everywhere: body weight, measurements, water, distances and gym lift weights follow your chosen system, and a new "Show both" setting adds the other unit alongside (#896, #904, #906, #926)
+- Your preferences (units, Show both, gym-day layout and more) are saved to your account, so they follow you to a new phone (#894, #895)
+- Settings has a steps target and a time zone row (#898)
+- Share a month in review or a personal best as an image, without body weight or meals in it (#910, #923)
+- Heart-rate zones after a cardio workout, when your watch recorded heart rate often enough (#929)
+- 20 training plan templates with move-up rules, and 11 more lifts to choose from (#901, #902)
+- Claude says each lift's weight in that lift's own unit during a live workout (#920, #928)
+- Claude can read and change your usual meals and My foods (#887)
+- A "Welcome back" after a break, and the check-in now says that logging most meals roughly matters most (#903, #907)
+
+### Fixed
+
+- Screen readers read cardio screens and weights in words ("beats per minute", "20 pounds") instead of reading out abbreviations and brackets (#917, #926, #930)
+- One bad saved time in your preferences no longer drops your other preferences (#922)
+- Time zone search works on the phone and finds zones by their current names (#916, #921)
+- Food memory note dates use your own time zone (#892)
+- Smaller follow-ups for units, food tools and note dates (#905)
+
+## [1.9.3] - 2026-12-18
+
+### Added
+
+- Training plans on the phone. Your plan shows your active plan week by week and lets you switch plans, and Browse plans lets you start one from a template. Start on the gym day follows your active plan: its days, lifts, sets per week, rest and warm-ups. With no active plan, the gym day works as before. Building and editing plans is for the web app (#854, #855, #890)
+- Log sets by voice during a plan workout; each set rests for the plan's time for that lift (#860)
+- On a plan lift, the next-weight hint follows the plan's rep range and progression (#863)
+- Saved plan workouts are named by their day and week (#871)
+- When you log a food you've corrected before, Nokaru uses your numbers, scaled to the amount, and says "Using your numbers from <date>". Tap Use estimate to use the fresh estimate instead (#867, #877)
+- Settings › Appearance & units and Settings › Check-in & progress gather settings that were scattered around the app (#869)
+- Settings › Notifications holds your reminders and important notices; the water reminder is set there (#888)
+- Settings › Gym has a Voice logging status row, GPS distance per activity type, and a way to turn the rest-end notification back on after "Not now" (#865, #880)
+
+### Changed
+
+- Swipe is now the default gym-day layout on the folded screen. If you chose List, you keep it (#885)
+
+### Fixed
+
+- A plan workout's review lists only that plan's lifts, not built-in ones as "Skipped" (#886)
+- The theme you pick on the phone now syncs with the web (#864)
+- The plan week buttons no longer jump on lighter weeks (#859)
+- The "Full body with dumbbells" summary now says twice a week, matching its card (#897)
+- A photo estimate is never lost because of a note this version can't read (#893)
+- If you skip a lift by voice and then ask to add it back, Claude now says it's already in today's workout instead of wrongly saying it was added (#873)
+
+## [1.9.2] - 2026-12-17
+
+### Added
+
+- A swipe layout for the gym day: one lift a page, with a progress strip, ‹ › buttons and a Wrap up page. Turn it on in Settings › Gym › Workout layout; List stays the default. It's for the folded screen; the unfolded screen keeps its two panes (#818)
+- Changes Claude makes to the sets of a past workout now show in Changes by Claude, and you can undo them there (#826, #841, #842)
+- If a past workout's sets changed somewhere else since you opened Edit sets, for example because Claude edited them, your save no longer writes over them. A card shows the newer sets and lets you edit again, keep yours or dismiss (#845, #846)
+- Groundwork for training plans: plans you build sync to the phone. Following a plan on the gym day comes in a later update (#833, #838, #844, #851)
+
+### Fixed
+
+- Barbell lifts start at the empty bar and never go below it, and barbell warm-ups never drop below the bar or repeat it (#827)
+- "Not sure" for a rack's safeties now shows as Not sure in your gym's equipment (#827)
+- "Do this again" now repeats the workout as you did it: each set's variant (for example seated and lying leg curl in one slot), lifts you swapped in from the lift library such as barbell bench, and only the optional sets you ticked. A swapped-in lift also stays when you change gyms or mark another machine Not at this gym (#828, #831, #837, #839)
+- Long lift names on the swipe buttons wrap instead of being cut off (#828)
+- Claude can now see lifts from the lift library in your workout history and next session (#824)
+
+## [1.9.1] - 2026-12-17
+
+**Before you update:** open the app and let it sync. Edits to old workouts that are still waiting to send from 1.9.0 could put back weights this update changes.
+
+### Changed
+
+- Dumbbell weights now mean one dumbbell. On lifts where you hold two dumbbells, log the weight of one. Your earlier sets on those lifts were logged as the total of both, so this update halves them once to match.
+- Every lift now says what its weight means: per dumbbell, with the bar, stack, plates only, or with the sled.
+
+### Added
+
+- Bench press is now a swap for chest press, under "From the lift library". Picking it asks about rack safeties first.
+- Mix variants within a lift: do one set of seated leg curl and the next lying, using the "Done as" chips. Each variant remembers its own weights, and voice says the variant you're on.
+
+### Fixed
+
+- You can add sets past the plan's number, up to 10 a lift, and a quick double tap can't go past that.
+- A warm-up set can't be turned into an extra working set past that limit.
+- Voice's "Next" is now always the set it will log next, and "do later" moves on from the lift voice is on.
+- Bench sets logged as dumbbell bench before bench press was a swap are moved to barbell bench at the weight logged, instead of being halved.
+- Voice no longer changes a set you already logged on the phone.
+
+## [1.9.0] - 2026-12-15
+
+### Added
+
+- Gym connector stops on 2027-01-14, 30 days after 1.9 (#801)
+- Voice control part 2 on the phone (#792)
+- The plan preview shows the kept lifts Start will add (#797)
+- Tier note every caution or refer day; QA 1's repeat notes (#791)
+- Voice control part 2 on the one connector (#780)
+- Repeats bring added lifts; kept barbell lifts' tier note (#790)
+- Coaching for added lifts; safeties gates read the gym now (#789)
+- Keep an added lift, and kept lifts in every session (#787)
+- Added lifts on the gym day, and the Add a lift row (#775)
+- Side shoulders, forearms, lower back and calves (#769)
+- Kept lifts store and Settings › Gym › Added lifts (#771)
+- The Add a lift picker (#773)
+- Added lifts in the session model (#768)
+- Kept lifts, synced per user (#766)
+- One connector: every tool listed, live tools on main (#765)
+- Lift library catalogue content (#763)
+- Claude access: per-area toggles from the server table (#762)
+- Progress on the cover as tabs, one section at a time (#761)
+- Added lifts in a session's slots (#756)
+- MCP access levels are app toggles, with no ceiling (#755)
+- Equipment families for the lift library (#753)
+- Name gym sessions by plan day and week, not number (#750)
+- Settings in sections, one short home and a screen each (#760)
+- Turn off warm-up sets from the warm-up menu (#749)
+- Profile screen behind the settings name card (#754)
+- Recipes cover: header folds on scroll, only over-by rows (#747)
+- Gym card first on the cover, Resume opens the session (#748)
+- Lift catalogue in the exercise library generator (#744)
+- Setup and sign-in: say what's missing, prefill the email (#746)
+- Move's recent workout rows open their summary (#743)
+- Log a weigh-in from today's weight chip (#739)
+- Recent workouts on move, every kind, tappable (#738)
+- Cooking for 1 or 2 on the recipe page (#735)
+- A summary page for every walk, run, ride and import (#737)
+- Write finished gym sessions to Health Connect (#730)
+- Push-up surface always on, no env flag (#725)
+- Record dates within a year (held until 1.8 is installed) (#245)
+- Water and recipe writes on the connector, one draft-E (#578)
+
+### Fixed
+
+- Voice weight moves the card; voice skip reads Skipped today (#800)
+- Applied voice skips keep counting toward end_workout (#799)
+- Preview orders kept lifts as the gym day; titles keep reps (#798)
+- End_workout counts held lifts; pin #780's voice mutants (#793)
+- A repeat leaves out lifts it didn't do; header counts all (#794)
+- A safeties downgrade mid-session gates the picker at once (#785)
+- Picking a Progress tab stops the log weight focus retries (#786)
+- Log weight's keyboard opens on a cold launch every time (#782)
+- One set reads "1 set" in This week's sets; empty-map test (#783)
+- No keyboard on every return to Weight after a shortcut (#779)
+- Ready-for-qa runs server Jest with an empty ENV_PATH (#781)
+- Labelled fixed stop-signs button, reps buttons name the lift (#752)
+- Log weight refocuses every time; tab row keeps tab in view (#774)
+- Kept lifts refuse plan lifts and fail closed without owner (#772)
+- One-connector follow-ups from QA 3 on #765 (#770)
+- Claude access: gym connector card name; one TalkBack Cancel (#764)
+- Gym title wraps and Busy keeps its label at large text (#751)
+- Back sits top left on every pushed screen (#759)
+- Today at large text, water toast, send, kcal once, steps (#758)
+- Weigh-in sheet guard frees on any failure; synthetic example (#745)
+- Promote-merge says to wait for a pending status; lock nits (#742)
+- Build-info's .git walk honours GIT_CEILING_DIRECTORIES (#741)
+- Build-qa and ready-for-qa take the shared heavy-job lock (#740)
+- One Android build at a time, capped at 8 GB (#736)
+- Gym day's finish is now end workout, out from under the card (#732)
+- An off gym-write switch never keeps its onSince (#731)
+- The push-up row names the surface Claude set (#720)
+
+## [1.8.0] - 2026-12-05
+
+### Added
+
+- Recipe library: browse about 175 breakfasts, lunches, dinners, snacks and meal-prep recipes, with search, filters, sort and how often you've made each. The list loads as you scroll (#593, #603, #607, #615, #617, #628, #629, #630, #632, #634, #653, #661, #665, #675).
+- Log a recipe, or use it in Fill, from a compact bar and a sheet. On the inner screen, a recipe's ingredients sit beside its steps (#621, #656).
+- Recent meals in the meal box: tap one to log it again (#647).
+- Muscles worked: the gym session review shows the muscles you trained on a body figure, male or female as you choose in Settings (#592).
+- Music buttons on gym screens: turn them on in Settings to play, pause and skip what you're listening to, with no extra permission (#604).
+- "Log as planned" on the rest notification ticks the set without opening the app; the gym day then tells you, with Undo (#637).
+- Desk break on Move: a short walk, then optional extras. Once the readiness check clears you, the extras include an incline push-up ladder (#636, #689).
+- Optional core and stretch extras on gym days and on Move (#624).
+- A light buzz when you tick a working set. It follows the vibrate switch in Settings › Gym and Android's touch feedback setting (#655).
+- Month in review on Progress (#684).
+- Your usual bedtime, or one you set, in the check-in (#690).
+- Edit your protein target in Settings (#676).
+- Claude access has a Recipes row, so Claude can find and read the library's recipes and your own (#627, #635, #645).
+- Changes by Claude is ready to list water Claude logs, with Undo, once the server supports it (#584).
+
+### Changed
+
+- On the cover screen, Progress has section chips and Today's meal box comes right after the numbers (#641, #644).
+- Move uses two panes on the inner screen (#649).
+- The gym's confirmations use the app's own sheet, Undo messages stay for 10 seconds, and Back on an imported recipe asks before leaving (#638, #648, #664, #668).
+- A short line says why before workout-related permission requests (#640).
+- Newly added recipes give protein powder per scoop in their summaries (#619, #622, #652).
+- History lets you add entries for the last 365 days only (#258).
+
+### Fixed
+
+- Gym day fixes: it moves on after your working sets, and starting and discarding a session behave as expected (#620).
+- The recovery hint reads every night from watches that record heart-rate variability often (#658).
+- A deleted entry no longer flashes back as its Undo ends, on Today, History, Usuals and Foods (#660).
+- Changes by Claude refreshes after an Undo (#666).
+- The first launch asks you to sign in, never "session expired" or "welcome back" (#639).
+- A recipe load error doesn't assume you're offline (#618).
+- No doubled leftover chip name, and Fill's search says when nothing matches (#663).
+
+### Security
+
+- Security hardening (#590, #709).
+
 ## [1.7.0] - 2026-12-03
 
 ### Added
@@ -221,6 +423,12 @@ A big gym-day cleanup, your history and progress, and a lot of accessibility wor
 **Install:** download `nokaru-1.2.0.apk`, check it against `nokaru-1.2.0.apk.sha256`, and install it over 1.1.0.
 **Signing certificate SHA-256:** `80:09:DD:05:B7:D6:6B:24:AE:ED:27:38:04:A0:C2:85:D1:44:62:0E:A5:F7:43:55:94:56:9B:30:09:42:D3:5B`
 
+[1.9.4]: https://github.com/derrickmehaffy/nokaru/compare/v1.9.3...v1.9.4
+[1.9.3]: https://github.com/derrickmehaffy/nokaru/compare/v1.9.2...v1.9.3
+[1.9.2]: https://github.com/derrickmehaffy/nokaru/compare/v1.9.1...v1.9.2
+[1.9.1]: https://github.com/derrickmehaffy/nokaru/compare/v1.9.0...v1.9.1
+[1.9.0]: https://github.com/derrickmehaffy/nokaru/compare/v1.8.0...v1.9.0
+[1.8.0]: https://github.com/derrickmehaffy/nokaru/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/derrickmehaffy/nokaru/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/derrickmehaffy/nokaru/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/derrickmehaffy/nokaru/compare/v1.4.0...v1.5.0

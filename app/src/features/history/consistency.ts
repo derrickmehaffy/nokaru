@@ -3,6 +3,7 @@
  * what happened each day. Pure, so the layout, the spoken labels and the fact line are pinned by
  * tests. A record, never a score: no streaks, no "missed", no goals, no comparison with other months.
  */
+import { monthSpan, shownDay } from '@nokaru/shared';
 import type { DayMarks } from './queries';
 
 export type Mark = 'workout' | 'activity' | 'food' | 'checkIn' | 'dayOff';
@@ -27,12 +28,8 @@ const utc = (date: string) => new Date(`${date}T00:00:00Z`);
 /** "2026-12" for a date. */
 export const monthOf = (date: string) => date.slice(0, 7);
 
-/** The month's first and last dates. */
-export function monthSpan(month: string): { from: string; to: string } {
-  const [y, m] = month.split('-').map(Number);
-  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
-  return { from: `${month}-01`, to: `${month}-${pad(last)}` };
-}
+/** The month's first and last dates: shared with the connector's month review (#961). */
+export { monthSpan };
 
 /** The month next to `month` (`delta` ±1). */
 export function shiftMonth(month: string, delta: number): string {
@@ -68,7 +65,8 @@ export function marksOn(date: string, m: DayMarks): Mark[] {
 }
 
 /** A day can be shown: on or after the start date, and not in the future. */
-export const shownDay = (date: string, today: string, startDate: string | null) => date <= today && (!startDate || date >= startDate);
+// Shared with the connector's month review (#961)
+export { shownDay };
 
 /** "Tuesday, December 2: workout, food logged". An unmarked day is its date alone: never "nothing" or "missed". */
 export function dayLabel(date: string, marks: readonly Mark[]): string {

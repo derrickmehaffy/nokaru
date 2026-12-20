@@ -24,6 +24,7 @@ import {
   isOpenDraft,
   loadDraft,
   prefill,
+  reselect,
   repeatPlanOf,
   requiredSetLeft,
   saveDraft,
@@ -79,7 +80,8 @@ function session(seq: number, sets: WorkoutSet[], over: Partial<SessionDraftInpu
 
 /**
  * The session repeated below: chest press (as db-bench) saved BEFORE leg press, seated row as the
- * cable row, three working sets of leg press with its warm-up, lat pulldown and the rest skipped.
+ * cable row, three working sets of leg press with its warm-up (the third, ticked, is week 3's optional
+ * one), lat pulldown and the rest skipped.
  */
 const SOURCE_SETS: WorkoutSet[] = [
   set('chest-press', 1, { swapId: 'db-bench', weight: 30 }),
@@ -87,7 +89,7 @@ const SOURCE_SETS: WorkoutSet[] = [
   set('leg-press', 0, { warmup: true, weight: 60 }),
   set('leg-press', 1, { weight: 120 }),
   set('leg-press', 2, { weight: 130 }),
-  set('leg-press', 3, { weight: 130, reps: null, done: false }),
+  set('leg-press', 3, { weight: 130 }),
   set('seated-row', 1, { swapId: 'cable-row', weight: 50 }),
 ];
 const SOURCE = { clientId: UUID(99), sequenceNo: 7, localDate: '2026-12-01', sets: SOURCE_SETS };
@@ -136,7 +138,7 @@ describe('building the repeat draft', () => {
     expect(d.order).toBeUndefined();
   });
 
-  it('each slot gets its own working-set count (an unticked one counts), and the warm-up set by the usual rule', () => {
+  it('each slot gets its own working-set count (a ticked optional one counts), and the warm-up set by the usual rule', () => {
     const d = build();
     expect(working(d, 'leg-press')).toBe(3);
     expect(working(d, 'chest-press')).toBe(2);
@@ -186,6 +188,92 @@ describe('building the repeat draft', () => {
     expect(d.gymClientId).toBe('g-small');
   });
 
+  describe('a slot swapped to a lift-library lift (QA 2 on 1.9.2: barbell row came back as seated row)', () => {
+    const libSets: WorkoutSet[] = [
+      set('chest-press', 1, { swapId: 'barbell-bench-press', weight: 95 }),
+      set('chest-press', 2, { swapId: 'barbell-bench-press', weight: 105 }),
+      set('seated-row', 1, { swapId: 'barbell-row', weight: 75 }),
+    ];
+    const libSource = { ...SOURCE, sets: libSets };
+    const gymWith = (rack: Record<string, unknown> | null): GymRow => {
+      // The big-box preset with a barbell (it has none), and the rack as given
+      const equipment: Record<string, unknown> = { ...(JSON.parse(JSON.stringify(PRESETS['big-box'])) as Record<string, unknown>), barbell: {} };
+      if (rack) equipment.rack = rack;
+      else delete equipment.rack;
+      return { clientId: 'g-big', equipment } as unknown as GymRow;
+    };
+
+    it('comes back as that lift while today’s gym can do it, with its weights from the saved sets', () => {
+      const d = build({ source: libSource, fill: 'same', gym: gymWith({ safeties: true }) });
+      expect(d.exercises['seated-row' as SlotId]).toMatchObject({ exercise: 'barbell-row', status: 'swap', weightText: '75' });
+      const bench = d.exercises['chest-press' as SlotId];
+      expect(bench).toMatchObject({ exercise: 'barbell-bench-press', status: 'swap', weightText: '105' });
+      expect(bench.sets.filter((s) => !s.warmup).map((s) => s.weight)).toEqual([95, undefined]);
+      // Saved as the library lift again
+      const input = toSessionInput(d, NOW);
+      expect(input.sets.filter((s) => s.exerciseId === 'chest-press' && !s.warmup).map((s) => [s.swapId, s.weight])).toEqual([
+        ['barbell-bench-press', 95],
+        ['barbell-bench-press', 105],
+      ]);
+    });
+
+    it('a lift behind the safeties gate needs the rack marked as catching the bar; else the usual pick', () => {
+      for (const rack of [{ safeties: false }, {}]) {
+        const d = build({ source: libSource, gym: gymWith(rack) });
+        const chest = d.exercises['chest-press' as SlotId];
+        expect(chest.exercise).not.toBe('barbell-bench-press');
+        expect(chest.exercise).not.toBeNull();
+        // The row needs no rack: it still comes back
+        expect(d.exercises['seated-row' as SlotId].exercise).toBe('barbell-row');
+      }
+    });
+
+    it('a gym that can’t do it at all gets the usual pick, as before', () => {
+      // The big-box preset as it is: no barbell
+      const noBarbell = { clientId: 'g-small', equipment: PRESETS['big-box'] } as unknown as GymRow;
+      const d = build({ source: libSource, gym: noBarbell });
+      expect(d.exercises['seated-row' as SlotId].exercise).not.toBe('barbell-row');
+      expect(d.exercises['seated-row' as SlotId].exercise).not.toBeNull();
+    });
+
+    describe('moved to another gym before the first set (changeGym; QA 2 on #837)', () => {
+      const everySlot = Object.fromEntries(SLOTS.map((x) => [x, x])) as Record<SlotId, string | null>;
+      const gymB = (rack: Record<string, unknown> | null): GymRow => ({ ...gymWith(rack), clientId: 'g-b' }) as unknown as GymRow;
+
+      it('the same rule at the new gym: the library lift stays where that gym can do it, with its weights', () => {
+        const d = build({ source: libSource, fill: 'same', gym: gymWith({ safeties: true }) });
+        const moved = changeGym(d, { gym: gymB({ safeties: true }), lastUsed: everySlot, last: {} });
+        expect(moved.gymClientId).toBe('g-b');
+        expect(moved.exercises['chest-press' as SlotId]).toMatchObject({ exercise: 'barbell-bench-press', weightText: '105' });
+        expect(moved.exercises['seated-row' as SlotId]).toMatchObject({ exercise: 'barbell-row', weightText: '75' });
+      });
+
+      it('a new gym whose rack isn’t marked as catching the bar, or with no barbell, falls back', () => {
+        const d = build({ source: libSource, gym: gymWith({ safeties: true }) });
+        const notSure = changeGym(d, { gym: gymB({}), lastUsed: everySlot, last: {} });
+        expect(notSure.exercises['chest-press' as SlotId].exercise).not.toBe('barbell-bench-press');
+        expect(notSure.exercises['seated-row' as SlotId].exercise).toBe('barbell-row');
+        const plain = changeGym(d, { gym: { clientId: 'g-c', equipment: PRESETS['big-box'] } as unknown as GymRow, lastUsed: everySlot, last: {} });
+        expect(plain.exercises['seated-row' as SlotId].exercise).not.toBe('barbell-row');
+        expect(plain.exercises['seated-row' as SlotId].exercise).not.toBeNull();
+        // And back at a gym that can: the repeat's pick again
+        expect(changeGym(plain, { gym: gymB({ safeties: true }), lastUsed: everySlot, last: {} }).exercises['seated-row' as SlotId].exercise).toBe('barbell-row');
+      });
+    });
+
+    it('Not at this gym for another slot keeps a library lift picked mid-session (reselect)', () => {
+      const d = build({ source: libSource, gym: gymWith({ safeties: true }) });
+      expect(d.exercises['seated-row' as SlotId].exercise).toBe('barbell-row');
+      // The leg press machine leaves the session's snapshot: every slot re-selects
+      const after = reselect({ ...d, equipment: removeFamily(d.equipment as never, familiesNeededBy('leg-press')[0]) });
+      expect(after.exercises['seated-row' as SlotId].exercise).toBe('barbell-row');
+      expect(after.exercises['chest-press' as SlotId].exercise).toBe('barbell-bench-press');
+      // Marked busy, it gives way to the slot's own pick
+      const busy = reselect({ ...d, busy: ['barbell-row'] });
+      expect(busy.exercises['seated-row' as SlotId].exercise).not.toBe('barbell-row');
+    });
+  });
+
   it('carries repeatOf and its plan, a fresh clientId, and idle warm-up and finisher', () => {
     const d = build();
     expect(d.repeatOf).toBe(SOURCE.clientId);
@@ -214,6 +302,26 @@ describe('building the repeat draft', () => {
       expect(d.exercises[slot as SlotId]).toMatchObject({ exercise: null, sets: [], skippedForSession: true });
     }
     expect(d.exercises['leg-press' as SlotId].exercise).toBe('leg-press');
+  });
+
+  it('an optional set added and never ticked is left out; an unticked required set still comes back (PM after #828)', () => {
+    // Session 7 is week 3: leg press and chest press need 2 working sets, seated row 2 (+1 optional)
+    const sets: WorkoutSet[] = [
+      set('leg-press', 1, { weight: 120 }),
+      set('leg-press', 2, { weight: 130 }),
+      // The optional third, added and left unticked
+      set('leg-press', 3, { weight: 130, reps: null, done: false }),
+      set('chest-press', 1, { weight: 40 }),
+      // The second required set, never ticked
+      set('chest-press', 2, { weight: 40, reps: null, done: false }),
+    ];
+    const { plan } = repeatPlanOf({ ...SOURCE, sets }, 'same');
+    expect(plan.sets).toEqual({ 'leg-press': 2, 'chest-press': 2 });
+    expect(plan.setWeights?.['leg-press'].weights).toEqual([120, 130]);
+    const d = build({ source: { ...SOURCE, sets }, fill: 'same' });
+    expect(working(d, 'leg-press')).toBe(2);
+    expect(working(d, 'chest-press')).toBe(2);
+    expect(toSessionInput(d, NOW).sets.filter((s) => s.exerciseId === 'leg-press' && !s.warmup).map((s) => s.weight)).toEqual([120, 130]);
   });
 
   it('canRepeat: needs at least one lift with a done working set (else the button is hidden)', () => {
@@ -582,34 +690,34 @@ describe('an open repeat draft (Move, Today, the widget)', () => {
 
 describe('the header and the route', () => {
   it('"Repeat · Session {n} · {date}" from the repeated session; none for a plan draft', () => {
-    expect(repeatHeader(build())).toBe('Repeat · Session 7 · Dec 1');
+    expect(repeatHeader(build())).toBe('Repeat of Dec 1');
     expect(repeatHeader({})).toBeNull();
   });
 
   it('above 1.1× text the header drops the date ("Repeat · Session {n}"); at 1.1× and below it keeps it', () => {
     const d = build();
-    expect(repeatHeader(d, 1)).toBe('Repeat · Session 7 · Dec 1');
-    expect(repeatHeader(d, 1.1)).toBe('Repeat · Session 7 · Dec 1');
-    expect(repeatHeader(d, 1.11)).toBe('Repeat · Session 7');
-    expect(repeatHeader(d, 2)).toBe('Repeat · Session 7');
+    expect(repeatHeader(d, 1)).toBe('Repeat of Dec 1');
+    expect(repeatHeader(d, 1.1)).toBe('Repeat of Dec 1');
+    expect(repeatHeader(d, 1.11)).toBe('Repeat');
+    expect(repeatHeader(d, 2)).toBe('Repeat');
   });
 
   /**
    * One line on the 360 dp cover (measured style, task REPEAT device pass at 6bfde990): the title's box
-   * is 272 dp (360 − 16 left − 8 right − 8 gap − the 56 dp stop-signs button). "Repeat · Session 1 ·
+   * is 272 dp (360 − 16 left − 8 right − 8 gap − the 56 dp stop-signs button). "Repeat ·
    * Dec 2" measured about 220 dp at 1× (Title, 18 sp): 8.5 dp a character. The title's text grows at
    * most 1.6× (maxFontSizeMultiplier).
    */
   it('one line on the cover: at 1× with the date, and at 2× "Session 12" is not cut', () => {
     const BOX_DP = 360 - 16 - 8 - 8 - 56;
-    const DP_PER_CHAR = 220 / 'Repeat · Session 1 · Dec 2'.length;
+    const DP_PER_CHAR = 220 / 'Repeat of Dec 2'.length;
     const width = (text: string, fontScale: number) => text.length * DP_PER_CHAR * Math.min(fontScale, 1.6);
     const longest = build({ source: { ...SOURCE, sequenceNo: 12, localDate: '2026-12-12' } });
     const at1 = repeatHeader(longest, 1)!;
-    expect(at1).toBe('Repeat · Session 12 · Dec 12');
+    expect(at1).toBe('Repeat of Dec 12');
     expect(width(at1, 1)).toBeLessThanOrEqual(BOX_DP);
     const at2 = repeatHeader(longest, 2)!;
-    expect(at2).toBe('Repeat · Session 12');
+    expect(at2).toBe('Repeat');
     expect(width(at2, 2)).toBeLessThanOrEqual(BOX_DP);
   });
 
@@ -637,19 +745,20 @@ describe('a saved repeat\'s title (gym-repeats.md, phase 2)', () => {
     saveSession(db, session(9, [set('leg-press', 1)]));
   });
 
-  it('from its source when on this phone: "Repeat · Session 7 · Dec 1"', () => {
+  it('from its source when on this phone: "Repeat of Dec 1"', () => {
     const row = saveSession(db, session(9, [set('leg-press', 1)], { clientId: UUID(90), localDate: '2026-12-02', repeatOf: UUID(7) }));
     const src = repeatSourceOf(db, row);
     expect(src).toEqual({ sequenceNo: 7, localDate: '2026-12-01' });
-    expect(savedRepeatTitle(row, src)).toBe('Repeat · Session 7 · Dec 1');
-    expect(recentRow(row, src)).toBe('Repeat · Session 7 · Dec 2 · 1 set');
+    expect(savedRepeatTitle(row, src)).toBe('Repeat of Dec 1');
+    // Recent workouts name it too (sessionTitle, QA 1 on #750): its source's day, then its own
+    expect(recentRow(row, src)).toBe('Repeat of Dec 1 · Dec 2 · 50 min · 1 set');
   });
 
   it('a source not on this phone, or deleted: just "Repeat", never its own number (gym-repeats.md §3)', () => {
     const row = saveSession(db, session(9, [set('leg-press', 1)], { clientId: UUID(91), localDate: '2026-12-02', repeatOf: UUID(77) }));
     expect(repeatSourceOf(db, row)).toBeNull();
     expect(savedRepeatTitle(row, null)).toBe('Repeat');
-    expect(recentRow(row, null)).toBe('Repeat · Dec 2 · 1 set');
+    expect(recentRow(row, null)).toBe('Repeat · Dec 2 · 50 min · 1 set');
     const again = saveSession(db, session(9, [set('leg-press', 1)], { clientId: UUID(92), repeatOf: UUID(7) }));
     db.run(sql`update workout_sessions set deletedAt = ${'2026-12-02T00:00:00.000Z'} where clientId = ${UUID(7)}`);
     expect(repeatSourceOf(db, again)).toBeNull();
@@ -659,9 +768,50 @@ describe('a saved repeat\'s title (gym-repeats.md, phase 2)', () => {
     const plan = sessionById(db, UUID(9))!;
     expect(repeatSourceOf(db, plan)).toBeNull();
     expect(savedRepeatTitle(plan, null)).toBeNull();
-    expect(recentRow(plan)).toMatch(/^Session 9 · /);
+    expect(recentRow(plan)).toMatch(/^Full body · Week 3 · /);
     const routine = { ...plan, routineId: UUID(300), routineName: 'Legs' };
     expect(savedRepeatTitle(routine, null)).toBeNull();
-    expect(recentRow(routine)).toMatch(/^Session 9 · /);
+    // A routine is named by its saved name (sessionTitle)
+    expect(recentRow(routine)).toMatch(/^Legs · /);
+  });
+});
+
+describe('Do this again and the lift library switch (QA 1 on #790)', () => {
+  let db: Db;
+  afterEach(() => resetAppConfig());
+  beforeEach(() => {
+    db = createDb('memory');
+    let n = 2000;
+    setIdSource(() => UUID(++n));
+    saveSession(db, session(1, [set('leg-press', 1)]));
+    // Session 2 with an added lift done
+    saveSession(db, session(2, [...SOURCE_SETS, set('db-row', 1), set('db-row', 2)], { slots: [{ exerciseId: 'db-row', added: true, outcome: 'done', order: 1 }] }));
+  });
+
+  it('brings the added lift back while the server takes added lifts', () => {
+    useAppConfig.setState({ liftLibrary: true });
+    expect(buildRepeatDraft(db, { clientId: UUID(2), fill: 'next' }, NOW)!.added?.map((a) => a.id)).toEqual(['db-row']);
+  });
+
+  it('brings no added or kept lift without it (`slots` never reach a server without them)', () => {
+    useAppConfig.setState({ liftLibrary: false });
+    expect(buildRepeatDraft(db, { clientId: UUID(2), fill: 'next' }, NOW)!.added).toBeUndefined();
+  });
+
+  it('a session of added lifts only can be repeated, with the switch on only', () => {
+    saveSession(db, session(3, [set('db-row', 1), set('db-row', 2)], { slots: [{ exerciseId: 'db-row', added: true, outcome: 'done', order: 1 }] }));
+    const row = sessionById(db, UUID(3));
+    useAppConfig.setState({ liftLibrary: true });
+    expect(canRepeat(row)).toBe(true);
+    expect(buildRepeatDraft(db, { clientId: UUID(3), fill: 'next' }, NOW)!.added?.map((a) => a.id)).toEqual(['db-row']);
+    useAppConfig.setState({ liftLibrary: false });
+    expect(canRepeat(row)).toBe(false);
+    // Warm-ups alone never count
+    saveSession(db, session(4, [set('db-row', 0, { warmup: true })]));
+    useAppConfig.setState({ liftLibrary: true });
+    expect(canRepeat(sessionById(db, UUID(4)))).toBe(false);
+    // Nor an added lift's sets that weren't done (QA 1 on #791)
+    saveSession(db, session(5, [set('db-row', 1, { done: false, reps: null })]));
+    expect(canRepeat(sessionById(db, UUID(5)))).toBe(false);
   });
 });

@@ -55,10 +55,10 @@ const usageCount = () => getStrapi().db.query(USAGE).count({});
 
 describe('fields and privacy', () => {
   it('stored, returned and parsed by the shared schema; never public or cached', async () => {
-    const res = await create({ summary: ' A weeknight bowl ' });
+    const res = await create({ summary: ' A weeknight dinner ' });
     expect(res.status).toBe(201);
     expect(res.headers['cache-control']).toBe('private, no-store');
-    expect(UserRecipe.parse(res.body.data)).toMatchObject({ title: 'Chicken burrito bowl', summary: 'A weeknight bowl', servings: 2, caloriesPerServing: 520 });
+    expect(UserRecipe.parse(res.body.data)).toMatchObject({ title: 'Bean and cheese quesadilla', summary: 'A weeknight dinner', servings: 2, caloriesPerServing: 520 });
     const read = await request().get(`${PATH}/${res.body.data.documentId}`).set(as(A.token));
     expect(read.headers['cache-control']).toBe('private, no-store');
     expect(read.body.data).not.toHaveProperty('estimateKey');
@@ -192,7 +192,7 @@ describe('the estimator (user-recipes.md §3)', () => {
     // 905 kcal and 101.6 g over 2 servings
     expect(res.body.data).toMatchObject({ caloriesPerServing: 453, proteinPerServing: 50.8, estimate: { status: 'done' } });
     expect(calls).toHaveLength(1);
-    expect(calls[0].description).toContain('chicken breast');
+    expect(calls[0].description).toContain('black beans');
     expect(calls[0].description).not.toContain('Cook.');
   });
 

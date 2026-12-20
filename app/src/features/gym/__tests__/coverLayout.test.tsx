@@ -11,7 +11,7 @@
  * emulator (task-COVER report).
  */
 import { PixelRatio, StyleSheet } from 'react-native';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import Storage from 'expo-sqlite/kv-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -165,13 +165,21 @@ describe.each([
 ] as const)('cover 360 at %s', (_n, fontScale) => {
   beforeEach(() => setDims({ ...COVER, fontScale }));
 
-  it('a slim top bar: one line, the stop-signs button inside it, nothing floating over the list', async () => {
+  it('a slim top bar: the title on at most two lines, never cut on one (deep dive #6), the labelled stop-signs button inside it (the one fixed entry), nothing floating over the list', async () => {
     await openDay();
     const header = screen.getByTestId('gym-header');
-    expect(header.props.numberOfLines).toBe(1);
+    expect(header.props.numberOfLines).toBe(2);
+    // At large text the title has the bar's whole width, the buttons under it (on the device, beside
+    // them it was "Session 1 · Wee.." on two lines); at 1× it shares the row
+    expect(flat(header).width).toBe(fontScale > 1.3 ? '100%' : undefined);
+    expect(flat(header).flex).toBe(fontScale > 1.3 ? undefined : 1);
     const bar = screen.getByTestId('gym-topbar');
+    expect(flat(bar).flexWrap).toBe(fontScale > 1.3 ? 'wrap' : undefined);
     expect(isInside(header, bar)).toBe(true);
     expect(isInside(screen.getByTestId('stop-signs-button'), bar)).toBe(true);
+    // Labelled on screen, not a bare shield (deep dive), and no second entry in the strip
+    expect(within(screen.getByTestId('stop-signs-button')).getByText(copy['stop.open'])).toBeOnTheScreen();
+    expect(screen.queryByTestId('stop-signs-row-open', { includeHiddenElements: true })).toBeNull();
     // The only absolutely placed thing in the gym day is the rest dock (at the bottom, not resting
     // now: none at all).
     const absolute = descendants(screen.getByTestId('gym-day')).filter((el) => flat(el).position === 'absolute');
@@ -215,15 +223,15 @@ describe.each([
     expect(tips.indexOf('setup-leg-press')).toBeGreaterThan(tips.indexOf('card-links-leg-press'));
   });
 
-  it('the stop signs: one short link that opens the same full list, and one screen-reader stop', async () => {
+  it('the stop signs: one fixed, labelled entry that opens the full list, and one screen-reader stop (deep dive)', async () => {
     await openDay();
-    const open = screen.getByTestId('stop-signs-row-open', { includeHiddenElements: true });
+    const open = screen.getByTestId('stop-signs-button');
     expect(screen.queryByText(copy['stop.summary'])).toBeNull();
-    // QA: the top bar's button and the strip's link were two "Stop signs" stops in a row. The link
-    // is hidden from screen readers; the button is the one stop, and says the line as its hint.
+    // The deep dive: three entries, one an unlabelled shield. Now the top bar's button is the one
+    // entry (it never scrolls away mid-set), labelled on screen and spoken with the calm line as its hint.
+    expect(within(open).getByText(copy['stop.open'])).toBeOnTheScreen();
     expect(screen.getAllByLabelText(copy['stop.open'])).toHaveLength(1);
-    expect(screen.getByLabelText(copy['stop.open']).props.testID).toBe('stop-signs-button');
-    expect(screen.getByTestId('stop-signs-button').props.accessibilityHint).toBe(copy['stop.summary']);
+    expect(open.props.accessibilityHint).toBe(copy['stop.summary']);
     await fireEvent.press(open);
     expect(screen.getByTestId('stop-signs-panel')).toBeOnTheScreen();
   });
@@ -256,7 +264,7 @@ describe.each([
   it('the warm-up while it runs', async () => {
     await openDay();
     await fireEvent.press(screen.getByTestId('warmup-card-start'));
-    expect(textOf(screen.getByTestId('gym-now'))).toBe('Warm-up · 5 min');
+    expect(textOf(screen.getByTestId('gym-now'))).toBe('Warm-up cardio · 5 min');
   });
 
   it('the rest bar is one row of 48 dp targets; a tap shows the full bar over the list and another the row again', async () => {
@@ -353,7 +361,8 @@ describe.each([
     if (fontScale === 1) expect(flat(warm).minWidth).toBeGreaterThanOrEqual(60);
     else expect(flat(warm).width).toBe('100%');
     expect(screen.getByTestId('toggle-leg-press-0').props.accessibilityLabel).toBe('Leg press Warm-up set');
-    expect(screen.getByTestId('weight-label-leg-press').props.accessibilityLabel).toBe('Weight · pounds');
+    // What the number means (1.9.1): a machine the gym doesn't list as plate-loaded is a stack
+    expect(screen.getByTestId('weight-label-leg-press').props.accessibilityLabel).toBe('Weight · pounds, stack');
   });
 
   it('the card: the name on up to two lines, Busy beside ⋯ (48 dp, the same action)', async () => {
@@ -370,6 +379,8 @@ describe.each([
     expect(isInside(busy, screen.getByTestId('card-head-leg-press'))).toBe(true);
     expect(flat(busy).minHeight).toBeGreaterThanOrEqual(48);
     expect(busy.props.accessibilityLabel).toBe('Leg press is busy, do it later');
+    // Its "Busy" label stays at every text size: not a bare clock icon at 2× (deep dive #6)
+    expect(within(busy).getByText(copy['lift.busyLater.short'])).toBeOnTheScreen();
     await fireEvent.press(busy);
     expect(screen.queryByTestId('weight-leg-press')).toBeNull();
     expect(screen.getByTestId('weight-chest-press')).toBeOnTheScreen();

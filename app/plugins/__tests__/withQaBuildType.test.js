@@ -265,8 +265,10 @@ describe('5. release hardening', () => {
     expect(apkChecks).toContain('def blocked = perms.findAll { p -> nokaruQaBlockedPermissions.contains(p) }');
   });
 
-  it('refuses any Health Connect write permission: those are debug-only (Security on P3)', () => {
-    expect(apkChecks).toContain("def healthWrites = perms.findAll { p -> p.startsWith('android.permission.health.WRITE_') }");
+  it('refuses every Health Connect write but WRITE_EXERCISE: the others are debug-only (Security on P3; gym.md #168)', () => {
+    expect(apkChecks).toContain("def healthWrites = perms.findAll { p -> p.startsWith('android.permission.health.WRITE_') && p != 'android.permission.health.WRITE_EXERCISE' }");
+    // Exactly one exception, by its full name: never a prefix or a pattern
+    expect(apkChecks.match(/p != 'android\.permission\.health\.WRITE_[A-Z_]+'/g)).toEqual(["p != 'android.permission.health.WRITE_EXERCISE'"]);
     expect(apkChecks).toContain('Health Connect write permissions');
   });
 
@@ -291,23 +293,28 @@ describe('6. never published', () => {
   // bundle, publish, install or the qa variant), and passed to exactly one gradlew line.
   const NATIVE_TESTS_GRADLEW = './gradlew --no-daemon --no-configuration-cache "${tasks[@]}"';
   const NATIVE_TESTS_TASK = 'tasks+=(":$name:testDebugUnitTest")';
+  // And one fixed line in the same job (#1024): the release variant's packaged manifest, written
+  // for manifest-check. It merges manifests only: no compile, no APK, nothing installable or signed.
+  const MANIFEST_GRADLEW = './gradlew --no-daemon --no-configuration-cache :app:processReleaseManifestForPackage';
 
   it('the release builds (release-apk, and the launch gate that mirrors it) are exactly assembleRelease, android-ci runs only module unit tests, and no workflow runs Gradle otherwise', () => {
     const line = 'run: ./gradlew assembleRelease --no-daemon --no-configuration-cache -PNOKARU_UNSIGNED_RELEASE=true';
     expect(gradlewLines).toEqual([
+      { name: 'android-ci.yml', line: MANIFEST_GRADLEW },
       { name: 'android-ci.yml', line: NATIVE_TESTS_GRADLEW },
       { name: 'release-apk.yml', line },
       { name: 'release-launch-gate.yml', line },
     ]);
   });
 
-  it("android-ci's Gradle tasks can only be testDebugUnitTest: one task line, no other task names", () => {
+  it("android-ci's Gradle tasks can only be testDebugUnitTest, plus the one fixed manifest task: one task line, no other task names", () => {
     const ci = workflows.find((w) => w.name === 'android-ci.yml').text;
     const taskLines = ci.split('\n').map((l) => l.trim()).filter((l) => /tasks\+?=/.test(l));
     // the array is declared empty once and filled by exactly the one fixed line
     expect(taskLines).toEqual(['tasks=()', NATIVE_TESTS_TASK]);
-    // the gradlew line passes only that array: no extra tasks, flags or init scripts on it
-    expect(ci.split('\n').filter((l) => /gradlew/.test(l)).map((l) => l.trim())).toEqual([NATIVE_TESTS_GRADLEW]);
+    // the gradlew lines: the fixed manifest task, and the one that passes only that array; no
+    // extra tasks, flags or init scripts on either
+    expect(ci.split('\n').filter((l) => /gradlew/.test(l)).map((l) => l.trim())).toEqual([MANIFEST_GRADLEW, NATIVE_TESTS_GRADLEW]);
     // NOKARU_QA is banned outright in android-ci: as -P, as ORG_GRADLE_PROJECT_*, or as a plain env
     // var that prebuild or a config plugin could read. The JVM option variables (GRADLE_OPTS,
     // JAVA_OPTS, JAVA_TOOL_OPTIONS, _JAVA_OPTIONS) can set -Dorg.gradle.project.* (security and QA 3,

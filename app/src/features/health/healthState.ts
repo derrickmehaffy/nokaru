@@ -15,7 +15,9 @@
 import Storage from 'expo-sqlite/kv-store';
 import { create } from 'zustand';
 
+import { clearGymWrite } from './gymWrite/store';
 import { clearRecovery } from './recovery/store';
+import { clearOwnMaxHr } from '@/features/activity/hrZones';
 
 export const HC_STATE_KEY = 'health.state';
 
@@ -152,6 +154,11 @@ export function clearHealthConnection(): void {
   useHealthState.setState({ ...EMPTY });
   // The recovery hint's nights and switch (P11) go with the connection: sign-out and every wipe
   clearRecovery();
+  // "Save gym sessions to Health Connect" and its "mine to write" ids (gym.md): sign-out and every
+  // wipe, so the next account never upserts or deletes this account's records
+  clearGymWrite();
+  // The user's own maximum heart rate (heart-rate-zones.md Z1): health data kept on this phone
+  clearOwnMaxHr();
 }
 
 /** Tests: re-read the stored state (after clearing the kv key). */

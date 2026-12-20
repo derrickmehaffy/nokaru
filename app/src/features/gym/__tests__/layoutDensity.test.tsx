@@ -4,7 +4,7 @@
  * and the gym folded into the header once a set is logged. Checked at the 360 dp cover and
  * the 752 dp inner sizes, and at 200% font.
  */
-import { Alert, Keyboard, StyleSheet } from 'react-native';
+import { Keyboard, StyleSheet } from 'react-native';
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import Storage from 'expo-sqlite/kv-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -100,8 +100,11 @@ async function openDay() {
   );
 }
 
-const finishOnConfirm = () =>
-  jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => buttons?.find((b) => b.text === 'Finish')?.onPress?.());
+/** Finish, with sets left: it asks in the app's own sheet (ConfirmSheet), and Finish there saves. */
+async function finishAndSave() {
+  await fireEvent.press(screen.getByTestId('finish-save'));
+  await fireEvent.press(within(screen.getByTestId('finish-confirm-panel')).getByRole('button', { name: copy['lift.finish.yes'] }));
+}
 
 describe('B. setup behind "How to set up"', () => {
   // Task COVER: closed by default, the first time too (open, it pushed the sets off the cover); the
@@ -128,11 +131,10 @@ describe('B. setup behind "How to set up"', () => {
   });
 
   it('after a saved session the setup is collapsed, and a tap shows it', async () => {
-    finishOnConfirm();
     const view = await openDay();
     await expand('chest-press');
     await fireEvent.press(screen.getByTestId('toggle-chest-press-0'));
-    await fireEvent.press(screen.getByTestId('finish-save'));
+    await finishAndSave();
     expect(screen.getByTestId('gym-summary')).toBeOnTheScreen();
     // Every exercise this session showed is now seen (the variants, as the cards named them).
     expect([...setupSeen()].sort()).toEqual(
@@ -268,8 +270,10 @@ describe('C. one compact row per set, and the weight in one row', () => {
       // The done button sits in the set's row itself, beside the reps stepper (no column between).
       expect(toggle.parent).toBe(row);
       const setName = fmt('lift.set', { n: i });
-      for (const dir of ['down', 'up']) {
-        const btn = within(row).getByLabelText(`${setName} reps ${dir}`);
+      for (const dir of ['down', 'up'] as const) {
+        // The lift, the set and its count (deep dive, small gym items)
+        const reps = Number(within(row).getByTestId(`reps-leg-press-${i}`).props.children);
+        const btn = within(row).getByLabelText(fmt(dir === 'down' ? 'lift.reps.down.a11y' : 'lift.reps.up.a11y', { machine: 'Leg press', set: setName, reps }));
         expectTarget(btn);
         for (const v of between(btn, row)) expect(flat(v).flexDirection).toBe('row');
       }
@@ -299,7 +303,8 @@ describe('C. one compact row per set, and the weight in one row', () => {
     const row = screen.getByTestId('weight-row-chest-press');
     expect(flat(row)).toMatchObject({ flexDirection: 'row', flexWrap: 'wrap' });
     expectNoClipping(row);
-    expect(within(row).getByText(fmt('lift.weight', { unit: 'lb' }))).toBeOnTheScreen();
+    // The label's first line (a second says what the number means, 1.9.1)
+    expect(within(row).getByText(fmt('lift.weight', { unit: 'lb' }), { exact: false })).toBeOnTheScreen();
     await expand('chest-press');
     expect(within(row).getByTestId('weight-chest-press')).toBeOnTheScreen();
     for (const dir of ['down', 'up']) expectTarget(within(row).getByLabelText(`Chest press weight ${dir} 5 pounds`));

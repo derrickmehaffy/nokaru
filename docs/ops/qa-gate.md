@@ -90,6 +90,7 @@ Each run reads **all** the PR's comments again, so the order of events doesn't m
 - **Big PRs fail closed:** the files API lists at most 3,000 files, so a PR with more changed files than the gate could read is failure (merge by hand).
 - **Every status links to its run:** `target_url` is the `qa-gate-evaluate` run that set it, so a hand merge can tell the gate's status from one posted by some other workflow.
 - **The judge comes from `main`:** the triggers are `pull_request_target` and `issue_comment`, so the workflow YAML always comes from the base branch, and a PR can't edit the gate that judges it.
+- **Allowed by an Actions policy:** GitHub blocks `pull_request_target` in public repositories by default (enforced since 2026-12-02). The owner's policy allows it for `qa-gate.yml` and `promotion.yml` only, and repo-hygiene fails if any other workflow uses it ([actions-policy.md](actions-policy.md)).
 - **No PR code:** the job checks out only `.github/scripts` from the **default branch** (`main`), on every trigger and never builds or runs anything from the PR. That keeps `pull_request_target` safe here.
 - **No comment text in shell or statuses:**
   - the script fetches comments as JSON through the API and calls `gh` with an argument array;

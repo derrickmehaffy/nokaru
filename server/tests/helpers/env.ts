@@ -26,6 +26,8 @@ export const applyTestEnv = (): void => {
     BROWSER: 'false',
     LOG_LEVEL: 'warn',
     AUTH_RATE_LIMIT_ENABLED: 'false',
+    // Pins "today" for the record-date window (lib/date-window.ts) so fixed test dates never age out
+    NOKARU_TEST_TODAY: '2026-12-01',
   };
   for (const [key, value] of Object.entries(defaults)) {
     if (process.env[key] === undefined) process.env[key] = value;

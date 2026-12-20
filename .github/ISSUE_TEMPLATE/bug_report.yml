@@ -1,0 +1,98 @@
+name: Bug report
+description: Something in the app, the server or the website doesn't work as it should.
+title: "bug: "
+labels: ["type:bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. Issues are public, so please include no personal or health data: no real email addresses, passwords or tokens, and none of your own weights, meals or other health numbers. Use made-up values, and redact screenshots and logs.
+
+        A security problem? Don't file it here: use **Report a security issue** on the previous page.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Android app
+        - Server
+        - Website
+        - Claude connector (MCP)
+        - Shared code
+        - CI and releases
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you saw.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open Today
+        2. Type "oatmeal with banana" and press send
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: app-version
+    attributes:
+      label: App version
+      description: Settings › About. Leave empty for a website or server-only issue.
+      placeholder: 1.1.0 (2)
+  - type: input
+    id: server-version
+    attributes:
+      label: Server version, if you know it
+      description: The default server (api.nokaru.app), or the version of a server you host yourself.
+  - type: input
+    id: device
+    attributes:
+      label: Device and Android version
+      placeholder: Pixel 8, Android 15
+  - type: dropdown
+    id: screen
+    attributes:
+      label: Screen
+      description: On a foldable, which screen it happened on.
+      options:
+        - Cover screen
+        - Inner screen
+        - Both
+        - Not a foldable, or doesn't apply
+  - type: dropdown
+    id: severity
+    attributes:
+      label: How bad is it
+      options:
+        - It stops me using the app
+        - It's annoying
+        - It's cosmetic
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Optional. Check there's no personal data in them first.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you send it
+      options:
+        - label: I searched the open issues and this isn't one of them.
+          required: true
+        - label: This report contains no passwords, tokens, or personal or health data.
+          required: true

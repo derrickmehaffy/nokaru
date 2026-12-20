@@ -2,7 +2,6 @@
  * H3 (optional, D12): a busy lift can be done later (brief §3.3). "Do later" in the swap
  * sheet moves the slot after the last unfinished one; the order is part of the draft.
  */
-import { Alert } from 'react-native';
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import Storage from 'expo-sqlite/kv-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -10,7 +9,7 @@ import { SLOTS } from '@nokaru/shared';
 
 import { createDb, type Db } from '@/data/db';
 import { ThemeProvider } from '@/theme/ThemeProvider';
-import { fmt } from '../copy';
+import { copy, fmt } from '../copy';
 import { listSessions } from '../data';
 import { createDraft, doLater, DRAFT_KEY, loadDraft, nextLabelAfter, slotName, slotOrder, upgradeDraft, type GymDraft } from '../draft';
 import { GymDayScreen } from '../GymDayScreen';
@@ -128,7 +127,6 @@ describe('Do later', () => {
   });
 
   it("saved sets keep each slot's own setIndex order", async () => {
-    jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => buttons?.find((b) => b.text === 'Finish')?.onPress?.());
     await openDay();
     await openSwapMenu('leg-press');
     await fireEvent.press(within(screen.getByTestId('swap-sheet-leg-press')).getByRole('button', { name: 'Do later' }));
@@ -138,6 +136,8 @@ describe('Do later', () => {
     await fireEvent.press(screen.getByTestId('toggle-leg-press-1'));
     await act(async () => undefined);
     await fireEvent.press(screen.getByTestId('finish-save'));
+    // Sets are left: Finish in the app's own sheet (ConfirmSheet)
+    await fireEvent.press(within(screen.getByTestId('finish-confirm-panel')).getByRole('button', { name: copy['lift.finish.yes'] }));
     const [row] = listSessions(db, 1);
     const leg = row.sets.filter((s) => s.exerciseId === 'leg-press').map((s) => s.setIndex);
     expect(leg).toEqual([...leg].sort((a, b) => a - b));

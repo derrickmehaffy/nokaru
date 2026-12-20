@@ -1,9 +1,15 @@
 import type { Core } from '@strapi/strapi';
 
 import type { AccessGrant } from '../plugins/end-users-mcp/server/services/tokens';
-import { CONSENT_GATED_UIDS, allows, areaOfUid, connectorOf, effectiveAreas, type Area, type Areas, type GatedUid } from './mcp-areas';
-import { liveReader, type LiveAnswer, type LogSetInput } from './mcp-live';
+import { allows, areaOfUid, connectorOf, effectiveAreas, levelNeededFor, type Area, type Areas, type Connector } from './mcp-areas';
+import { liveReader, type LiveAnswer, type LogSetInput, type RateSetInput, type SetWeightInput } from './mcp-live';
 import { isPerUser, type PerUserUid } from './per-user';
+import { NEUTRAL_DAY_TAGS, SENSITIVE_DAY_TAGS, type NeutralDayTag, type SyncedDayTag } from '../shared/day-tags';
+import type { RecipeWriters } from './mcp-recipe-write';
+import type { RecipeListAnswer } from './mcp-recipe-lists';
+import type { FoodWriters } from './mcp-food-write';
+import type { PastSetWriters } from './mcp-past-sets';
+export type { PastSetAnswer } from './mcp-past-sets';
 
 /**
  * Owner-scoped reads for the Claude connector's tools (spec §14, plan D6). Tool code reads data
@@ -19,8 +25,8 @@ export type Where = Record<string, unknown>;
 export interface Reader {
   userId: number;
   areas: Areas;
-  /** The grant's stored consent wording version (activity.md §5); null when none was stored. */
-  consentVersion?: string | null;
+  /** The grant's connector: the live types need `gym: write` on the main one (mcp-one-connector.md §1). */
+  connector?: Connector;
 }
 
 /**
@@ -35,13 +41,19 @@ export class AreaDenied extends Error {
   }
 }
 
-/** The type's area must be granted at `read`; an unmapped type is never readable (mcp-write.md req. 6). */
+/**
+ * The type's area must be granted at the level it needs (`read`; the live types `write` on the main
+ * connector, levelNeededFor); an unmapped type is never readable (mcp-write.md req. 6). No consent
+ * wording is checked: every type follows its area (mcp-one-connector.md §3).
+ */
 const assertArea = (uid: string, reader: Reader) => {
+  // day-tags.md §4: either tag area reads the type; dayTagFilter narrows the rows to its keys
+  if (uid === DAY_TAG) {
+    if (readableDayTags(reader.areas).length === 0) throw new AreaDenied('day_tags');
+    return;
+  }
   const area = areaOfUid(uid);
-  if (!area || !allows(reader.areas, area, 'read')) throw new AreaDenied(area);
-  // A type the grant's consent wording didn't name (activity sessions before draft-B): fail closed
-  const versions = CONSENT_GATED_UIDS[uid as GatedUid];
-  if (versions && !(typeof reader.consentVersion === 'string' && versions.includes(reader.consentVersion))) throw new AreaDenied(area);
+  if (!area || !allows(reader.areas, area, levelNeededFor(uid, reader.connector ?? 'main'))) throw new AreaDenied(area);
 };
 
 /**
@@ -86,6 +98,23 @@ const healthConnect = (strapi: Core.Strapi, uid: string, reader: Reader): Where 
   const source = (strapi.contentType(uid as never) as unknown as { attributes?: Record<string, unknown> } | undefined)?.attributes?.source as { enum?: string[] } | undefined;
   return source?.enum?.includes('health_connect') ? { source: { $ne: 'health_connect' } } : {};
 };
+
+const DAY_TAG = 'api::day-tag.day-tag';
+
+/**
+ * The day-tag keys a grant reads (day-tags.md §4): the neutral ones with `day_tags`, the sensitive
+ * ones with `sensitive_tags`. Period is never on the server, so never here.
+ */
+export const readableDayTags = (areas: Areas): SyncedDayTag[] => [
+  ...(allows(areas, 'day_tags', 'read') ? NEUTRAL_DAY_TAGS : []),
+  ...(allows(areas, 'sensitive_tags', 'read') ? SENSITIVE_DAY_TAGS : []),
+];
+
+/**
+ * Day-tag rows are narrowed to the keys the grant reads, on every read here, so no tool can forget
+ * it: a filtered-out tag is absent, never hinted at (day-tags.md §4).
+ */
+const dayTagFilter = (uid: string, reader: Reader): Where => (uid === DAY_TAG ? { tag: { $in: readableDayTags(reader.areas) } } : {});
 
 export interface ListOptions {
   fields: string[];
@@ -135,7 +164,7 @@ export async function listOwned<T extends Record<string, unknown>>(strapi: Core.
     : {};
   const rows = (await strapi.db.query(uid).findMany({
     select: fieldsOf(opts.fields, orderBy),
-    where: { $and: [{ owner: { id: reader.userId } }, { deletedAt: null }, healthConnect(strapi, uid, reader), opts.where ?? {}, after] },
+    where: { $and: [{ owner: { id: reader.userId } }, { deletedAt: null }, healthConnect(strapi, uid, reader), dayTagFilter(uid, reader), opts.where ?? {}, after] },
     orderBy: orderBy === 'id' ? [{ id: dir }] : [{ [orderBy]: dir }, { id: dir }],
     limit: limit + 1,
   })) as T[];
@@ -150,7 +179,7 @@ export async function getOwned<T extends Record<string, unknown>>(strapi: Core.S
   assertArea(uid, reader);
   const row = (await strapi.db.query(uid).findOne({
     select: fieldsOf(fields, 'id'),
-    where: { $and: [{ owner: { id: reader.userId } }, { deletedAt: null }, healthConnect(strapi, uid, reader), { documentId }] },
+    where: { $and: [{ owner: { id: reader.userId } }, { deletedAt: null }, healthConnect(strapi, uid, reader), dayTagFilter(uid, reader), { documentId }] },
   })) as T | null;
   return row ? redact(uid, reader, row) : null;
 }
@@ -168,13 +197,14 @@ export async function listAllOwned<T extends Record<string, unknown>>(strapi: Co
 }
 
 /** Profile fields any grant may read: preferences the tools need for dates and units, not targets. */
-export const PROFILE_PREFERENCES = ['timezone', 'units'];
+export const PROFILE_PREFERENCES = ['timezone', 'units', 'showBothUnits'];
 
 /**
  * Profile fields a grant with `targets` may read beyond the preferences: what the tools need to
- * compute the targets as the app does (mcp-tools/common.ts `userSetup`).
+ * compute the targets as the app does (mcp-tools/common.ts `userSetup`), the water goal (`list_water`'s
+ * `goalMl`), and the start date `get_month_review` counts from (#961: used as a filter, never answered).
  */
-export const PROFILE_TARGET_FIELDS = ['formulaBasis', 'birthDate', 'heightCm', 'startWeightKg', 'goalWeightKg', 'activityLevel', 'calorieTarget', 'proteinTargetG', 'stepsTarget', 'targetsVersion'];
+export const PROFILE_TARGET_FIELDS = ['formulaBasis', 'birthDate', 'heightCm', 'startWeightKg', 'goalWeightKg', 'activityLevel', 'calorieTarget', 'proteinTargetG', 'stepsTarget', 'targetsVersion', 'waterGoalMl', 'startDate', 'goal', 'maintainWeightKg', 'maintainSince'];
 
 /**
  * Profile fields never on the connector, whatever the grant (profile.md; food-ideas.md, Security's
@@ -186,8 +216,18 @@ export const PROFILE_NEVER_ON_CONNECTOR = ['eatingDisorderSafe'];
 /** Every profile field the connector may ever read (Security on #579): anything else is refused. */
 export const PROFILE_CONNECTOR_FIELDS: readonly string[] = [...PROFILE_PREFERENCES, ...PROFILE_TARGET_FIELDS];
 
+/**
+ * Profile fields one area reads, beyond the global allow-list (profile.md `pushupRung`, Security on
+ * #694): only a grant with that area at read gets them, whatever else it holds. Never in PROFILE_CONNECTOR_FIELDS, so no other grant can read them.
+ */
+export const PROFILE_AREA_FIELDS: Readonly<Partial<Record<Area, readonly string[]>>> = { gym: ['pushupRung'] };
+const areaOfProfileField = (field: string): Area | null => {
+  for (const [area, fields] of Object.entries(PROFILE_AREA_FIELDS) as Array<[Area, readonly string[]]>) if (fields.includes(field)) return area;
+  return null;
+};
+
 /** The shared library's fields the connector may read (mcp-recipes.md §2): all of a recipe, nothing private. */
-export const LIBRARY_RECIPE_FIELDS: readonly string[] = ['documentId', 'title', 'summary', 'ingredients', 'steps', 'prepMinutes', 'servings', 'caloriesPerServing', 'proteinPerServing', 'tags'];
+export const LIBRARY_RECIPE_FIELDS: readonly string[] = ['documentId', 'title', 'summary', 'ingredients', 'steps', 'prepMinutes', 'servings', 'caloriesPerServing', 'proteinPerServing', 'tags', 'equipment', 'keepsDays', 'freezes'];
 /** At most this many library recipes per read: a guard, well above the library's size. */
 export const MAX_LIBRARY_READ = 2000;
 
@@ -195,7 +235,7 @@ export const MAX_LIBRARY_READ = 2000;
  * The shared recipe library (`api::recipe.recipe`, not per-user): for a grant with `recipes` at
  * read only (mcp-recipes.md §1), and only the listed fields.
  */
-async function readLibrary(strapi: Core.Strapi, reader: Reader, fields: string[], documentId?: string): Promise<Record<string, unknown>[]> {
+export async function readLibrary(strapi: Core.Strapi, reader: Reader, fields: string[], documentId?: string): Promise<Record<string, unknown>[]> {
   if (!allows(reader.areas, 'recipes', 'read')) throw new AreaDenied('recipes');
   if (!Array.isArray(fields) || fields.length === 0 || fields.some((f) => !LIBRARY_RECIPE_FIELDS.includes(f))) throw new Error('owned: not a library recipe field');
   return (await strapi.db.query('api::recipe.recipe').findMany({
@@ -248,8 +288,8 @@ export interface WriteAnswer {
 
 /**
  * The writes an MCP write tool gets (M7b, lib/mcp-write.ts): each bound to the verified grant, and
- * a tool gets **only its own** (the others are absent). Weights and days off are insert-only: there
- * is no update or delete for them (mcp-write.md requirement 11).
+ * a tool gets **only its own** (the others are absent). Weights, days off and water are insert-only:
+ * there is no update or delete for them (mcp-write.md requirement 11).
  */
 export interface OwnedWriters {
   logWeight?(input: { clientId: string; kg: number; localDate?: string }): Promise<WriteAnswer>;
@@ -259,10 +299,77 @@ export interface OwnedWriters {
   updateMeal?(input: { documentId: string; calories?: number; proteinG?: number; description?: string; slot?: string; eatenAt?: string }): Promise<MealAnswer>;
   /** A tombstone, as the app's delete (req. 10). */
   deleteMeal?(input: { documentId: string }): Promise<MealAnswer>;
+  /** One drink, in ml (food-ideas.md, MCP parity): insert-only, as a weigh-in. */
+  logWater?(input: { clientId: string; amountMl: number; localDate?: string }): Promise<WaterAnswer>;
+  /** day-tags.md §4: a neutral tag on a date; `existing` when the date already has it live. */
+  tagDay?(input: { clientId: string; localDate?: string; tag: NeutralDayTag }): Promise<DayTagAnswer>;
+  /** day-tags.md §4: tombstones the live neutral tag on a date; `absent` when there is none. */
+  untagDay?(input: { localDate: string; tag: NeutralDayTag }): Promise<DayTagAnswer>;
+  /** The user's own recipes (mcp-recipes.md §4): update and delete answer a preview without `confirmToken`. */
+  createRecipe?: RecipeWriters['createRecipe'];
+  /** Usuals and My foods (mcp-food-tools.md §2–§3): deletes answer a preview without `confirmToken`. */
+  saveUsual?: FoodWriters['saveUsual'];
+  updateUsual?: FoodWriters['updateUsual'];
+  deleteUsual?: FoodWriters['deleteUsual'];
+  logUsual?: FoodWriters['logUsual'];
+  createFood?: FoodWriters['createFood'];
+  updateFood?: FoodWriters['updateFood'];
+  deleteFood?: FoodWriters['deleteFood'];
+  logFood?: FoodWriters['logFood'];
+  updateRecipe?: RecipeWriters['updateRecipe'];
+  deleteRecipe?: RecipeWriters['deleteRecipe'];
   /** Live gym commands (mcp-live-gym.md §6): appended for the phone, never a write to a session. */
   logSet?(input: LogSetInput): Promise<LiveAnswer>;
   doLater?(input: { clientId: string }): Promise<LiveAnswer>;
   undoLast?(input: { clientId: string }): Promise<LiveAnswer>;
+  // mcp-voice-control.md
+  startWorkout?(input: { clientId: string; repeat?: boolean }): Promise<LiveAnswer>;
+  endWorkout?(input: { clientId: string; confirm?: boolean }): Promise<LiveAnswer>;
+  skipLift?(input: { clientId: string; confirm?: boolean }): Promise<LiveAnswer>;
+  setNextWeight?(input: SetWeightInput): Promise<LiveAnswer>;
+  addLift?(input: { clientId: string; exerciseId: string }): Promise<LiveAnswer>;
+  rateSet?(input: RateSetInput): Promise<LiveAnswer>;
+  /** Past-session set edits (mcp-past-sets.md): one set of one finished session per call. */
+  addPastSet?: PastSetWriters['addPastSet'];
+  updatePastSet?: PastSetWriters['updatePastSet'];
+  removePastSet?: PastSetWriters['removePastSet'];
+  /** The push-up ladder's surface (profile.md `pushupRung`): one profile field, nothing else. */
+  setPushupRung?(input: { rung: string }): Promise<PushupRungAnswer>;
+  /** #960: one recipe in or out of the favourites, or of "Not for me" (the profile's two lists). */
+  setRecipeFavorite?(input: { recipeId: string; favorite: boolean }): Promise<RecipeListAnswer>;
+  setRecipeHidden?(input: { recipeId: string; hidden: boolean }): Promise<RecipeListAnswer>;
+  /** gym.md "Setup notes": one lift's note on the default gym; null clears it. */
+  setSetupNote?(input: { exerciseId: string; note: string | null }): Promise<SetupNoteAnswer>;
+}
+
+/** What `set_setup_note` answers: the lift, the note now stored (null: none), and whether it changed. */
+export interface SetupNoteAnswer {
+  exerciseId: string;
+  note: string | null;
+  status: 'updated' | 'unchanged';
+}
+
+/** What the rung tools answer (profile.md `pushupRung`): the rung (null: not chosen), its step of six. */
+export interface PushupRungAnswer {
+  rung: string | null;
+  step: number;
+  of: number;
+  /** set_pushup_rung only: `unchanged` when it was already that rung (nothing written, no change row). */
+  status?: 'updated' | 'unchanged';
+}
+
+/** What `tag_day` and `untag_day` answer (day-tags.md §4): the row (null when absent), the date and key. */
+export interface DayTagAnswer {
+  documentId: string | null;
+  clientId: string | null;
+  localDate: string;
+  tag: NeutralDayTag;
+  status: 'created' | 'existing' | 'removed' | 'absent';
+}
+
+/** What `log_water` answers: the entry, and the amount stored (null on a retry, which never re-reads it). */
+export interface WaterAnswer extends WriteAnswer {
+  amountMl: number | null;
 }
 
 /** What a meal tool answers (M7b): the entry, and the totals now stored (none for a delete). */
@@ -274,6 +381,8 @@ export interface MealAnswer {
   calories?: number | null;
   proteinG?: number | null;
   estimateStatus?: string | null;
+  /** food-memory.md §6: the rows (1-based) that used the user's own numbers, where from and when. */
+  yourNumbers?: Array<{ item: number; from: 'food' | 'edit' | 'label' | 'usual' | 'fix'; date: string }>;
 }
 
 export const ownedReaders =
@@ -281,7 +390,8 @@ export const ownedReaders =
   (grant: { userId: number; userDocumentId: string; includeHealthConnect: boolean; areas: unknown; consentVersion?: string | null; connector?: string; grantId?: number }): OwnedReaders => {
     // The levels as stored on the grant this call verified (a change in the app applies at once),
     // on its own connector (mcp-live-gym.md §7)
-    const reader: Reader = { userId: grant.userId, areas: effectiveAreas(grant.areas, grant.includeHealthConnect, connectorOf(grant.connector)), consentVersion: grant.consentVersion ?? null };
+    const connector = connectorOf(grant.connector);
+    const reader: Reader = { userId: grant.userId, areas: effectiveAreas(grant.areas, grant.includeHealthConnect, connector), connector };
     return Object.freeze({
       list: (uid, opts) => listOwned(strapi, uid, reader, opts),
       listAll: (uid, opts) => listAllOwned(strapi, uid, reader, opts),
@@ -292,9 +402,23 @@ export const ownedReaders =
       // so a refusal is always a rejected promise
       profile: async (fields) => {
         if (!Array.isArray(fields) || fields.length === 0) throw new Error('Ask for at least one profile field.');
-        if (fields.some((f) => PROFILE_NEVER_ON_CONNECTOR.includes(f) || !PROFILE_CONNECTOR_FIELDS.includes(f))) throw new Error('That profile field is not available to connected apps.');
-        if (fields.some((f) => !PROFILE_PREFERENCES.includes(f)) && !allows(reader.areas, 'targets', 'read')) throw new AreaDenied('targets');
-        return getOwnProfile(strapi, grant.userDocumentId, fields);
+        const ofArea = (f: string) => (PROFILE_CONNECTOR_FIELDS.includes(f) ? null : areaOfProfileField(f));
+        if (fields.some((f) => PROFILE_NEVER_ON_CONNECTOR.includes(f) || (!PROFILE_CONNECTOR_FIELDS.includes(f) && !ofArea(f))))
+          throw new Error('That profile field is not available to connected apps.');
+        if (fields.some((f) => PROFILE_CONNECTOR_FIELDS.includes(f) && !PROFILE_PREFERENCES.includes(f)) && !allows(reader.areas, 'targets', 'read')) throw new AreaDenied('targets');
+        // An area's own fields (PROFILE_AREA_FIELDS): that area at read, never targets or any other
+        for (const f of fields) {
+          const area = ofArea(f);
+          if (area && !allows(reader.areas, area, 'read')) throw new AreaDenied(area);
+        }
+        // preferences.md §5 (Security on #894): `showBothUnits` is derived here from the stored
+        // preferences; the object itself is never readable, so a later key can't reach a tool
+        const wantsShowBoth = fields.includes('showBothUnits');
+        const stored = fields.filter((f) => f !== 'showBothUnits');
+        const row = await getOwnProfile(strapi, grant.userDocumentId, wantsShowBoth ? [...stored, 'preferences'] : stored);
+        if (!wantsShowBoth || !row) return row;
+        const { preferences, ...rest } = row;
+        return { ...rest, showBothUnits: !!preferences && typeof preferences === 'object' && (preferences as { showBothUnits?: unknown }).showBothUnits === true };
       },
       library: (fields) => readLibrary(strapi, reader, fields),
       libraryRecipe: async (documentId, fields) => (await readLibrary(strapi, reader, fields, documentId))[0] ?? null,

@@ -26,6 +26,7 @@ import {
   type RestActionData,
   type RestActionPlan,
 } from './restAction';
+import { clearRestCountdown } from './restCountdown';
 
 const CHANNEL_ID = 'gym-timer';
 const ASKED_KEY = 'gym.notifAsked';
@@ -106,6 +107,38 @@ export async function shouldAskNotifications(): Promise<boolean> {
   }
 }
 
+/**
+ * Settings › Gym › Rest-end notification (settings audit 2026-12-17, C): the way back after "Not
+ * now". Granted: nothing to do. Android will still ask: the system dialog, at the user's tap (never
+ * over a set). Otherwise Android won't ask again, so the caller opens the app's system settings.
+ */
+export async function reaskNotifications(): Promise<'granted' | 'denied' | 'settings'> {
+  try {
+    const current = await Notifications.getPermissionsAsync();
+    if (current.granted) return 'granted';
+    if (current.canAskAgain === false) return 'settings';
+    const asked = await Notifications.requestPermissionsAsync();
+    try {
+      Storage.setItemSync(ASKED_KEY, '1');
+      if (asked.granted) Storage.removeItemSync(NOTIF_NOT_NOW_KEY);
+    } catch {
+      // the answer still stands
+    }
+    return asked.granted ? 'granted' : 'denied';
+  } catch {
+    return 'denied';
+  }
+}
+
+/** Whether Android will still show its dialog (false once the user denied it for good). Fails soft. */
+export async function canAskNotifications(): Promise<boolean> {
+  try {
+    return (await Notifications.getPermissionsAsync()).canAskAgain !== false;
+  } catch {
+    return false;
+  }
+}
+
 /** "Not now" on the ask at Start: remembered, so it isn't offered again. */
 export function notificationsNotNow(): void {
   try {
@@ -157,6 +190,9 @@ async function ensureChannel(): Promise<void> {
   });
   channelReady = true;
 }
+
+/** The pending "Rest done"'s identifier (its restNotifTag), or null: the session card's tag while it's out. */
+export const pendingRestNotifId = (): string | null => readId();
 
 function readId(): string | null {
   try {
@@ -211,6 +247,12 @@ export function resetRestDoneCategory(): void {
 let chain: Promise<void> = Promise.resolve();
 
 /**
+ * "Rest done"'s identifier for a rest ending at `endAt`: known before it's scheduled, so the session
+ * card (restCountdown.ts) can be posted under the same tag and be replaced by it in place at the end.
+ */
+export const restNotifTag = (endAt: number): string => `gym-rest-${Math.round(endAt)}`;
+
+/**
  * Set the one pending rest notification: `endAt` schedules it (replacing any
  * previous one), null just cancels. Returns the chain step, for tests.
  *
@@ -244,6 +286,7 @@ export function setRestNotification(endAt: number | null, title = '', body = '',
       // With the action, the data is only its three ids (no weight or reps: Security's condition).
       const armed: RestActionData | null = action && (await ensureRestDoneCategory()) ? armRestAction(action, endAt) : null;
       const id = await Notifications.scheduleNotificationAsync({
+        identifier: restNotifTag(endAt),
         content: armed ? { title, body, data: { ...armed }, categoryIdentifier: REST_DONE_CATEGORY } : { title, body, data: { kind: REST_KIND } },
         trigger: {
           type: Notifications.SchedulableTriggerInputTypes.DATE,
@@ -330,6 +373,8 @@ export function onRestNotificationReceived(fn: () => void): () => void {
  */
 export async function cancelRestNotificationForSignOut(): Promise<void> {
   const shown = readId();
+  // The session card too (Research 38, item 2): our own id, and under "Rest done"'s tag
+  clearRestCountdown(shown);
   try {
     await setRestNotification(null);
     if (shown) await Notifications.dismissNotificationAsync(shown);

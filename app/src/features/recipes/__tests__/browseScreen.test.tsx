@@ -254,7 +254,7 @@ describe('browsing recipes', () => {
     await madeThis(db, CHILI, 1, p);
     await open();
     expect(screen.getByRole('button', { name: /^Bean chili.*made 2 times/ })).toBeOnTheScreen();
-    expect(screen.getByText('Fits · Made 2×')).toBeOnTheScreen();
+    expect(screen.getByText('Made 2×')).toBeOnTheScreen();
     await press('checkbox', 'Made before');
     await waitFor(() => expect(titles()).toEqual(['Bean chili']));
   });

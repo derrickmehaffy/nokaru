@@ -5,22 +5,26 @@
  * never saves it: no draft, no outbox, no server field. So the preview shows this gym's swaps and
  * the starting weights the gym day will have (startWeight).
  */
-import { exerciseLoad, setsFor, weekOf } from '@nokaru/shared';
+import { exerciseLoad } from '@nokaru/shared';
 
 import { now as clockNow } from '@/data/clock';
 import type { Db } from '@/data/db';
 import type { GymRow } from '@/features/gyms/schema';
 import { copy, fmt, plural } from './copy';
 import { lastWeights, nearestLast, nextSequenceNo, type LastWeight, type LastWeightAt } from './data';
-import { createDraft, isOpenDraft, loadDraft, parseWeight, possibleSlots, slotOrder, type GymDraft, type SlotDraft } from './draft';
+import { addedRequired, createDraft, createPlanDraft, isOpenDraft, liveAdded, loadDraft, parseWeight, possibleSlots, slotOrder, slotSets, type GymDraft, type SlotDraft } from './draft';
 import { gymForSession } from './gymToday';
 import { lastUsedBySlot } from './lastUsed';
-import { exerciseInfo, FINISHER_MINUTES, WARMUP_MINUTES, type SlotId } from './library';
-import { formatWeight, spokenWeight } from './plan';
+import { exerciseInfo, FINISHER_MINUTES, liftInfo, WARMUP_MINUTES, type SlotId } from './library';
+import { liveKeptLifts } from './keptLifts';
+import { serverHasLiftLibrary } from '@/features/appConfig/appConfig';
 import { profileToday } from './profileDate';
 import { firstTimeLine, todayHint } from './progress';
 import { getReadiness, holdsIncrease } from './readiness';
 import { recoveryDayFor } from './recoveryDay';
+import { dayExercise, draftPlanOf, planHintOpts } from './planDraft';
+import { activePlan, planPosition } from './trainingPlans';
+import { liftSpoken, liftText } from '@/units/lift';
 
 /** What a new session is built from: initDraft and the preview both read these, the same way. */
 export interface StartInputs {
@@ -70,10 +74,28 @@ export interface Preview {
   inputs: StartInputs;
 }
 
+/**
+ * The session Start creates now (initDraft) and the preview shows (previewPlan), from the same
+ * inputs: the active custom plan's next day when there is one (training-plans.md §7: from the next
+ * Start, numbered as a repeat is, so the built-in plan never moves), else the built-in plan's next
+ * session. Kept lifts are appended either way, only while the server takes added lifts.
+ */
+export function startDraft(db: Db, clientId: string, inputs: StartInputs): GymDraft {
+  const { lastAt: _byGym, ...rest } = inputs;
+  const kept = serverHasLiftLibrary() ? liveKeptLifts(db).map((r) => r.exerciseId) : [];
+  const plan = activePlan(db);
+  if (plan) {
+    const day = draftPlanOf(plan, planPosition(db, plan));
+    return createPlanDraft({ ...rest, clientId, sequenceNo: Math.max(1, inputs.sequenceNo - 1), plan: day, kept });
+  }
+  return createDraft({ clientId, ...rest, kept });
+}
+
 /** The next session as Start will create it, in memory only. */
 export function previewPlan(db: Db, now: number = clockNow()): Preview {
   const inputs = startInputs(db, now);
-  const draft = createDraft({ clientId: PREVIEW_ID, ...inputs });
+  // The kept lifts too, as Start appends them (initDraft): the preview is what Start will give (PM)
+  const draft = startDraft(db, PREVIEW_ID, inputs);
   return { draft, inputs };
 }
 
@@ -95,6 +117,11 @@ export function estimateMinutes(d: GymDraft): number {
     const warm = sets.length - working;
     min += working * MIN_PER_SET + warm * MIN_PER_WARMUP_SET + MIN_PER_LIFT;
   }
+  // Added lifts (lift library) take their time too
+  for (const a of liveAdded(d)) {
+    const working = a.sets.filter((s) => !s.warmup).length;
+    min += working * MIN_PER_SET + (a.sets.length - working) * MIN_PER_WARMUP_SET + MIN_PER_LIFT;
+  }
   return Math.round(min / 5) * 5;
 }
 
@@ -106,7 +133,7 @@ export function rowWeight(x: Pick<SlotDraft, 'weightText' | 'unit'>, variantId: 
   const load = exerciseLoad(variantId);
   if (load === 'bodyweight' || load === 'band' || x.weightText.trim() === '') return null;
   const n = parseWeight(x.weightText);
-  const w = spoken ? spokenWeight(n, x.unit) : `${formatWeight(n)} ${x.unit}`;
+  const w = spoken ? liftSpoken(n, x.unit, { storedFirst: true }) : liftText(n, x.unit, { storedFirst: true });
   // Assisted at 0 is no help at all (QA: never "0 lb of help"), as on the last-time line.
   if (load === 'assisted') return n === 0 ? copy['lift.help.none'] : fmt('lift.help', { weight: w });
   return w;
@@ -121,17 +148,19 @@ export function zeroLoad(x: Pick<SlotDraft, 'weightText'>, variantId: string): b
   return exerciseLoad(variantId) === 'external' && x.weightText.trim() !== '' && parseWeight(x.weightText) === 0;
 }
 
-/** A slot in the preview, in the day's order. */
+/** A slot in the preview, in the day's order, then the added (kept) lifts. `slot` is the row's key: a plan slot, or an added lift's id. */
 export type PreviewRow =
   | {
       kind: 'skip';
-      slot: SlotId;
+      slot: string;
       /** "Lat pulldown · not possible here" (muted, never red). */
       text: string;
     }
   | {
       kind: 'lift';
-      slot: SlotId;
+      slot: string;
+      /** "Kept" (or "Added") under the name, for a lift that isn't the plan's, as its gym day card says. */
+      badge: string | null;
       /** What the slot is done as: its main exercise or this gym's swap. */
       variantId: string;
       name: string;
@@ -169,20 +198,16 @@ const sentence = (s: string) => (/[.:]$/.test(s) ? s : `${s}.`);
  * the machine it stands in for; a slot with nothing possible here is a muted skip row.
  */
 export function previewRows({ draft, inputs }: Preview): PreviewRow[] {
-  const { planWeek } = weekOf(draft.sequenceNo);
   const open = possibleSlots(draft);
-  return slotOrder(draft).map((slot): PreviewRow => {
-    const main = exerciseInfo(slot)!;
-    const x: SlotDraft = draft.exercises[slot];
-    if (!open.includes(slot) || x.exercise === null) return { kind: 'skip', slot, text: fmt('lift.skip.row', { machine: main.name }) };
-    const variantId = x.exercise;
-    const info = exerciseInfo(variantId) ?? main;
-    const [lo, hi] = info.repRange;
-    // The plan week's sets, or the lighter version's (Go lighter today).
-    const n = setsFor({ planWeek, exercise: variantId, lighterWeek: draft.lighter === true }).requiredSets;
+  const lift = (key: string, x: SlotDraft, variantId: string, mainName: string, n: number, badge: string | null): PreviewRow => {
+    const info = exerciseInfo(variantId) ?? liftInfo(variantId)!;
+    // A custom plan lift's own rep range, else the library's
+    const range = planHintOpts(draft, key)?.repRange;
+    const [lo, hi] = range ? [range.min, range.max] : info.repRange;
     const sets = fmt('plan.sets', { sets: n, lo, hi });
     const last = inputs.last[variantId];
-    const hint = { last, variantId, holdIncrease: draft.holdIncrease === true, suggested: draft.suggested === true };
+    // A custom plan lift's rep range and progression (planHintOpts): its hint follows them
+    const hint = { last, variantId, holdIncrease: draft.holdIncrease === true, suggested: draft.suggested === true, plan: planHintOpts(draft, key) };
     // A loaded lift at 0 (QA on #266): no "Same as last time: 0 lb" or "Start at 0 lb"; it reads as a first time.
     const zero = zeroLoad(x, variantId);
     const whyOf = (spoken: boolean) =>
@@ -192,7 +217,7 @@ export function previewRows({ draft, inputs }: Preview): PreviewRow[] {
     const why = whyOf(false);
     const whySaid = whyOf(true);
     const whyNamesWeight = last !== undefined && !zero && todayHint(hint) === null && rowWeight(x, variantId) !== null;
-    const swap = variantId !== slot ? fmt('lift.swap.instead', { machine: main.name }) : null;
+    const swap = variantId !== key && badge === null ? fmt('lift.swap.instead', { machine: mainName }) : null;
     const warmup = x.sets.some((s) => s.warmup)
       ? copy[exerciseLoad(variantId) === 'external' ? 'lift.warmup' : 'lift.warmup.easy']
       : null;
@@ -200,6 +225,7 @@ export function previewRows({ draft, inputs }: Preview): PreviewRow[] {
     const spoken = zero ? null : rowWeight(x, variantId, true);
     const label = [
       fmt('plan.row.a11y', { machine: info.name, sets: n, setsWord: plural(n, 'set', 'sets'), lo, hi }) + (spoken && !whyNamesWeight ? `, ${spoken}` : ''),
+      badge,
       whySaid,
       swap,
       warmup,
@@ -209,7 +235,8 @@ export function previewRows({ draft, inputs }: Preview): PreviewRow[] {
       .join(' ');
     return {
       kind: 'lift',
-      slot,
+      slot: key,
+      badge,
       variantId,
       name: info.name,
       sets,
@@ -224,7 +251,31 @@ export function previewRows({ draft, inputs }: Preview): PreviewRow[] {
       label,
       last,
     };
+  };
+  const plan = slotOrder(draft).map((slot): PreviewRow => {
+    // A custom plan day's lift by its library or catalogue name (dayExercise), else the slot's machine
+    const main = dayExercise(draft, slot)!;
+    const x: SlotDraft = draft.exercises[slot];
+    if (!open.includes(slot) || x.exercise === null) return { kind: 'skip', slot, text: fmt('lift.skip.row', { machine: main.name }) };
+    // The plan week's sets, or the lighter version's (Go lighter today); a custom plan's own count
+    const n = slotSets(draft, slot).requiredSets;
+    return lift(slot, x, x.exercise, main.name, n, null);
   });
+  // The kept lifts Start appends, in the gym day's order (QA 1 on #797): the lifts done today first,
+  // each a lift row with its badge, then those this gym can't do, each its "Not set up at {gym}" row
+  // (muted, as a skip)
+  const shown = (draft.added ?? []).filter((a) => !a.skipped && liftInfo(a.id));
+  const added = [...shown.filter((a) => !a.notSetUp), ...shown.filter((a) => a.notSetUp)].flatMap((a): PreviewRow[] => {
+    const info = liftInfo(a.id)!;
+    if (a.notSetUp) {
+      // No gym: "Not set up at this gym", the picker's own words (picker.gym.none, PM)
+      const where = fmt('lift.notSetUp', { gym: inputs.gym?.name ?? copy['picker.gym.none'] });
+      return [{ kind: 'skip', slot: a.id, text: `${info.name} · ${where}` }];
+    }
+    const badge = copy[a.kept ? 'lift.added.kept.badge' : 'lift.added.badge'];
+    return [lift(a.id, { ...a, exercise: a.id, status: 'main' }, a.id, info.name, addedRequired(draft, a.id), badge)];
+  });
+  return [...plan, ...added];
 }
 
 /**
@@ -238,7 +289,7 @@ function sameAsLast(x: Pick<SlotDraft, 'weightText' | 'unit'>, variantId: string
   if (load === 'band') return copy['plan.today.same.band'];
   if (x.weightText.trim() === '') return firstTimeLine(variantId, repRange, spoken);
   const n = parseWeight(x.weightText);
-  const w = spoken ? spokenWeight(n, x.unit) : `${formatWeight(n)} ${x.unit}`;
+  const w = spoken ? liftSpoken(n, x.unit, { storedFirst: true }) : liftText(n, x.unit, { storedFirst: true });
   if (load === 'assisted') return n === 0 ? copy['plan.today.same.noHelp'] : fmt('plan.today.same.assist', { help: w });
   return fmt('plan.today.same', { weight: w });
 }

@@ -2,10 +2,12 @@ import { z } from 'zod';
 
 import { localDateOf } from '../shared/dates';
 import { LocalDateArg, NO_DIAGNOSIS, READ_SCOPE, TEXT_NOTE, daysBetween, granted, localTime, num, round1, userPrefs, userSetup, userText, type Ctx } from './common';
+import { DAY_TAGS_NOTE, sortTags } from './day-tags';
 import { SESSION_FIELDS, latestSessionFirst, repeatSources, sessionSummary, SessionSummary } from './workouts';
 
 const MEAL = 'api::meal-entry.meal-entry';
 const DAY_OFF = 'api::day-off.day-off';
+const DAY_TAG = 'api::day-tag.day-tag';
 const WEIGHT = 'api::weight-entry.weight-entry';
 const SESSION = 'api::workout-session.workout-session';
 const STEPS = 'api::daily-step.daily-step';
@@ -35,9 +37,15 @@ const Targets = z.object({
   proteinG: z.number().describe('Deprecated: the same as `proteinGoalG`. Removed in the next release.'),
   proteinDayG: z.number().describe('Deprecated: the same as `proteinFloorG`. Removed in the next release.'),
   stepsTarget: z.number().nullable().describe('The daily step target, or null when none is set.'),
+  goal: z.enum(['lose', 'maintain']).describe('The user’s goal: lose weight, or keep it steady (`maintain`).'),
+  maintainWeightKg: z.number().nullable().describe('In maintain: the weight the user keeps steady around (kg); else null.'),
+  maintainSince: z.string().nullable().describe('In maintain: since when (YYYY-MM-DD); else null.'),
+  maintainBandKg: z.number().nullable().describe('In maintain: the steady band, plus or minus this many kg around `maintainWeightKg`; else null.'),
 });
 
-const targetsOut = (t: { calories: number; proteinG: number; proteinDayG: number; stepsTarget: number | null }) => ({
+type GoalOut = { goal: 'lose' | 'maintain'; maintainWeightKg: number | null; maintainSince: string | null; maintainBandKg: number | null };
+const targetsOut = (t: { calories: number; proteinG: number; proteinDayG: number; stepsTarget: number | null }, g: GoalOut) => ({
+  ...g,
   calories: t.calories,
   proteinGoalG: t.proteinG,
   proteinFloorG: t.proteinDayG,
@@ -102,6 +110,7 @@ export const nutritionTools = () => [
       weight: z.object({ weightKg: z.number(), source: z.string() }).nullable().optional(),
       gymSession: SessionSummary.nullable().optional(),
       dayOff: z.boolean().optional(),
+      dayTags: z.array(z.string()).describe(DAY_TAGS_NOTE).optional(),
     }),
     handler: async (_args: Record<string, unknown>, ctx: Ctx) => {
       const { timezone } = await userPrefs(ctx);
@@ -114,8 +123,10 @@ export const nutritionTools = () => [
       const sessions = await granted(async () => (await ctx.read.listAll(SESSION, { fields: SESSION_FIELDS, where: { localDate: today }, orderBy: 'sequenceNo', direction: 'desc', max: 20 })).sort(latestSessionFirst));
       const off = await granted(() => ctx.read.list(DAY_OFF, { fields: ['localDate'], where: { localDate: today }, limit: 1 }));
       const steps = await granted(() => stepsByDay(ctx, { localDate: today }, 10));
+      // day-tags.md §4: today's tags, filtered to the keys the grant reads (lib/owned.ts)
+      const tags = await granted(() => ctx.read.listAll(DAY_TAG, { fields: ['tag'], where: { localDate: today }, max: 20 }));
       const out: Record<string, unknown> = { date: today };
-      if (setup) out.targets = targetsOut(setup.targets);
+      if (setup) out.targets = targetsOut(setup.targets, setup.goal);
       if (meals) {
         const eaten = totals(meals);
         out.eaten = eaten;
@@ -130,6 +141,7 @@ export const nutritionTools = () => [
       }
       if (sessions) out.gymSession = sessions[0] ? sessionSummary(sessions[0], await repeatSources(ctx, [sessions[0]])) : null;
       if (off) out.dayOff = off.rows.length > 0;
+      if (tags) out.dayTags = sortTags(tags.map((r) => r.tag as string));
       return out;
     },
   },
@@ -175,7 +187,7 @@ export const nutritionTools = () => [
         if (offs) day.dayOff = offs.has(date);
         return day;
       });
-      return setup ? { targets: targetsOut(setup.targets), days } : { days };
+      return setup ? { targets: targetsOut(setup.targets, setup.goal), days } : { days };
     },
   },
   {
@@ -200,10 +212,10 @@ export const nutritionTools = () => [
     description: 'The user’s daily targets: calories, the daily protein goal (`proteinGoalG`), the protein-day minimum (`proteinFloorG`), and steps, plus their units and time zone.',
     scope: READ_SCOPE,
     annotations: { readOnlyHint: true },
-    outputSchema: z.object({ targets: Targets, units: z.enum(['imperial', 'metric']), timezone: z.string() }),
+    outputSchema: z.object({ targets: Targets, units: z.enum(['imperial', 'metric']), showBothUnits: z.boolean(), timezone: z.string() }),
     handler: async (_args: Record<string, unknown>, ctx: Ctx) => {
       const setup = await userSetup(ctx);
-      return { targets: targetsOut(setup.targets), units: setup.units, timezone: setup.timezone };
+      return { targets: targetsOut(setup.targets, setup.goal), units: setup.units, showBothUnits: setup.showBothUnits, timezone: setup.timezone };
     },
   },
 ];

@@ -851,7 +851,7 @@ export interface HcVital {
   devSample?: true;
 }
 
-/** At most this many readings of one type in one read (35 nights with spot checks fit easily). */
+/** At most this many resting heart rates in one read (one a day: 35 nights fit easily). HRV has its own per-night cap. */
 export const MAX_VITAL_READS = 1000;
 /** The clientRecordId prefix of the developer sample readings (insertSampleRecovery). */
 export const SAMPLE_RECOVERY_PREFIX = 'nokaru-dev-sample-recovery-';
@@ -908,10 +908,53 @@ export async function restingHrReadings(startIso: string, endIso: string): Promi
   return vitals('RestingHeartRate', 'restingHr', startIso, endIso);
 }
 
-/** HRV (RMSSD) readings in [startIso, endIso], every app, oldest first. A native error is rethrown. */
+/**
+ * At most this many HRV readings from one day's window. Zepp writes about one a minute during
+ * sleep (docs/health-connect/zepp-observed.md), about 450 a night; a whole day at one a minute is
+ * 1,440.
+ */
+export const MAX_HRV_PER_NIGHT = 1500;
+/** HRV pages: one page holds a Zepp night, so a night is about one call. */
+const HRV_PAGE_SIZE = 1000;
+
+/**
+ * HRV (RMSSD) readings in [startIso, endIso], every app, oldest first. A native error is rethrown.
+ *
+ * Read a day's window at a time, newest first, each capped on its own: one cap over the whole range,
+ * read oldest first, filled up on the oldest two nights of a dense writer and never reached last
+ * night (Zepp: one reading a minute overnight).
+ */
 export async function hrvReadings(startIso: string, endIso: string): Promise<HcVital[]> {
   if (fake?.hrvReadings) return fake.hrvReadings(startIso, endIso);
-  return vitals('HeartRateVariabilityRmssd', 'hrv', startIso, endIso);
+  if (!(await usable())) return [];
+  const start = Date.parse(startIso);
+  let end = Date.parse(endIso);
+  const days: HcVital[][] = [];
+  const seen = new Set<string>();
+  while (end > start) {
+    const from = Math.max(start, end - DAY_MS);
+    const day: HcVital[] = [];
+    let pageToken: string | undefined;
+    do {
+      const res = await readRecords('HeartRateVariabilityRmssd', {
+        timeRangeFilter: { operator: 'between', startTime: new Date(from).toISOString(), endTime: new Date(end).toISOString() },
+        ascendingOrder: true,
+        pageSize: HRV_PAGE_SIZE,
+        ...(pageToken ? { pageToken } : {}),
+      });
+      for (const r of res.records) {
+        const v = vitalOf(r as RawVital, 'hrv');
+        if (!v || seen.has(v.id)) continue;
+        seen.add(v.id);
+        day.push(v);
+        if (day.length >= MAX_HRV_PER_NIGHT) break;
+      }
+      pageToken = res.pageToken || undefined;
+    } while (pageToken && day.length < MAX_HRV_PER_NIGHT);
+    days.push(day);
+    end = from;
+  }
+  return days.reverse().flat();
 }
 
 // ── Developer sample readings (__DEV__ only, like the sample nights) ────────────────────────────
@@ -949,4 +992,79 @@ export async function deleteSampleRecovery(): Promise<void> {
   devOnly();
   if (!(await usable())) return;
   await deleteRecordsByUuids('RestingHeartRate', [], SAMPLE_RECOVERY_BPM.map((_, i) => `${SAMPLE_RECOVERY_PREFIX}${i}`));
+}
+
+// ── Gym sessions written to Health Connect (docs/contracts/gym.md, "Health Connect: Nokaru writes its gym sessions") ──
+
+const EXERCISE_WRITE = { accessType: 'write', recordType: 'ExerciseSession' } as const;
+/** ExerciseSessionRecord.EXERCISE_TYPE_STRENGTH_TRAINING (library constants: STRENGTH_TRAINING = 70). */
+export const STRENGTH_TRAINING = 70;
+/** Metadata.RECORDING_METHOD_ACTIVELY_RECORDED. */
+const ACTIVELY_RECORDED = 1;
+/** Device.TYPE_PHONE. */
+const DEVICE_PHONE = 2;
+/** The record's fixed title: never a routine name or anything the user typed (contract). */
+export const GYM_RECORD_TITLE = 'Strength training';
+
+/** True when Nokaru holds WRITE_EXERCISE. False when Health Connect is missing or the check fails. */
+export async function hasExerciseWritePermission(): Promise<boolean> {
+  if (fake?.hasExerciseWritePermission) return fake.hasExerciseWritePermission();
+  try {
+    if (!(await usable())) return false;
+    return holds(await getGrantedPermissions(), EXERCISE_WRITE);
+  } catch {
+    return false;
+  }
+}
+
+/** Health Connect's sheet for WRITE_EXERCISE only (asked when the user turns on the setting, never at startup). */
+export async function requestExerciseWritePermission(): Promise<boolean> {
+  if (fake?.requestExerciseWritePermission) return fake.requestExerciseWritePermission();
+  try {
+    if (!(await usable())) return false;
+    return holds(await requestPermission([EXERCISE_WRITE]), EXERCISE_WRITE);
+  } catch {
+    return false;
+  }
+}
+
+export interface GymRecordWrite {
+  /** The session's clientId: the record's clientRecordId. */
+  clientId: string;
+  /** Exact instants (ISO). Zone offsets stay unset: 4.1.3 always writes them as null. */
+  startTime: string;
+  endTime: string;
+  /** clientRecordVersion: Health Connect ignores a write whose version isn't higher. */
+  version: number;
+}
+
+/**
+ * Inserts or upserts one gym session's ExerciseSessionRecord (by clientRecordId). Throws on any
+ * failure (a revoked permission is a SecurityException): the caller logs only the kind.
+ */
+export async function writeGymRecord(w: GymRecordWrite): Promise<void> {
+  if (fake?.writeGymRecord) return fake.writeGymRecord(w);
+  if (!(await usable())) throw new Error('HealthConnectUnavailable');
+  const record = {
+    recordType: 'ExerciseSession',
+    exerciseType: STRENGTH_TRAINING,
+    title: GYM_RECORD_TITLE,
+    startTime: w.startTime,
+    endTime: w.endTime,
+    metadata: {
+      clientRecordId: w.clientId,
+      clientRecordVersion: w.version,
+      recordingMethod: ACTIVELY_RECORDED,
+      device: { type: DEVICE_PHONE },
+    },
+  };
+  await insertRecords([record] as never);
+}
+
+/** Deletes gym session records by clientRecordId. Throws on failure, like writeGymRecord. */
+export async function deleteGymRecords(clientIds: readonly string[]): Promise<void> {
+  if (fake?.deleteGymRecords) return fake.deleteGymRecords(clientIds);
+  if (clientIds.length === 0) return;
+  if (!(await usable())) throw new Error('HealthConnectUnavailable');
+  await deleteRecordsByUuids('ExerciseSession', [], [...clientIds]);
 }

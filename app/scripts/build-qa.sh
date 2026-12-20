@@ -18,7 +18,24 @@
 #                   ~/.gradle: a qa build refuses to run where the upload key's NOKARU_UPLOAD_*
 #                   properties are, and ~/.gradle/gradle.properties is where they live. Its
 #                   downloads (caches, wrapper, jdks) are shared with ~/.gradle by symlink.
-#   QA_ARCHS        ABIs to build (default all; x86_64 for the emulator is much faster).
+#   QA_ARCHS        ABIs to build (default x86_64, the emulator's; `all` builds every ABI the
+#                   prebuild lists, for a phone).
+#   QA_BUILD_MEMORY_MAX  the hard memory cap for the whole build (default 8G), in its own systemd
+#                   scope: if Gradle runs away, only the build is killed, not the app it runs in.
+#   NOKARU_HEAVY_LOCK  the machine-wide heavy-job lock (default <main checkout>/.scratch/heavy.lock;
+#                   every worktree shares the main checkout, so every session shares the lock).
+#   TMPDIR          temp files for Gradle, Java, Metro and the native build (default
+#                   <main checkout>/.scratch/build-tmp).
+#
+# Nothing of the build lives in RAM: it refuses a checkout, Gradle user home or TMPDIR under /tmp,
+# /dev/shm or any other tmpfs (46 GB of builds in /tmp helped run this machine out of memory once).
+#
+# One heavy job at a time on this machine (COMMON §5): the build takes the same lock as
+# `flock <main checkout>/.scratch/heavy.lock <cmd>`, and waits for it, saying so. Run it under that
+# flock yourself and it goes straight on (scripts/lib/machine.sh).
+# Gradle keeps the prebuild's -Xmx2048m, runs at most 4 workers and compiles Kotlin inside its own
+# JVM (no separate Kotlin daemon); Metro bundles with 4 workers and CMake compiles 2 files at a
+# time, not one per core.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -31,8 +48,40 @@ fail() {
   exit 1
 }
 
+# shellcheck source=SCRIPTDIR/../../scripts/lib/machine.sh
+. "$app/../scripts/lib/machine.sh"
+
 [ -z "${CI:-}" ] && [ -z "${GITHUB_ACTIONS:-}" ] || fail "qa builds are local only, never in CI"
+nokaru_in_ram "$app" && fail "the checkout $app is in memory (/tmp, /dev/shm or a tmpfs): build from a worktree under .claude/worktrees/"
+nokaru_in_ram "$gradle_home" && fail "QA_GRADLE_HOME $gradle_home is in memory (/tmp, /dev/shm or a tmpfs)"
+
+# The main checkout (the one every worktree belongs to) holds .scratch/, which is on disk.
+main="$(nokaru_main_checkout "$app")" || fail "$app isn't in a git checkout: can't find the main checkout's .scratch/"
+scratch="$main/.scratch"
+export TMPDIR="${TMPDIR:-$scratch/build-tmp}"
+nokaru_in_ram "$TMPDIR" && fail "TMPDIR $TMPDIR is in memory (/tmp, /dev/shm or a tmpfs): unset it, or point it at a folder on disk"
+mkdir -p "$TMPDIR"
+# Java ignores TMPDIR: give the Gradle client its temp folder here, and the daemon below.
+export GRADLE_OPTS="${GRADLE_OPTS:+$GRADLE_OPTS }-Djava.io.tmpdir=$TMPDIR"
+# SWC's native cache: a private folder in /tmp unless the caller set one (scripts/lib/machine.sh)
+nokaru_swc_cache build-qa || exit 1
 [ "$gradle_home" != "$HOME/.gradle" ] || fail "QA_GRADLE_HOME can't be ~/.gradle (the upload key's properties live there)"
+
+# One heavy job at a time, machine-wide: wait for the lock (or go on, when a caller holds it), then
+# run this script again under it. The re-run below the memory scope finds its caller holding it.
+heavy_lock="$(nokaru_heavy_lock_path "$main" build-qa)" || exit 1
+nokaru_heavy_lock "$heavy_lock" build-qa "$BASH" "$here/build-qa.sh" "$@"
+
+# The hard cap: run the whole build in its own transient scope with a memory limit, so an
+# out-of-memory kill takes the build, not everything else in the caller's cgroup. Without a user
+# systemd (no systemd-run, or no session bus), the build still runs, with the JVM caps below only.
+memory_max="${QA_BUILD_MEMORY_MAX:-8G}"
+if [ -z "${NOKARU_BUILD_SCOPE:-}" ] && command -v systemd-run >/dev/null 2>&1 \
+  && systemd-run --user --scope --quiet true >/dev/null 2>&1; then
+  exec systemd-run --user --scope --quiet -p MemoryMax="$memory_max" -p MemorySwapMax=0 \
+    env NOKARU_BUILD_SCOPE=1 "$0" "$@"
+fi
+[ -n "${NOKARU_BUILD_SCOPE:-}" ] || echo "build-qa: no user systemd scope: building without the $memory_max hard cap" >&2
 
 # A Gradle user home without the upload key: no gradle.properties that names it
 mkdir -p "$gradle_home"
@@ -52,13 +101,19 @@ echo "build-qa: prebuild (qa, $server)"
   npx expo prebuild -p android --clean --no-install)
 
 echo "build-qa: assembleQa (Gradle user home $gradle_home)"
+qa_archs="${QA_ARCHS:-x86_64}"
 archs=()
-[ -z "${QA_ARCHS:-}" ] || archs=("-PreactNativeArchitectures=$QA_ARCHS")
+[ "$qa_archs" = all ] || archs=("-PreactNativeArchitectures=$qa_archs")
+# Memory: Gradle's JVM at 2 GB (the prebuild's value, set here so the build doesn't depend on it),
+# at most 4 workers, Kotlin compiled in that JVM, and at most 2 C++ compiles per CMake build
+# (qa-native-jobs.gradle). Java's temp files go to TMPDIR, on disk.
+gradle_caps=(--max-workers=4 -Pkotlin.compiler.execution.strategy=in-process --init-script "$here/qa-native-jobs.gradle"
+  "-Dorg.gradle.jvmargs=-Xmx2048m -XX:MaxMetaspaceSize=512m -Djava.io.tmpdir=$TMPDIR")
 # Not NOKARU_QA: it marks the prebuild only (Gradle reads the app config again, for its config and
 # bundle tasks, and must not run the prebuild's checks against the bundle's http opt-in).
 (cd "$app/android" && env "${dev_flags[@]}" -u NOKARU_QA GRADLE_USER_HOME="$gradle_home" \
-  EXPO_PUBLIC_SERVER_URL="$server" EXPO_PUBLIC_ALLOW_DEV_HTTP=1 \
-  ./gradlew assembleQa --no-daemon --no-configuration-cache "${archs[@]+"${archs[@]}"}")
+  EXPO_PUBLIC_SERVER_URL="$server" EXPO_PUBLIC_ALLOW_DEV_HTTP=1 NOKARU_METRO_MAX_WORKERS=4 \
+  ./gradlew assembleQa --no-daemon --no-configuration-cache "${gradle_caps[@]}" "${archs[@]+"${archs[@]}"}")
 
 apk="$app/android/app/build/outputs/apk/qa/app-qa.apk"
 [ -s "$apk" ] || fail "no APK at $apk"
@@ -68,5 +123,10 @@ echo "build-qa: $apk (checked: see app/plugins/withQaBuildType.js)"
 # module pulls in nothing from ML Kit, Play services or Firebase, and nothing anywhere brings a
 # CameraX video, extensions, ML Kit vision or view artifact (scripts/camera-deps-check.js).
 echo "build-qa: camera dependency check (releaseRuntimeClasspath)"
-(cd "$app/android" && GRADLE_USER_HOME="$gradle_home" ./gradlew :nokaru-body-camera:dependencies --configuration releaseRuntimeClasspath --no-daemon --no-configuration-cache -q | node "$app/scripts/camera-deps-check.js")
-(cd "$app/android" && GRADLE_USER_HOME="$gradle_home" ./gradlew :app:dependencies --configuration releaseRuntimeClasspath --no-daemon --no-configuration-cache -q | node "$app/scripts/camera-deps-check.js" --app)
+(cd "$app/android" && GRADLE_USER_HOME="$gradle_home" ./gradlew :nokaru-body-camera:dependencies --configuration releaseRuntimeClasspath --no-daemon --no-configuration-cache "${gradle_caps[@]}" -q | node "$app/scripts/camera-deps-check.js")
+(cd "$app/android" && GRADLE_USER_HOME="$gradle_home" ./gradlew :app:dependencies --configuration releaseRuntimeClasspath --no-daemon --no-configuration-cache "${gradle_caps[@]}" -q | node "$app/scripts/camera-deps-check.js" --app)
+
+# The scope's peak memory, for the record (cgroup v2; page cache included).
+peak_file="/sys/fs/cgroup$(cut -d: -f3- /proc/self/cgroup)/memory.peak"
+[ ! -r "$peak_file" ] || echo "build-qa: peak memory of this build's cgroup: $(( $(cat "$peak_file") / 1048576 )) MiB"
+

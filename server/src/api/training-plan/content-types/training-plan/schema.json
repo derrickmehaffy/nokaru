@@ -1,0 +1,94 @@
+{
+  "kind": "collectionType",
+  "collectionName": "training_plans",
+  "info": {
+    "singularName": "training-plan",
+    "pluralName": "training-plans",
+    "displayName": "Training plan",
+    "description": "A user's own training plan, built on the web and run on the phone (training-plans.md). At most one live plan per owner is active; revision is the server's."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {
+    "i18n": {
+      "localized": false
+    }
+  },
+  "attributes": {
+    "clientId": {
+      "type": "string",
+      "required": true,
+      "unique": true,
+      "column": {
+        "unique": true
+      },
+      "maxLength": 36
+    },
+    "owner": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::end-users.user"
+    },
+    "name": {
+      "type": "string",
+      "required": true,
+      "maxLength": 60
+    },
+    "source": {
+      "type": "enumeration",
+      "enum": [
+        "scratch",
+        "template",
+        "copy"
+      ],
+      "required": true
+    },
+    "templateId": {
+      "type": "string",
+      "maxLength": 64
+    },
+    "weeks": {
+      "type": "integer",
+      "required": true,
+      "min": 1,
+      "max": 24
+    },
+    "days": {
+      "type": "json",
+      "required": true
+    },
+    "weekdays": {
+      "type": "json"
+    },
+    "lighterWeeks": {
+      "type": "json"
+    },
+    "weekSets": {
+      "type": "json"
+    },
+    "active": {
+      "type": "boolean",
+      "default": false,
+      "required": true
+    },
+    "revision": {
+      "type": "integer",
+      "default": 1,
+      "required": true,
+      "min": 1
+    },
+    "deletedAt": {
+      "type": "datetime"
+    }
+  },
+  "indexes": [
+    {
+      "name": "training_plans_sync_cursor_idx",
+      "columns": [
+        "updated_at",
+        "document_id"
+      ]
+    }
+  ]
+}

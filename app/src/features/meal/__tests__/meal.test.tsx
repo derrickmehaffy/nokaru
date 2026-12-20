@@ -15,6 +15,7 @@ import { mealEntries, outbox, savedMeals } from '@/data/schema';
 import { resetSyncRuntime, syncAll } from '@/data/sync';
 import { createFakeServer, type FakeServer } from '@/data/__tests__/fakeServer';
 import { TodayScreen } from '@/features/today/TodayScreen';
+import * as todayLogic from '@/features/today/logic';
 import { usePendingDelete } from '@/features/today/pendingDelete';
 import { readStash } from '@/features/meal/logic';
 import { useAppConfig } from '@/features/appConfig/appConfig';
@@ -78,7 +79,7 @@ const TZ = 'America/Los_Angeles';
 const TODAY = '2026-11-28';
 const at = (hhmm: string, date = TODAY) => Date.parse(`${date}T${hhmm}:00-08:00`);
 
-// The fictional sample user (constraints.md): 1,550 kcal, 125 g protein.
+// The fictional sample user: 1,350 kcal, 120 g protein.
 const SAM_PROFILE: Profile = {
   documentId: 'prof1',
   updatedAt: '2026-11-28T12:00:00.000Z',
@@ -86,8 +87,8 @@ const SAM_PROFILE: Profile = {
   birthDate: '1968-11-23',
   formulaBasis: 'average',
   activityLevel: 'sedentary',
-  startWeightKg: 88,
-  goalWeightKg: 70,
+  startWeightKg: 72,
+  goalWeightKg: 68,
   startDate: '2026-11-28',
   calorieTarget: null,
   proteinTargetG: null,
@@ -183,7 +184,7 @@ describe('meal detail', () => {
     const id = await seedMeal({ items: SANDWICH, calories: 620, proteinG: 32 });
     await renderRouter(routes, { initialUrl: '/' });
     await screen.findByTestId('today');
-    expect(screen.getByLabelText('930 kcal left')).toBeOnTheScreen();
+    expect(screen.getByLabelText('730 kcal left')).toBeOnTheScreen();
     await fireEvent.press(screen.getByRole('button', { name: /^Turkey sandwich and chips/ }));
     await screen.findByTestId('meal-detail');
     expect(screen.getByTestId('total-kcal')).toHaveTextContent('620');
@@ -194,7 +195,7 @@ describe('meal detail', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
 
     await screen.findByTestId('today');
-    expect(await screen.findByLabelText('890 kcal left')).toBeOnTheScreen();
+    expect(await screen.findByLabelText('690 kcal left')).toBeOnTheScreen();
     expect(row(id)).toMatchObject({ calories: 660, proteinG: 32 });
     expect(row(id).items?.[0]).toMatchObject({ name: 'Turkey sandwich', calories: 500 });
   });
@@ -1519,4 +1520,97 @@ describe('"About how much?" on guessed items (portion-questions.md)', () => {
     await screen.findByTestId('today');
     expect(screen.queryByText(/item to check/)).toBeNull();
   });
+});
+
+describe('Food memory: a row using your numbers (food-memory.md §4)', () => {
+  const MEMORY = { from: 'edit', date: '2026-03-04', estimate: { calories: 400, proteinG: 25 } };
+  const REMEMBERED = [{ ...SANDWICH[0]!, memory: MEMORY }, SANDWICH[1]!] as unknown as typeof SANDWICH;
+
+  async function seedRemembered() {
+    const id = await seedMeal({ items: REMEMBERED, calories: 620, proteinG: 32 });
+    await sync();
+    return id;
+  }
+
+  it('says where the numbers came from, under that row only', async () => {
+    const id = await seedRemembered();
+    await openMeal(id);
+    expect(screen.getByTestId('memory-note-0')).toHaveTextContent(/Using your numbers from Mar 4/);
+    expect(screen.queryByTestId('memory-note-1')).toBeNull();
+  });
+
+  it('one tap on Use estimate saves the model numbers, not as a hand fix, with memoryDeclined', async () => {
+    const id = await seedRemembered();
+    await openMeal(id);
+    await fireEvent.press(screen.getByRole('button', { name: 'Turkey sandwich: use the estimate, 400 kcal, instead of your numbers' }));
+    await waitFor(() => expect(row(id)).toMatchObject({ calories: 560, proteinG: 27 }));
+    expect(row(id).items?.[0]).toEqual({ name: 'Turkey sandwich', portion: 'Deli, wheat, cheese, mayo', calories: 400, proteinG: 25, memoryDeclined: true });
+    await waitFor(() => expect(screen.queryByTestId('memory-note-0')).toBeNull());
+    await sync();
+    const sent = (mealPuts().at(-1)!.items as Record<string, unknown>[])[0]!;
+    expect(sent).toMatchObject({ calories: 400, proteinG: 25, memoryDeclined: true });
+    expect(sent).not.toHaveProperty('memory');
+    expect(sent).not.toHaveProperty('fixed');
+  });
+
+  it('with other unsaved edits, Use estimate waits for Save', async () => {
+    const id = await seedRemembered();
+    await openMeal(id);
+    await fireEvent.changeText(screen.getByLabelText('Potato chips, calories'), '150');
+    await fireEvent.press(screen.getByRole('button', { name: /Turkey sandwich: use the estimate/ }));
+    expect(row(id).items?.[0]).toMatchObject({ calories: 460 });
+    expect(screen.getByTestId('total-kcal')).toHaveTextContent('550');
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(row(id)).toMatchObject({ calories: 550 }));
+    expect(row(id).items?.[0]).toMatchObject({ calories: 400, memoryDeclined: true });
+  });
+
+  it('changing the row by hand drops the line, and the save drops the note', async () => {
+    const id = await seedRemembered();
+    await openMeal(id);
+    await fireEvent.changeText(screen.getByLabelText('Turkey sandwich, calories'), '500');
+    expect(screen.queryByTestId('memory-note-0')).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(row(id).items?.[0]).toMatchObject({ calories: 500, fixed: 'hand' }));
+    expect(row(id).items?.[0]).not.toHaveProperty('memory');
+  });
+
+  it('Today says quietly that an item uses your numbers', async () => {
+    await seedRemembered();
+    await renderRouter(routes, { initialUrl: '/' });
+    await screen.findByTestId('today');
+    const card = screen.getByRole('button', { name: /^Turkey sandwich and chips/ });
+    expect(within(card).getByText(/1 item uses your numbers/)).toBeOnTheScreen();
+  });
+});
+
+// QA 1's mutant on #660: a failed delete on Today brings the row back
+it('a delete from the meal detail that fails when the Undo window ends brings the row back on Today (#660)', async () => {
+  const id = await seedMeal({ items: SANDWICH, calories: 620, description: 'Toast and jam' });
+  const del = jest.spyOn(todayLogic, 'deleteMeal').mockRejectedValueOnce(new Error('disk full'));
+  const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+  await renderRouter(routes, { initialUrl: '/' });
+  await screen.findByTestId('today');
+  await fireEvent.press(screen.getByRole('button', { name: /^Toast and jam/ }));
+  await screen.findByTestId('meal-detail');
+  jest.useFakeTimers();
+  try {
+    await fireEvent.press(screen.getByRole('button', { name: 'Delete meal' }));
+    await screen.findByTestId('today');
+    expect(screen.getByText('Meal deleted')).toBeOnTheScreen();
+    expect(screen.queryByText('Toast and jam')).toBeNull();
+    await act(async () => {
+      jest.advanceTimersByTime(10_100);
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(del).toHaveBeenCalledWith(expect.anything(), id);
+    expect(screen.getByText('Toast and jam')).toBeOnTheScreen();
+    expect(row(id).deletedAt).toBeNull();
+  } finally {
+    jest.useRealTimers();
+    del.mockRestore();
+    warn.mockRestore();
+  }
 });

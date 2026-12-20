@@ -121,7 +121,35 @@ export interface ConsentView {
   writeOffered?: boolean;
   /** The gym connector's screen (mcp-live-gym.md §7): its own wording, and its one area, none by default. */
   connector?: 'main' | 'gym';
+  /** A plain consent (mcp-one-connector.md §2): no choices; what Claude starts with, and where it's changed. */
+  plain?: boolean;
 }
+
+/**
+ * The plain consent (mcp-one-connector.md §2): no choices. It says what Claude starts able to see
+ * (read on the everyday areas, no changes), that Health Connect numbers stay off, and that the app's
+ * Settings › Claude access changes it. Allow and Don't allow have the same size.
+ */
+const plainConsentPage = (t: T, v: ConsentView, vars: Record<string, string>, policy: string) =>
+  page(
+    200,
+    t('consent.plain.title', vars),
+    `<h1>${escape(t('consent.plain.title', vars))}</h1>
+${v.clientName ? `<p>${escape(t(v.verified ? 'consent.calledItself' : 'consent.unverified', vars))}</p>` : ''}
+<p>${escape(t('consent.plain.settings', vars))}</p>
+<p>${escape(t('consent.plain.starts', vars))}</p>
+<p>${escape(t('consent.plain.healthConnect', vars))}</p>
+<p>${escape(t('consent.redirect', vars))}</p>
+${v.loopbackOnly ? `<p class="warn">${escape(t('consent.loopbackWarning', vars))}</p>` : ''}
+<p>${escape(t('consent.destination', vars))}</p>
+<p>${escape(t('consent.noSale', vars))}</p>
+<p>${escape(t('consent.withdraw', vars))}</p>
+<form method="post" action="${escape(v.action)}">${hiddenFields(v.fields)}
+<div class="row"><button class="secondary" type="submit" name="decision" value="deny">${escape(t('consent.deny', vars))}</button>
+<button class="primary" type="submit" name="decision" value="allow">${escape(t('consent.allow', vars))}</button></div></form>
+<p>${policy.replace(/^ · /, '')}</p>`,
+    [v.redirectOrigin]
+  );
 
 /**
  * The gym connector's consent (mcp-live-gym.md §7): it names the connector, says what it can and
@@ -178,7 +206,15 @@ const areaChoice = (t: T, a: ConsentArea, writeOffered: boolean) => {
   const radios = levels
     .map((l) => `<label class="check"><input type="radio" name="${escape(areaField(a))}" value="${l}"${l === 'read' ? ' checked' : ''}><span>${escape(t(`consent.level.${l}` as CopyKey))}</span></label>`)
     .join('');
-  return `<fieldset><legend><strong>${escape(a.label)}</strong></legend>${radios}</fieldset>`;
+  const line = writeOffered && a.highest === 'write' && a.writeLine ? `<p>${escape(a.writeLine)}</p>` : '';
+  return `<fieldset><legend><strong>${escape(a.label)}</strong></legend>${line}${radios}</fieldset>`;
+};
+
+/** The areas' own write lines (ConsentArea.writeLine), after the write wording: what else write allows. */
+const writeLines = (t: T, plain: ConsentArea[], vars: Record<string, string>) => {
+  const lines = plain.filter((a) => a.highest === 'write' && a.writeLine);
+  if (lines.length === 0) return '';
+  return `<p>${escape(t('consent.writeAlso', vars))}</p><ul>${lines.map((a) => `<li>${escape(a.label)}: ${escape(a.writeLine as string)}</li>`).join('')}</ul>`;
 };
 
 /**
@@ -200,6 +236,7 @@ ${health.map((a) => healthBox(t, a, vars)).join('\n')}
     write ? `\n<button class="primary" type="submit" name="decision" value="allow_all">${escape(t('consent.allowReadWrite', vars))}</button>` : ''
   }</div>
 ${write ? `<p>${escape(t('consent.write', vars))}</p>` : ''}
+${write ? writeLines(t, plain, vars) : ''}
 <details><summary>${escape(t('consent.advanced', vars))}</summary>
 ${plain.map((a) => areaChoice(t, a, write)).join('\n')}
 <div class="row"><button class="primary" type="submit" name="decision" value="allow_custom">${escape(t('consent.allowChoices', vars))}</button></div>
@@ -215,6 +252,7 @@ export const consentPage = (t: T, v: ConsentView) => {
   const vars = { client: v.clientHost, resource: v.resourceName, redirectHost: v.redirectHost, name: v.clientName ?? '' };
   const policy = v.privacyPolicyUrl && /^https:\/\//.test(v.privacyPolicyUrl) ? ` · <a href="${escape(v.privacyPolicyUrl)}" rel="noopener">${escape(t('consent.privacyPolicy'))}</a>` : '';
   if (v.connector === 'gym') return gymConsentPage(t, v, vars, policy);
+  if (v.plain) return plainConsentPage(t, v, vars, policy);
   return page(
     200,
     t('consent.title', vars),

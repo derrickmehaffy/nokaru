@@ -4,7 +4,7 @@
  * swap is its own exercise; the first session of an exercise and a tie are never a best.
  */
 import { Stack } from 'expo-router';
-import { renderRouter, screen } from 'expo-router/testing-library';
+import { fireEvent, renderRouter, screen, within } from 'expo-router/testing-library';
 import type { Profile } from '@nokaru/shared';
 
 import HistoryDayRoute from '@/app/history/[date]';
@@ -130,5 +130,27 @@ describe('the badge', () => {
     expect(screen.getByTestId('review-pb-leg-press')).toHaveTextContent(/Personal best/);
     expect(screen.getByTestId('review-pb-leg-press').props.accessibilityLabel).toBe('Personal best');
     expect(screen.queryByTestId('review-pb-chest-press')).toBeNull();
+  });
+});
+
+// Share a personal best (#573; PM 2026-12-18): from the review's personal-best row; the sheet covers
+// the screen, never just the exercise's card (QA 2 on #910)
+describe('sharing a personal best', () => {
+  it('Share sits on the best only, and opens at screen level with the lift, the best set (stored figure first) and the day', async () => {
+    await renderRouter(routes, { initialUrl: '/history/session/e1000000-0000-4000-8000-000000000002' });
+    await screen.findByTestId('session-review');
+    const card = screen.getByTestId('review-exercise-leg-press');
+    expect(within(card).getByRole('button', { name: /^Share your personal best on .+ as an image$/ })).toBeOnTheScreen();
+    expect(within(screen.getByTestId('review-exercise-chest-press')).queryByTestId('pb-share')).toBeNull();
+    await fireEvent.press(within(card).getByTestId('pb-share'));
+    const sheet = await screen.findByTestId('share-pb-panel');
+    const inside = (node: { parent: unknown } | null, root: unknown): boolean => (node ? node === root || inside(node.parent as { parent: unknown } | null, root) : false);
+    expect(inside(sheet as never, card)).toBe(false);
+    const image = within(sheet).getByTestId('pb-share-card');
+    expect(image).toHaveTextContent(/New personal best/);
+    expect(within(sheet).getByTestId('pb-share-set')).toHaveTextContent(/^110 lb × \d+ reps$/);
+    expect(image).toHaveTextContent(/Wed, Nov 25/);
+    expect(image).not.toHaveTextContent(/kcal|body|weigh/i);
+    expect(within(sheet).getByTestId('share-pb-go')).toBeOnTheScreen();
   });
 });

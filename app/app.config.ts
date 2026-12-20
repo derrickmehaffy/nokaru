@@ -144,7 +144,10 @@ export const BLOCKED_PERMISSIONS = [
  *   log box's mic. On-device recognition only: the audio never leaves the phone;
  * - GPS distance (1.6): fine and coarse location (the user picks precise or approximate, while in
  *   use only), and a foreground service of type location (modules/nokaru-rest-countdown declares
- *   the same; pinned here so a release can't gain or lose one quietly).
+ *   the same; pinned here so a release can't gain or lose one quietly);
+ * - POST_PROMOTED_NOTIFICATIONS: the gym session card's Android 16 Live Update (Research 38 item 2,
+ *   modules/nokaru-rest-countdown): an install-time permission that only lets the ongoing card ask
+ *   to be promoted (the status-bar chip, the always-on display). No new data, no new action.
  */
 export const ANDROID_PERMISSIONS = [
   'android.permission.SCHEDULE_EXACT_ALARM',
@@ -153,6 +156,7 @@ export const ANDROID_PERMISSIONS = [
   'android.permission.ACCESS_COARSE_LOCATION',
   'android.permission.FOREGROUND_SERVICE',
   'android.permission.FOREGROUND_SERVICE_LOCATION',
+  'android.permission.POST_PROMOTED_NOTIFICATIONS',
 ] as const;
 
 
@@ -169,13 +173,13 @@ const config: ExpoConfig = {
   slug: 'nokaru',
   scheme: 'nokaru',
   // versionCode must rise for every APK that installs over the last one (0.1.0-proto shipped 1.0.0, code 1); versionName rises too.
-  version: '1.7.0',
+  version: '1.9.4',
   orientation: 'default',
   icon: './assets/nokaru-icon-1024.png',
   userInterfaceStyle: 'automatic',
   android: {
     package: 'app.nokaru',
-    versionCode: 10700,
+    versionCode: 10904,
     adaptiveIcon: {
       foregroundImage: './assets/nokaru-icon-foreground-1024.png',
       monochromeImage: './assets/nokaru-icon-monochrome-1024.png',
@@ -197,6 +201,8 @@ const config: ExpoConfig = {
     // prebuild, never released (plugins/withQaBuildType.js)
     './plugins/withQaBuildType',
     './plugins/withNetworkSecurity',
+    // The share card's provider serves only the cache's share/ folder (expo-sharing's own paths are wider)
+    './plugins/withSharePaths',
     // Launcher app shortcuts (long-press the icon): Log food, Log weight, Start workout
     './plugins/withAppShortcuts',
     // The "Nokaru: quick log" home and cover-screen widget (react-native-android-widget, with our

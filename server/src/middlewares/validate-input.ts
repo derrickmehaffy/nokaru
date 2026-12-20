@@ -1,10 +1,14 @@
 import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
+import createError from 'http-errors';
 import { z } from 'zod';
 
-import { acquireLocalLock, sharedLockInTransaction } from '../lib/owner-lock';
+import { RECORD_DATE_FIELDS, dateWindow, inDateWindow } from '../lib/date-window';
+import { GYM_ROW_LOCK, acquireLocalLock, rowLockKey, sharedLockInTransaction } from '../lib/owner-lock';
+import { verifiedNotes } from '../lib/food-memory';
 import { labelRows, limitAmountGuesses, mergeItems, nutrientsOffLabel, removedAfter, tidyItem, type Item, type PerServing } from '../lib/item-merge';
-import { GymPlates, sortedPlates, UserRecipeInput, ActivitySessionInput, WorkoutSessionPatches, activityIssues, MyFoodInput, CheckInInput, Correction, DailyStepsInput, WaterEntryInput, DayOffInput, IsoDateTime, MealEntryInput, SavedMealInput, WeightEntryInput, WorkoutSessionInput, GymInput, SleepNightInput, sleepIssues, BodyMeasurementInput, bodyIssues, sessionRepeatIssues, USER_RECIPE_LIMITS } from '../shared/schemas';
+import { GymPlates, sortedPlates, UserRecipeInput, ActivitySessionInput, WorkoutSessionPatches, activityIssues, MyFoodInput, CheckInInput, Correction, DailyStepsInput, WaterEntryInput, DayOffInput, DayTagInput, IsoDateTime, MealEntryInput, SavedMealInput, WeightEntryInput, WorkoutSessionInput, GymInput, SleepNightInput, sleepIssues, BodyMeasurementInput, bodyIssues, KeptLiftInput, sessionRepeatIssues, USER_RECIPE_LIMITS, pruneSupersets, supersetLiftsNotDone, type SessionSuperset } from '../shared/schemas';
+import { PLAN_CONTENT_FIELDS, TrainingPlanFieldsSchema, planIssues } from '../shared/gym/plans';
 import { plainText } from '../services/off';
 
 /** The shared contract schema of each per-user type's input. */
@@ -13,8 +17,10 @@ const INPUTS: Record<string, z.ZodObject> = {
   'api::weight-entry.weight-entry': WeightEntryInput,
   'api::saved-meal.saved-meal': SavedMealInput,
   'api::day-off.day-off': DayOffInput,
+  'api::day-tag.day-tag': DayTagInput,
   'api::sleep-night.sleep-night': SleepNightInput,
   'api::body-measurement.body-measurement': BodyMeasurementInput,
+  'api::kept-lift.kept-lift': KeptLiftInput,
   'api::workout-session.workout-session': WorkoutSessionInput,
   'api::gym.gym': GymInput,
   'api::check-in.check-in': CheckInInput,
@@ -23,6 +29,8 @@ const INPUTS: Record<string, z.ZodObject> = {
   'api::my-food.my-food': MyFoodInput,
   'api::activity-session.activity-session': ActivitySessionInput,
   'api::user-recipe.user-recipe': UserRecipeInput,
+  // training-plans.md §2: the plain fields; the whole-plan rules are planIssues, below
+  'api::training-plan.training-plan': TrainingPlanFieldsSchema,
 };
 
 const MY_FOOD = 'api::my-food.my-food';
@@ -44,6 +52,9 @@ const checkSleep = (row: Record<string, unknown>) => {
   const [issue] = sleepIssues(row);
   if (issue) refuse(issue.code, issue.path[0], issue.message);
 };
+const DAY_TAG = 'api::day-tag.day-tag';
+/** day-tags.md §2: the date and key are fixed at create; untagging is a tombstone. */
+const DAY_TAG_FIXED = ['localDate', 'tag'] as const;
 const BODY = 'api::body-measurement.body-measurement';
 /** The body fields its cross-field rules read (body-measurements.md §1). */
 const BODY_RULE_FIELDS = ['localDate', 'measuredAt', 'waistCm', 'hipsCm', 'chestCm', 'armCm', 'thighCm', 'armSide'] as const;
@@ -54,19 +65,32 @@ const checkBody = (row: Record<string, unknown>) => {
 };
 const SESSION = 'api::workout-session.workout-session';
 /**
- * eased-sets.md §1: a warm-up is never eased. `eased` is cleared on one, never refused, because older
- * apps send it back unchanged and their user may mark that set as a warm-up.
+ * A set's marks the server keeps consistent, clearing (never refusing), because older apps send a
+ * set back unchanged and their user may make it a warm-up or untick it:
+ * - eased-sets.md §1: a warm-up is never eased;
+ * - gym.md "Set effort and tags" (#950): a warm-up carries no `effort` or `tag`, and a set that isn't
+ *   done carries no `effort`.
  */
-const clearEasedWarmups = (row: Record<string, unknown>) => {
+export const clearEasedWarmups = (row: Record<string, unknown>) => {
   if (!Array.isArray(row.sets)) return;
   row.sets = (row.sets as Array<Record<string, unknown>>).map((set) => {
-    if (set?.warmup !== true || !('eased' in set)) return set;
-    const { eased: _eased, ...rest } = set;
-    return rest;
+    if (!set || typeof set !== 'object') return set;
+    const drop = set.warmup === true ? ['eased', 'effort', 'tag'] : set.done !== true ? ['effort'] : [];
+    if (!drop.some((k) => k in set)) return set;
+    return Object.fromEntries(Object.entries(set).filter(([k]) => !drop.includes(k)));
   });
 };
 /** The session fields gym-repeats.md §1's rules read; clientId is fixed at create. */
-const SESSION_REPEAT_FIELDS = ['clientId', 'repeatOf', 'routineId', 'routineName'] as const;
+const SESSION_REPEAT_FIELDS = ['clientId', 'repeatOf', 'routineId', 'routineName', 'planId', 'planDay', 'planRevision', 'planWeekNo'] as const;
+const PLAN = 'api::training-plan.training-plan';
+/** training-plans.md §2: the fields the whole-plan rules read, on a create or a PUT merged with the stored row. */
+const PLAN_RULE_FIELDS = ['source', 'templateId', 'weekdays', ...PLAN_CONTENT_FIELDS] as const;
+/** training-plans.md §2: the whole-plan rules' 400, naming the fields only. */
+const checkPlan = (plan: Record<string, unknown>) => {
+  const list = (v: unknown) => (Array.isArray(v) ? v : []);
+  const issues = planIssues({ ...plan, lighterWeeks: list(plan.lighterWeeks), weekSets: list(plan.weekSets), days: list(plan.days), templateId: plan.templateId ?? null } as never);
+  if (issues.length > 0) throw new errors.ValidationError('Invalid input', { issues: issues.map((i) => ({ ...i, code: 'custom' })) });
+};
 /** gym-repeats.md §1: the first rule a session's repeat fields break, as its 400. Messages name the field only. */
 const checkSessionRepeat = (row: Record<string, unknown>) => {
   const [issue] = sessionRepeatIssues(row);
@@ -105,6 +129,13 @@ const refuse = (code: string, path: string, message: string): never => {
   throw new errors.ValidationError('Invalid input', { code, issues: [{ path: [path], message, code: 'custom' }] });
 };
 
+/** supersets.md §3: every id of a sent group has a done working set in `sets` (one code for the rule). */
+const checkSupersets = (groups: unknown, sets: unknown) => {
+  if (!Array.isArray(groups) || groups.length === 0) return;
+  const bad = supersetLiftsNotDone(groups as SessionSuperset[], Array.isArray(sets) ? sets : []);
+  if (bad.length > 0) refuse('superset_lift_not_done', `supersets.${bad[0]}.exerciseIds`, 'Each lift in a superset has a done working set');
+};
+
 /** 400 with the activity rules' issues (they name the field, never the value). */
 const failIssues = (issues: ReturnType<typeof activityIssues>) => {
   if (issues.length > 0) throw new errors.ValidationError('Invalid input', { issues });
@@ -132,10 +163,29 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
     ...(config.uid === MEAL ? { correction: Correction.nullable().optional() } : {}),
     // activity.md §2: heart-rate patches, write-only, applied to the stored arrays
     ...(config.uid === SESSION ? WorkoutSessionPatches : {}),
+    // gym.md `setsRev`: the sets revision the client last saw, write-only, checked with `sets` only
+    ...(config.uid === SESSION ? { ifSetsRev: z.int().min(0).max(1_000_000_000).optional() } : {}),
     // user-recipes.md §3: write-only, read by recipe-estimate, never stored
     ...(config.uid === USER_RECIPE ? { reestimate: z.literal(true).optional() } : {}),
   });
   const hasItems = ITEM_TOTALS.has(config.uid);
+
+  /**
+   * The record date being **set** must be within a year of today (lib/date-window.ts): on a create,
+   * or an update that changes it. Edits and tombstones of existing old rows always pass.
+   */
+  const checkDates = async (ctx: Ctx, data: Record<string, unknown>, isCreate: boolean) => {
+    for (const field of RECORD_DATE_FIELDS) {
+      const value = data[field];
+      if (typeof value !== 'string' || inDateWindow(value)) continue;
+      if (!isCreate) {
+        const row = await ownRow(ctx, [field]);
+        if (row && row[field] === value) continue;
+      }
+      const { from, to } = dateWindow();
+      refuse('date_out_of_range', field, `Must be between ${from} and ${to}`);
+    }
+  };
 
   /** The stored items (and a meal's servings and removed names) of the caller's own row, for the §E merge; none when it isn't theirs. */
   const storedRow = async (ctx: Ctx): Promise<{ items: Item[] | null; servings: number; removedItems?: unknown } | null> => {
@@ -154,6 +204,15 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
    * a new label row from a food keeps the food's own values, exactly as printed. One owner-scoped
    * query; any other id (another user's, a deleted one, unknown) is simply not in the map.
    */
+  /** food-memory.md §4: a create's `memory` notes, kept only where the match reproduces them. */
+  const notesChecked = async (ctx: Ctx, items: Item[]): Promise<Item[]> => {
+    const user = ctx.state?.user?.documentId;
+    if (!items.some((i) => i.memory) || typeof user !== 'string') return items.map(({ memory: _m, ...rest }) => rest as Item);
+    const owner = (await strapi.db.query('plugin::end-users.user').findOne({ where: { documentId: user }, select: ['id'] })) as { id: number } | null;
+    if (!owner) return items.map(({ memory: _m, ...rest }) => rest as Item);
+    return (await verifiedNotes(strapi, owner.id, items as never)) as unknown as Item[];
+  };
+
   const ownFoods = async (ctx: Ctx, items: Item[]): Promise<Map<string, PerServing>> => {
     const ids = [...new Set(items.filter((i) => i.fixed === 'label' && typeof i.food === 'string').map((i) => i.food as string))];
     const user = ctx.state?.user?.documentId;
@@ -202,6 +261,25 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
    * - `sets[].doneAt` and `sets[].hr`: the set with the same `exerciseId` and `setIndex`, only while
    *   the sent set is still done (an un-tick by an old app drops them).
    */
+  /**
+   * supersets.md §3, under the session's lock: a sent `supersets` is checked against the sets as they
+   * will be stored (the sent ones, else the stored ones), 400 `superset_lift_not_done`. Sets sent
+   * without `supersets` keep the stored groups, pruned against the new sets: never refused (QA 3 on
+   * #1056), so an older app's PUT always goes through.
+   */
+  const supersetRules = async (ctx: Ctx, kept: Record<string, unknown>, sent: ReadonlySet<string>) => {
+    if (sent.has('supersets')) {
+      if (!Array.isArray(kept.supersets)) return;
+      const sets = Array.isArray(kept.sets) ? kept.sets : ((await ownRow(ctx, ['sets']))?.sets ?? []);
+      checkSupersets(kept.supersets, Array.isArray(sets) ? sets : []);
+      return;
+    }
+    if (!Array.isArray(kept.sets)) return;
+    const row = await ownRow(ctx, ['supersets']);
+    if (!row || !Array.isArray(row.supersets)) return;
+    kept.supersets = pruneSupersets(row.supersets, kept.sets as Array<Record<string, unknown>>);
+  };
+
   const keepSessionExtras = async (ctx: Ctx, raw: Record<string, unknown>, kept: Record<string, unknown>) => {
     const omits = (list: unknown, i: number, key: string) => {
       const item = Array.isArray(list) ? list[i] : undefined;
@@ -211,8 +289,10 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
     const sets = Array.isArray(kept.sets) ? (kept.sets as Array<Record<string, unknown>>) : null;
     const needCardio = !!blocks?.some((b, i) => omits(raw.cardio, i, 'enrichment') || omits(raw.cardio, i, 'startedAt') || mayKeepTotal(b.enrichment));
     const SET_KEPT = ['doneAt', 'hr'];
-    // eased-sets.md §2: `eased` is kept whether or not the set is done
-    const needSets = !!sets?.some((set, i) => (set.done === true && SET_KEPT.some((key) => omits(raw.sets, i, key))) || omits(raw.sets, i, 'eased'));
+    // eased-sets.md §2 and #950: `eased`, `effort` and `tag` are kept whether or not the set is done
+    // (the warm-up and not-done rules clear them after)
+    const MARKS = ['eased', 'effort', 'tag'];
+    const needSets = !!sets?.some((set, i) => (set.done === true && SET_KEPT.some((key) => omits(raw.sets, i, key))) || MARKS.some((key) => omits(raw.sets, i, key)));
     if (!needCardio && !needSets) return;
     const row = await ownRow(ctx, ['cardio', 'sets']);
     if (!row) return;
@@ -235,6 +315,7 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
         const out = { ...set };
         if (set.done === true) for (const key of SET_KEPT) if (omits(raw.sets, i, key) && before[key] != null) out[key] = before[key];
         if (omits(raw.sets, i, 'eased') && typeof before.eased === 'boolean') out.eased = before.eased;
+        for (const key of ['effort', 'tag']) if (omits(raw.sets, i, key) && typeof before[key] === 'string') out[key] = before[key];
         return out;
       });
     }
@@ -300,7 +381,7 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
    */
   const lockedRow = async (ctx: Ctx, purpose: string, work: () => Promise<void>): Promise<void> => {
     if (!(await ownRow(ctx, ['id']))) return work();
-    const key = `${config.uid}:${purpose}:${ctx.params?.id ?? ''}`;
+    const key = rowLockKey(config.uid, purpose, String(ctx.params?.id ?? ''));
     const release = await acquireLocalLock(key);
     try {
       await strapi.db.transaction(async ({ trx }: { trx: never }) => {
@@ -414,11 +495,18 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
         // The server's own estimate, which runs after this, sets them under the code limits
         created.items = limitAmountGuesses(created.items as Item[], { none: true });
         checkItemNutrients(created.items);
+        // food-memory.md §4: a create's notes are re-checked against the memory, never trusted as sent
+        if (config.uid === MEAL) created.items = await notesChecked(ctx, created.items as Item[]);
       }
       if (config.uid === ACTIVITY) failIssues(activityIssues(created));
       if (config.uid === SLEEP) checkSleep(created);
       if (config.uid === BODY) checkBody(created);
       if (config.uid === SESSION) checkSessionRepeat(created);
+      // supersets.md §3: a sent group's lifts each have a done working set
+      if (config.uid === SESSION) checkSupersets(created.supersets, created.sets);
+      // gym.md "Imported sessions": only the import endpoint marks a session imported
+      if (config.uid === SESSION && created.importedFrom != null) refuse('imported_from_import_only', 'importedFrom', 'importedFrom is set by the import only');
+      if (config.uid === PLAN) checkPlan(created);
       if (config.uid === ACTIVITY) checkDistanceSource(created);
       // A food: nutrients only from a label; an empty object is none (my-foods.md §1–§2)
       if (config.uid === MY_FOOD) {
@@ -428,6 +516,8 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
       }
       if (config.uid === USER_RECIPE) plainSource(created);
       if (config.uid === SESSION) clearEasedWarmups(created);
+      // After the types' own rules, so their codes stand (sleep's and body's pre-2010 floor)
+      await checkDates(ctx, created, true);
       body.data = created;
     } else {
       const parsed = update.safeParse(data);
@@ -436,6 +526,10 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
       const kept: Record<string, unknown> = Object.fromEntries(
         Object.entries(parsed.data ?? {}).filter(([key]) => sent.has(key))
       );
+      // gym.md `setsRev`: never stored; checked below only when `sets` is sent
+      const ifSetsRev = kept.ifSetsRev as number | undefined;
+      delete kept.ifSetsRev;
+      await checkDates(ctx, kept, false);
       // activity.md §2: a top-level enrichment without the totalKcal key keeps the stored total
       if ((config.uid === ACTIVITY || config.uid === SESSION) && mayKeepTotal(kept.enrichment)) {
         const stored = await ownRow(ctx, ['enrichment']);
@@ -478,12 +572,20 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
         const next = { ...(stored ?? {}), ...kept };
         if (next.photoKind != null && next.source !== 'photo') refuse('photo_kind_without_photo', 'photoKind', 'photoKind goes with source photo');
       }
-      if (config.uid === GYM_UID && (sent.has('plates') || sent.has('equipment'))) {
-        return lockedRow(ctx, 'plates', async () => {
-          await gymPlatesRules(ctx, kept, sent);
+      // gym.md "Setup notes": a PUT of `setupNotes` takes the gym's row lock too, so Claude's
+      // set_setup_note and its undo (which take it) never interleave with the app's whole-map write
+      if (config.uid === GYM_UID && (sent.has('plates') || sent.has('equipment') || sent.has('setupNotes'))) {
+        return lockedRow(ctx, GYM_ROW_LOCK, async () => {
+          if (sent.has('plates') || sent.has('equipment')) await gymPlatesRules(ctx, kept, sent);
           body.data = kept;
           await next();
         });
+      }
+      // day-tags.md §2: a PUT may resend the stored date and key, never change them
+      if (config.uid === DAY_TAG && DAY_TAG_FIXED.some((key) => sent.has(key))) {
+        const stored = await ownRow(ctx, [...DAY_TAG_FIXED]);
+        const moved = stored ? DAY_TAG_FIXED.find((key) => sent.has(key) && kept[key] !== stored[key]) : undefined;
+        if (moved) refuse('day_tag_fixed', moved, 'Fixed at create');
       }
       // sleep.md §1: the rules across fields, on the row as it will be stored
       if (config.uid === SLEEP && SLEEP_RULE_FIELDS.some((key) => sent.has(key))) {
@@ -501,8 +603,21 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
         const stored = await ownRow(ctx, [...ACTIVITY_RULE_FIELDS]);
         if (stored) failIssues(activityIssues({ ...stored, ...kept }));
       }
+      // training-plans.md §2: the whole-plan rules on the plan as it will be stored, on every PUT
+      // (Security on #833), so a PUT of one field (templateId, weeks) can't break the pair, the keys
+      // or the day cap
+      // A tombstone always goes through (sync.md), whatever the stored plan holds
+      if (config.uid === PLAN && (kept.deletedAt === undefined || kept.deletedAt === null)) {
+        const stored = await ownRow(ctx, [...PLAN_RULE_FIELDS]);
+        if (stored) checkPlan({ ...stored, ...kept });
+      }
       // gym-repeats.md §1: the rules across the repeat fields, on the row as it will be stored. A PUT
       // that omits them keeps them (and doesn't reach this check)
+      // gym.md "Imported sessions": write-once. Left out keeps it; the stored value is fine; anything else is refused
+      if (config.uid === SESSION && sent.has('importedFrom')) {
+        const stored = await ownRow(ctx, ['importedFrom']);
+        if (stored && (stored.importedFrom ?? null) !== (kept.importedFrom ?? null)) refuse('imported_from_fixed', 'importedFrom', 'importedFrom can’t change');
+      }
       if (config.uid === SESSION && SESSION_REPEAT_FIELDS.some((key) => key !== 'clientId' && sent.has(key))) {
         const stored = await ownRow(ctx, [...SESSION_REPEAT_FIELDS]);
         if (stored) checkSessionRepeat({ ...stored, ...kept, clientId: stored.clientId });
@@ -515,13 +630,29 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
         });
       }
       // A gym session's arrays (sent whole, or patched): read and written under the session's lock
-      if (config.uid === SESSION && ['sets', 'cardio', 'setHeartRates', 'cardioEnrichment'].some((key) => sent.has(key))) {
+      if (config.uid === SESSION && ['sets', 'cardio', 'setHeartRates', 'cardioEnrichment', 'supersets'].some((key) => sent.has(key))) {
         if ((sent.has('setHeartRates') || sent.has('cardioEnrichment')) && (sent.has('sets') || sent.has('cardio'))) {
           refuse('heart_rate_patch_with_arrays', 'setHeartRates', 'Heart-rate patches are sent without sets and cardio');
         }
         return lockedSession(ctx, async () => {
+          // gym.md `setsRev`: a PUT that sends `sets` moves the revision; with `ifSetsRev` it must match
+          // the stored one, read under this lock, or nothing is written (409 stale_sets). A heart-rate
+          // patch, cardio or anything else leaves it alone, so the phone's own patch never makes a
+          // later save stale
+          if (sent.has('sets')) {
+            const row = await ownRow(ctx, ['setsRev']);
+            const current = Number(row?.setsRev ?? 0) || 0;
+            // Only on the caller's own row: another id goes on to its 404, never a 409 that would say it exists
+            if (row && ifSetsRev !== undefined && ifSetsRev !== current) {
+              const stale = createError(409, 'This workout changed since', { details: { code: 'stale_sets', field: 'sets', setsRev: current } });
+              stale.name = 'ConflictError';
+              throw stale;
+            }
+            if (row) kept.setsRev = current + 1;
+          }
           await applyHeartRatePatches(ctx, kept);
           if (Array.isArray(kept.cardio) || Array.isArray(kept.sets)) await keepSessionExtras(ctx, data as Record<string, unknown>, kept);
+          await supersetRules(ctx, kept, sent);
           clearEasedWarmups(kept);
           body.data = kept;
           await next();

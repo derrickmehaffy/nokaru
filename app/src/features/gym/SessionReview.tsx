@@ -33,13 +33,18 @@ import { buildReview, clockLabel, reviewCopy, rfmt, setHrText, totalsLine, type 
 import { PbBadge } from './PbBadge';
 import { useRepeatAction } from './RepeatAction';
 import { repeatSourceOf, savedRepeatTitle } from './repeat';
+import { savedPlanTitle, sessionTitle } from './sessionTitle';
+import { savedPlanDay } from './trainingPlans';
 import { pbCopy, personalBests, strengthSessions } from './personalBest';
 import { sessionById } from './reviewData';
 import { nextTimeLines, strengthRows, type NextTimeLine } from './reviewNextTime';
 import { setSessionEffort } from './sessionEffort';
 import { SessionEdit } from './SessionEdit';
 import { SessionMusclesCard } from './SessionMuscles';
+import { StaleEditCard } from './StaleEditCard';
 import { GymButton } from './ui';
+import { bestSetOf, SharePbButton, SharePbSheet } from '@/features/share/SharePb';
+import { spokenText } from '@/units/display';
 
 /**
  * The gym session review: shown after Finish, and from a gym day in History. Built from the saved
@@ -63,12 +68,14 @@ export function SessionReview({ db, clientId, onDone }: { db: Db; clientId: stri
   // The exercises this session set a personal best on (against every earlier session)
   const pbs = useLive(() => personalBests(strengthSessions(db)).get(clientId) ?? new Set<string>(), [db, clientId], ['workout_sessions']);
   // "Next time" per lift: the gym day's hint, with this session as last time (read-only)
-  const next = useLive(() => (row ? nextTimeLines(row, strengthRows(db)) : new Map<string, NextTimeLine>()), [db, row], ['workout_sessions']);
+  const next = useLive(() => (row ? nextTimeLines(row, strengthRows(db), savedPlanDay(db, row)) : new Map<string, NextTimeLine>()), [db, row], ['workout_sessions', 'training_plans']);
   const column = { width: '100%' as const, maxWidth: wide ? 720 : undefined, alignSelf: 'center' as const };
   const units = useProfile((s) => s.profile?.units) ?? 'imperial';
   const effortOn = useAppConfig((c) => c.sessionEffort);
   const repeat = useRepeatAction(db, row);
   const [editing, setEditing] = useState(false);
+  // Share a personal best (#573): the sheet is rendered last, over the screen (QA 2 on #910)
+  const [sharingPb, setSharingPb] = useState<{ exerciseId: string; name: string } | null>(null);
   // Heart rate (design goal 6): this session read at once when the reads are held (the band may have
   // synced since). Health Connect's sheet is never opened from here on its own (UX audit): right after
   // Finish (onDone) the WorkoutReadsAsk line offers it, and from History nothing is asked.
@@ -101,7 +108,7 @@ export function SessionReview({ db, clientId, onDone }: { db: Db; clientId: stri
       ? rfmt('time.range', { start, end: clockLabel(r.endedAt, tz, h24), min: r.minutes })
       : rfmt('time.open', { start });
   const where = gym?.kind === 'live' ? rfmt('at.gym', { gym: gym.name }) : gym?.kind === 'removed' ? reviewCopy['at.removed'] : null;
-  const eyebrow = [longDay(r.localDate), savedRepeatTitle(row, source) ?? rfmt('eyebrow.session', { n: r.sequenceNo, week: r.week })].join(' · ');
+  const eyebrow = [longDay(r.localDate), savedRepeatTitle(row, source) ?? sessionTitle({ ...row, plan: savedPlanTitle(row, savedPlanDay(db, row)) })].join(' · ');
   let n = 0;
 
   // The same screen in its edit state (the row stays live behind it, so Save shows at once here)
@@ -122,6 +129,9 @@ export function SessionReview({ db, clientId, onDone }: { db: Db; clientId: stri
           {row.enrichment && hasNumbers(row.enrichment) ? <EnrichmentLine e={localEnrichment(row.enrichment)} units={units} /> : null}
         </View>
 
+        {/* An Edit sets save refused because the sets changed since (staleEdits.ts): never written over */}
+        {finished && !r.walkOnly ? <StaleEditCard db={db} row={row} tz={tz} h24={h24} onEdit={() => setEditing(true)} /> : null}
+
         {/* Just finished: the one line on why before Health Connect's sheet; never from History */}
         {onDone && finished ? <WorkoutReadsAsk onAsked={() => setAsked((n) => n + 1)} /> : null}
 
@@ -137,6 +147,7 @@ export function SessionReview({ db, clientId, onDone }: { db: Db; clientId: stri
             item={item}
             n={item.kind === 'cardio' ? 0 : ++n}
             pb={item.kind === 'exercise' && pbs.has(item.exerciseId)}
+            onSharePb={item.kind === 'exercise' ? () => setSharingPb({ exerciseId: item.exerciseId, name: item.name }) : undefined}
             next={item.kind === 'exercise' ? (next.get(item.exerciseId) ?? null) : null}
           />
         ))}
@@ -159,11 +170,14 @@ export function SessionReview({ db, clientId, onDone }: { db: Db; clientId: stri
         ) : null}
       </ScrollView>
       {repeat.sheet}
+      {sharingPb && bestSetOf(row.sets, sharingPb.exerciseId) ? (
+        <SharePbSheet lift={sharingPb.name} set={bestSetOf(row.sets, sharingPb.exerciseId)!} localDate={row.localDate} onClose={() => setSharingPb(null)} />
+      ) : null}
     </View>
   );
 }
 
-function Item({ item, n, pb, next }: { item: ReviewItem; n: number; pb: boolean; next: NextTimeLine | null }) {
+function Item({ item, n, pb, next, onSharePb }: { item: ReviewItem; n: number; pb: boolean; next: NextTimeLine | null; onSharePb?: () => void }) {
   const { t } = useTheme();
   if (item.kind === 'cardio') {
     return (
@@ -172,12 +186,14 @@ function Item({ item, n, pb, next }: { item: ReviewItem; n: number; pb: boolean;
         <View style={{ flex: 1, gap: 2 }}>
           <Text style={[label, { color: t.text }]}>{item.name}</Text>
           {item.enrichment && hasNumbers(item.enrichment) ? (
-            <Text testID={`review-cardio-hr-${item.cardio}`} style={[caption, { color: t.muted }]}>
+            <Text testID={`review-cardio-hr-${item.cardio}`} accessibilityLabel={spokenText(cardioNumbers(item.enrichment, ', '))} style={[caption, { color: t.muted }]}>
               {cardioNumbers(item.enrichment)}
             </Text>
           ) : null}
         </View>
-        <Text style={[label, { color: t.text, fontFamily: fonts.numeral600 }]}>{rfmt('cardio.minutes', { min: item.minutes })}</Text>
+        <Text accessibilityLabel={spokenText(rfmt('cardio.minutes', { min: item.minutes }))} style={[label, { color: t.text, fontFamily: fonts.numeral600 }]}>
+          {rfmt('cardio.minutes', { min: item.minutes })}
+        </Text>
       </View>
     );
   }
@@ -217,6 +233,7 @@ function Item({ item, n, pb, next }: { item: ReviewItem; n: number; pb: boolean;
           <PbBadge />
         </View>
       ) : null}
+      {pb && onSharePb ? <SharePbButton lift={item.name} onPress={onSharePb} /> : null}
       {item.swappedFrom ? (
         <View testID={`review-swapped-${item.slot}`} style={[styles.row, { paddingLeft: 22 }]}>
           <Icon name="swap_horiz" size={16} color={t.accent} />
@@ -226,7 +243,7 @@ function Item({ item, n, pb, next }: { item: ReviewItem; n: number; pb: boolean;
       {item.sets.map((s, i) => {
         const hr = setHrText(s.hr);
         return (
-          <View key={i} accessible accessibilityLabel={`${s.label}: ${s.text}${hr ? `. ${hr.spoken}` : ''}`} style={{ gap: 2 }}>
+          <View key={i} accessible accessibilityLabel={`${s.label}: ${s.spoken}${hr ? `. ${hr.spoken}` : ''}`} style={{ gap: 2 }}>
             <View style={[styles.row, { paddingLeft: 22 }]}>
               {/* A minimum, not a fixed width: at large text the word stays whole ("Warm‑up") and the value wraps under it */}
               <Text style={[body, { color: t.muted, minWidth: 84, flexShrink: 0 }]}>{s.label}</Text>
@@ -323,12 +340,12 @@ function localEnrichment(e: SharedEnrichment): ActivityEnrichment {
 }
 
 /** A cardio block's numbers: "Avg 131 bpm · max 150 · 96 kcal". */
-function cardioNumbers(e: SharedEnrichment): string {
+function cardioNumbers(e: SharedEnrichment, sep = ' · '): string {
   const parts: string[] = [];
   if (e.avgHr != null) parts.push(activityCopy.avgHr(e.avgHr));
   if (e.maxHr != null) parts.push(activityCopy.maxHr(e.maxHr));
   if (e.activeKcal != null) parts.push(activityCopy.kcal(Math.round(e.activeKcal)));
   else if (e.totalKcal != null) parts.push(activityCopy.totalKcal(Math.round(e.totalKcal)));
-  return parts.join(' · ');
+  return parts.join(sep);
 }
 

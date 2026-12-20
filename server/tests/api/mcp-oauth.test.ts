@@ -152,7 +152,8 @@ describe('the authorization flow with a client ID metadata document', () => {
     expect(back.searchParams.get('iss')).toBe(ORIGIN);
     expect(token.status).toBe(200);
     expect(token.headers['cache-control']).toBe('no-store');
-    expect(token.body).toMatchObject({ token_type: 'Bearer', expires_in: 3600, scope: 'nokaru.read offline_access' });
+    // mcp-one-connector.md §2: the plain consent grants both scopes (levels decide each call), plus offline_access when asked
+    expect(token.body).toMatchObject({ token_type: 'Bearer', expires_in: 3600, scope: 'nokaru.read nokaru.write offline_access' });
     expect(token.body.refresh_token).toEqual(expect.any(String));
     const mcp = await post(`${BASE}/mcp`).set('Authorization', `Bearer ${token.body.access_token}`).send({});
     expect([401, 403]).not.toContain(mcp.status);
@@ -160,16 +161,17 @@ describe('the authorization flow with a client ID metadata document', () => {
 
   it('the consent screen names the client by its client_id host and the redirect host; no loopback warning', async () => {
     const { consent } = await toConsent(member.email, authorizeParams(pkce().challenge));
-    expect(consent.text).toContain('Let claude.ai use your Nokaru data?');
+    expect(consent.text).toContain('Connect Claude to Nokaru');
+    expect(consent.text).toContain('It calls itself “Claude”.');
     expect(consent.text).toContain('Access is sent back to claude.ai.');
     expect(consent.text).not.toContain('Any app on this computer');
     expect(consent.headers['content-security-policy']).toMatch(/frame-ancestors 'none'/);
     expect(consent.headers['content-security-policy']).toMatch(/form-action 'self' https:\/\/claude\.ai/);
     expect(consent.headers['x-frame-options']).toBe('DENY');
     expect(consent.text).not.toMatch(/<script/);
-    // The optional share is unchecked by default
-    expect(consent.text).toMatch(/<input type="checkbox" name="include_health_connect" value="1">/);
-    expect(consent.text).not.toMatch(/include_health_connect" value="1" checked/);
+    // The plain screen (mcp-one-connector.md §2): no choices on it at all, Health Connect stays off until the app's toggle
+    expect(consent.text).not.toMatch(/<input type="(checkbox|radio)"/);
+    expect(consent.text).toContain('stay off until you turn on the Health Connect toggle in the app');
   });
 
   it('the metadata document is cached: a second authorize does not fetch again', async () => {
@@ -178,11 +180,13 @@ describe('the authorization flow with a client ID metadata document', () => {
     expect(fetches).toBe(before);
   });
 
-  it('consent is per client: the grant stores the HC choice, and a deny goes back with access_denied and iss', async () => {
+  it('consent is per client: Health Connect stays off even when the form ticks it, and a deny goes back with access_denied and iss', async () => {
     await connect({ healthConnect: true });
     const grants = await getStrapi().db.query('plugin::end-users-mcp.mcp-grant').findMany({ where: { clientId: CLIENT_ID } });
     expect(grants).toHaveLength(1);
-    expect(grants[0].includeHealthConnect).toBe(true);
+    // mcp-one-connector.md §2: a ticked include_health_connect is ignored; only the app's toggle turns it on
+    expect(grants[0].includeHealthConnect).toBe(false);
+    expect(grants[0].areas).toMatchObject({ health_connect: 'none' });
 
     const params = authorizeParams(pkce().challenge);
     const { jar, consent } = await toConsent(member.email, params);
@@ -240,7 +244,7 @@ describe('the authorization flow with a client ID metadata document', () => {
       expect(ok.status).toBe(303);
       const consent = await get(ok.headers.location).set('Cookie', jar.header);
       expect(consent.status).toBe(200);
-      expect(consent.text).toContain('Let claude.ai use your Nokaru data?');
+      expect(consent.text).toContain('Connect Claude to Nokaru');
     });
 
     it('a wrong code shows the code page again with an error, and no session', async () => {
@@ -252,7 +256,7 @@ describe('the authorization flow with a client ID metadata document', () => {
       expect(res.text).toContain('That code didn’t work');
       const again = await get(`${BASE}/authorize?${new URLSearchParams(params)}`).set('Cookie', jar.header);
       expect(again.text).toContain('Sign in');
-      expect(again.text).not.toContain('Let claude.ai use');
+      expect(again.text).not.toContain('Connect Claude to Nokaru');
     });
 
     it('a backup code works once, from the backup page', async () => {
@@ -282,7 +286,7 @@ describe('the authorization flow with a client ID metadata document', () => {
       const res = await get(`${BASE}/authorize?${new URLSearchParams(params)}`).set('Cookie', jar.header);
       expect(res.headers['content-type']).toMatch(/text\/html/);
       expect(res.text).toContain('Two-step sign-in is on for this account. Sign in again');
-      expect(res.text).not.toContain('Let claude.ai use');
+      expect(res.text).not.toContain('Connect Claude to Nokaru');
       // Posting the consent form anyway gives no code
       const allow = await post(`${BASE}/authorize/consent`).set('Cookie', jar.header).type('form').send({ ...params, csrf: csrfOf(res.text), decision: 'allow' });
       expect(allow.headers.location ?? '').not.toContain('code=');
@@ -383,7 +387,7 @@ describe('the token endpoint', () => {
   it('no offline_access: no refresh token', async () => {
     const { token } = await connect({ params: { scope: 'nokaru.read' } });
     expect(token.body.refresh_token).toBeUndefined();
-    expect(token.body.scope).toBe('nokaru.read');
+    expect(token.body.scope).toBe('nokaru.read nokaru.write');
   });
 
   it('an unknown grant type is unsupported_grant_type', async () => {
@@ -446,5 +450,24 @@ describe('rate limits', () => {
     } finally {
       getStrapi().config.set('plugin::end-users-mcp.oauthRateLimitPerMinute', 100_000);
     }
+  });
+});
+
+// docs/contracts/web-session.md §2 and §4: the connector's pages never read the web cookie, and a
+// sign-in on them makes a `connector` session
+describe('the web session and the connector', () => {
+  it('a sign-in on the authorize page is a connector session; the web cookie alone leaves the page signed out', async () => {
+    const { jar } = await toConsent(member.email, authorizeParams(pkce().challenge));
+    const sessionCookie = jar.header.split('; ').find((p) => /session_token=/.test(p))!;
+    const signed = sessionCookie.slice(sessionCookie.indexOf('=') + 1);
+    const row = await getStrapi().db.query('plugin::end-users.session').findOne({ where: { token: decodeURIComponent(signed).split('.')[0] } });
+    expect(row).toMatchObject({ kind: 'connector' });
+
+    const web = await request().post('/api/auth/sign-in/email').set('Origin', 'https://nokaru.app').set('X-Nokaru-Web', '1').send({ email: member.email, password: TEST_PASSWORD });
+    const line = ([] as string[]).concat(web.headers['set-cookie'] ?? []).find((c) => c.startsWith('__Host-nokaru.web='))!;
+    const page = await get(`${BASE}/authorize?${new URLSearchParams(authorizeParams(pkce().challenge))}`).set('Cookie', line.split(';')[0]);
+    expect(page.status).toBe(200);
+    expect(page.text).toContain('Sign in');
+    expect(page.text).not.toContain('name="decision"');
   });
 });

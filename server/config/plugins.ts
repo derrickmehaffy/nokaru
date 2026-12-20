@@ -6,10 +6,10 @@ import { accountSecurity } from '../src/auth/account-security';
 import { emailSendLimits } from '../src/auth/email-send-limits';
 import { authRateLimitStorage } from '../src/auth/rate-limit-storage';
 import { sessionPrivacy } from '../src/auth/session-privacy';
+import { webSessionFields } from '../src/auth/web-session';
 import { sendChangeEmailApproval } from '../src/emails/account-emails';
 import { emailConfigForLoad } from '../src/lib/email-config';
 import { publicUrlFrom } from '../src/lib/public-url';
-import { SITE_ORIGIN } from '../src/lib/site';
 
 const allowedMediaTypes = [
   'image/*',
@@ -41,10 +41,10 @@ const base = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Plugin => (
     config: {
       secret: env('END_USERS_SECRET'),
       appName: 'Nokaru',
-      // The website always (app-only links send a browser to its open-in-app page, and a refusal's
-      // redirect goes only to a trusted origin), then TRUSTED_ORIGINS. An empty TRUSTED_ORIGINS= (as
-      // in .env.example) means none, not one empty origin
-      trustedOrigins: [SITE_ORIGIN, ...(env.array('TRUSTED_ORIGINS', []) ?? []).map((o) => String(o).trim()).filter(Boolean)],
+      // TRUSTED_ORIGINS only. App-only links send a browser to the API's own open-in-app path
+      // (src/api/links), which redirects to the website, so the website needn't be listed. An empty
+      // TRUSTED_ORIGINS= (as in .env.example) means none, not one empty origin
+      trustedOrigins: [...(env.array('TRUSTED_ORIGINS', []) ?? []).map((o) => String(o).trim()).filter(Boolean)],
       // On everywhere by default. The test harness turns it off, since every test request
       // comes from 127.0.0.1 and Better Auth allows only a few sign-ins per address per window.
       rateLimit: {
@@ -70,6 +70,8 @@ const base = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Plugin => (
           // gets the same 200 and no email; signing in with any code for it is INVALID_OTP
           emailOTP({ otpLength: 6, expiresIn: 600, disableSignUp: true }),
           sessionPrivacy(),
+          // The web session's kind and idle time (docs/contracts/web-session.md §2)
+          webSessionFields(),
           accountSecurity(),
           emailSendLimits({ dailyCeiling: env.int('EMAIL_SEND_DAILY_CEILING', 500) }),
         ],

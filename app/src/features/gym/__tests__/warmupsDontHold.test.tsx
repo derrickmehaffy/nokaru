@@ -5,8 +5,7 @@
  * holds the session; while one is left, its warm-ups still come first. The counts say working sets,
  * with the warm-ups done said apart ("4 of 12 sets · 2 warm-ups").
  */
-import { Alert } from 'react-native';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import Storage from 'expo-sqlite/kv-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { SLOTS } from '@nokaru/shared';
@@ -131,15 +130,18 @@ describe('warm-ups never hold a lift: the gym day', () => {
     expect(rows('leg-press').filter((r) => r.warmup && !r.done).length).toBe(warmIdx.length);
   });
 
-  it('a lift underway with its warm-up unticked stays current, warm-up first', async () => {
+  it('a lift underway with its warm-up unticked stays current, and the header moves on to the next working set (deep dive #2)', async () => {
     saveDraft(week2());
     await openDay();
+    // Before any set: the warm-up is next
+    expect(nowLine()).toBe(fmt('gym.now.warmupSet', { machine: 'Leg press' }));
     const first = rows('leg-press').find((r) => !r.warmup)!;
     await fireEvent.press(screen.getByTestId(`toggle-leg-press-${first.i}`));
     expect(screen.getByTestId('rest-panel')).toHaveTextContent(new RegExp(fmt('rest.bar.next', { exercise: 'Leg press' })));
     await skipRest();
     expect(screen.queryByTestId('weight-leg-press')).not.toBeNull();
-    expect(nowLine()).toBe(fmt('gym.now.warmupSet', { machine: 'Leg press' }));
+    // Set 1 ticked with the warm-up skipped: "Set 2 of 2", never "Warm-up set" again
+    expect(nowLine()).toBe(fmt('gym.now.set', { machine: 'Leg press', n: 2, sets: 2 }));
   });
 });
 
@@ -147,12 +149,12 @@ describe('counts: working sets, warm-ups apart', () => {
   it('Finish early counts working sets left only', async () => {
     saveDraft(working(week2(), 'leg-press'));
     await openDay();
-    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
     await fireEvent.press(screen.getByTestId('finish-save'));
     const left = setsLeft(loadDraft()!);
     // Five lifts of two working sets left; the warm-ups left (one per lift at least) aren't in it.
     expect(left).toBe(10);
-    expect(alert.mock.calls[0][0]).toBe(fmt('lift.finish.confirm', { n: left, setsWord: 'sets' }));
+    // It asks in the app's own sheet (ConfirmSheet)
+    expect(within(screen.getByTestId('finish-confirm-panel')).getByText(fmt('lift.finish.confirm', { n: left, setsWord: 'sets' }))).toBeOnTheScreen();
   });
 
   it("the saved summary says the warm-ups done after the working sets, and nothing when there were none", async () => {
@@ -160,8 +162,9 @@ describe('counts: working sets, warm-ups apart', () => {
     const n = warm.exercises['leg-press'].sets.filter((s) => s.warmup).length;
     saveDraft(warm);
     await openDay();
-    jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => buttons?.find((b) => b.text === copy['lift.finish.yes'])?.onPress?.());
     await fireEvent.press(screen.getByTestId('finish-save'));
+    // Sets are left: Finish in the app's own sheet (ConfirmSheet)
+    await fireEvent.press(within(screen.getByTestId('finish-confirm-panel')).getByRole('button', { name: copy['lift.finish.yes'] }));
     await act(async () => undefined);
     const word = n === 1 ? 'warm‑up' : 'warm‑ups';
     expect(screen.getByTestId('gym-summary')).toHaveTextContent(new RegExp(`2 sets · ${n} ${word}`));

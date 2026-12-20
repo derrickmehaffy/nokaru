@@ -22,7 +22,7 @@ import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { sourceFingerprint } from './source-fingerprint.mjs';
+import { fingerprintOf, listLines, partsOf, sourceEntries } from './source-fingerprint.mjs';
 
 const CANDIDATES = [
   'COMMIT_SHA',
@@ -48,8 +48,13 @@ const HEX40 = /^[0-9a-f]{40}$/;
 /** Filled in by `git archive` (export-subst); the literal `$Format:%H$` placeholder in a checkout. */
 export const ARCHIVE_FILE = 'commit-archive.txt';
 
-/** The `.git` directory of the checkout holding `cwd` (a worktree's `gitdir:` file is followed), or null. */
+/**
+ * The `.git` directory of the checkout holding `cwd` (a worktree's `gitdir:` file is followed), or null.
+ * Like git, it never climbs into a directory named in GIT_CEILING_DIRECTORIES (colon-separated), so a
+ * copy under a temp dir inside another checkout isn't read as that checkout.
+ */
 const findGitDir = (cwd) => {
+  const ceilings = new Set((process.env.GIT_CEILING_DIRECTORIES ?? '').split(':').filter(Boolean).map((d) => path.resolve(d)));
   let dir = path.resolve(cwd);
   for (let i = 0; i < 6; i += 1) {
     const dotGit = path.join(dir, '.git');
@@ -61,7 +66,7 @@ const findGitDir = (cwd) => {
       // no .git here
     }
     const parent = path.dirname(dir);
-    if (parent === dir) break;
+    if (parent === dir || ceilings.has(parent)) break;
     dir = parent;
   }
   return null;
@@ -134,12 +139,19 @@ if (isMain) {
     // The source fingerprint (production-branch.md §3a): computed here, once; "unknown" if it fails,
     // which production-verify treats as a mismatch, never a pass
     let fingerprint = 'unknown';
+    let parts = null;
     try {
-      fingerprint = sourceFingerprint(appDir);
+      const entries = sourceEntries(appDir);
+      fingerprint = fingerprintOf(entries);
+      parts = partsOf(entries);
+      // Every file the fingerprint hashes, with its SHA-256: when a host's value differs from the
+      // promoted commit's, diff these lines against `node scripts/source-fingerprint.mjs --list`
+      // run on that commit. Paths and hashes only, never content or environment values
+      for (const line of listLines(entries)) console.log(line);
     } catch (error) {
       console.log(`[build-info] source fingerprint skipped: ${error?.message ?? error}`);
     }
-    writeFileSync(path.join(appDir, 'build-info.json'), `${JSON.stringify({ commit, source: fingerprint, builtAt: new Date().toISOString() })}\n`);
+    writeFileSync(path.join(appDir, 'build-info.json'), `${JSON.stringify({ commit, source: fingerprint, sourceParts: parts, builtAt: new Date().toISOString() })}\n`);
     console.log(`[build-info] commit ${commit} (${source}); source ${fingerprint}`);
   } catch (error) {
     console.log(`[build-info] skipped: ${error?.message ?? error}`);

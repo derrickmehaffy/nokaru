@@ -3,7 +3,7 @@
  * Setup2-inner). Heights are minimums so 200% font scale grows them; touch
  * targets are ≥48 dp; selection always shows an icon as well as colour.
  */
-import { type ReactNode } from 'react';
+import { type ComponentRef, type ReactNode, type Ref } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions, type TextInputProps } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Units } from '@nokaru/shared';
@@ -45,11 +45,14 @@ export function SetupScreen({
   actions,
   aside,
   testID,
+  scrollRef,
 }: {
   children: ReactNode;
   actions: ReactNode;
   aside?: ReactNode;
   testID?: string;
+  /** The scroll, for a step that brings a field into view (step 1's "Still to answer"). */
+  scrollRef?: Ref<ComponentRef<typeof ScrollView>>;
 }) {
   const { t } = useTheme();
   const insets = useSafeAreaInsets();
@@ -63,6 +66,8 @@ export function SetupScreen({
   const column = (
     <View style={{ flex: 1 }}>
       <ScrollView
+        ref={scrollRef}
+        testID="setup-scroll"
         style={{ flex: 1 }}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={[
@@ -195,8 +200,9 @@ export function Segmented<T extends string>({
 }
 
 const UNIT_CHOICES: readonly Choice<Units>[] = [
-  { value: 'imperial', label: 'lb · ft', accessibilityLabel: 'Imperial units' },
-  { value: 'metric', label: 'kg · cm', accessibilityLabel: 'Metric units' },
+  // No-break spaces: at large font a label never splits ("lb ·" over "ft", QA 2 on #869)
+  { value: 'imperial', label: 'lb · ft', accessibilityLabel: 'Imperial units' },
+  { value: 'metric', label: 'kg · cm', accessibilityLabel: 'Metric units' },
 ];
 
 export function UnitsToggle({ value, onChange }: { value: Units; onChange: (u: Units) => void }) {
@@ -204,7 +210,8 @@ export function UnitsToggle({ value, onChange }: { value: Units; onChange: (u: U
   return (
     <View style={styles.unitsRow}>
       <Text style={[label, { color: t.muted, flexShrink: 1 }]}>Units</Text>
-      <View style={{ minWidth: 200, flexGrow: 0 }}>
+      {/* Grows to its own full line once the row wraps, so each label keeps its width */}
+      <View style={{ minWidth: 200, flexGrow: 1 }}>
         <Segmented label="Units" choices={UNIT_CHOICES} value={value} onChange={onChange} compact />
       </View>
     </View>

@@ -19,7 +19,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { CHECKIN_CONSTANTS, isCounted, type IfThenEventRecord, type OfferOption } from '@nokaru/shared';
+import { CHECKIN_CONSTANTS, isCounted, MAINTAIN_CONSTANTS, type IfThenEventRecord, type GoalOfferOption } from '@nokaru/shared';
 
 import { apiFetch } from '@/api/client';
 import { handleForbidden } from '@/auth/state';
@@ -39,11 +39,12 @@ import { HeroCard, StatsCard } from './cards/HeroStats';
 import { SleepCard } from './cards/SleepCard';
 import { BodyLine } from './cards/BodyLine';
 import { CheckInNudges } from './cards/Nudges';
+import { LOGGED_TABLES, loggedDaysForRebuild, rebuildingAfterGap } from '@/features/today/comingBack';
 import { IfThenCard, type Suggestion } from './cards/IfThenCard';
 import { OfferCard } from './cards/OfferCard';
 import { StepsCard } from './cards/StepsCard';
 import { Buttons, CardButton } from './cards/ui';
-import { finishCheckIn, offerAnswer, stepsBase, recordIfThen, recordOffer, recordRemove, recordSkip, undoAnswer, weekAnswers, type OfferedAdjustment } from './complete';
+import { finishCheckIn, offerAnswer, offerPatch, stepsBase, recordIfThen, recordOffer, recordRemove, recordSkip, undoAnswer, weekAnswers, type OfferedAdjustment } from './complete';
 import { cfmt, checkinCopy } from './copy';
 import { applyIfThenEvents } from './inputs';
 import { useCheckInWeek, type CheckInWeekModel } from './model';
@@ -51,6 +52,7 @@ import { queueProfileChange } from './profileSync';
 import { reviewWeekDates, weekWater } from './water';
 import { applyStepsAtCheckIn, stepsChangeFor, stepsView, autoStepsMarked, canTryAutoSteps, forgetAutoStepsTry, markAutoSteps, noteAutoStepsTried, type StepsChange } from './stepsTarget';
 import { useProfilePatch, type PendingCheckIn, type ProfilePatch } from '@/state/profilePatch';
+import { useUnitPrefs } from '@/units/display';
 
 type Dismissable = 'fast' | 'doctor' | 'low' | 'offer' | 'steps';
 type ChangeCard = 'fast' | 'offer' | 'steps';
@@ -73,6 +75,7 @@ export function CheckInSheet({ db, onClose }: { db: Db; onClose: () => void }) {
 }
 
 function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose: () => void }) {
+  const showBoth = useUnitPrefs().showBoth;
   const { t } = useTheme();
   const wide = useIsWide();
   const insets = useSafeAreaInsets();
@@ -87,6 +90,9 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
   const waterGoal = useWaterSettings(waterUnit).goalMl;
   const waterDates = reviewWeekDates(profile.startDate, week.weekOf);
   const waterWeek = useLive(() => weekWater(db, waterDates), [db, waterDates.join()], ['water_entries']);
+  // Back after a gap (coming-back.md C1): judged on the check-in's own day, the review week's end + 1
+  const checkDay = waterDates.length > 0 ? new Date(Date.parse(`${waterDates[waterDates.length - 1]}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10) : null;
+  const rebuilding = useLive(() => (checkDay ? rebuildingAfterGap(checkDay, loggedDaysForRebuild(db, checkDay)) : false), [db, checkDay], LOGGED_TABLES);
   // The steps ramp's live decision (the shared slow offer already sees the ramp, A33)
   const liveSteps = applyStepsAtCheckIn({ inputs: week.inputs.steps });
   const keys = decision.messages.map((m) => m.key);
@@ -97,7 +103,7 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
   const response = row?.adjustmentResponse ?? null;
   const fastAccepted = offered?.key === 'safety.fast' && response === 'accepted' ? offered : null;
   const slowAnswered =
-    offered?.key === 'offer.slow' && (response === 'accepted' || response === 'declined') ? { response, option: offered.option } : null;
+    offered && offered.key !== 'safety.fast' && (response === 'accepted' || response === 'declined') ? { response, option: offered.option } : null;
   const fastMsg = decision.messages.find((m) => m.key === 'safety.fast');
 
   // Answers waiting for the profile patch (this week's), and the last refused one
@@ -143,23 +149,15 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
     if (!fastAccepted) return;
     void change('fast', { calorieTarget: fastAccepted.from }, undoAnswer(week));
   };
-  const acceptOffer = (o: OfferOption) => {
+  const acceptOffer = (o: GoalOfferOption) => {
     if (!decision.offer) return;
-    const adj: OfferedAdjustment = { key: 'offer.slow', option: o, options: decision.offer.options };
-    if (o.kind === 'decreaseKcal') {
-      void change('offer', { calorieTarget: o.newTarget }, offerAnswer(week, adj, 'accepted'));
-    } else {
-      const from = profile.stepsTarget ?? 0;
-      void change(
-        'offer',
-        { stepsTarget: o.newStepsTarget },
-        offerAnswer(week, adj, 'accepted', { action: 'offer', from, to: o.newStepsTarget, undone: false }),
-      );
-    }
+    const adj: OfferedAdjustment = { key: decision.offer.key, option: o, options: decision.offer.options };
+    const steps = o.kind === 'increaseSteps' ? { action: 'offer' as const, from: profile.stepsTarget ?? 0, to: o.newStepsTarget, undone: false } : undefined;
+    void change('offer', offerPatch(o, profile), offerAnswer(week, adj, 'accepted', steps));
   };
-  const declineOffer = (o: OfferOption) => {
+  const declineOffer = (o: GoalOfferOption) => {
     if (!decision.offer) return;
-    recordOffer(db, week, { key: 'offer.slow', option: o, options: decision.offer.options }, 'declined');
+    recordOffer(db, week, { key: decision.offer.key, option: o, options: decision.offer.options }, 'declined');
   };
 
   // The steps target (K6): a change waiting in the patch or recorded on the row wins over the live
@@ -286,6 +284,17 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
       units={profile.units}
       onTrack={decision.noOfferReason === 'onTrack'}
       atGoal={decision.noOfferReason === 'atGoal'}
+      rebuilding={rebuilding}
+      edHeld={week.edHeld}
+      steady={
+        week.maintain && typeof profile.maintainWeightKg === 'number'
+          ? {
+              lowKg: profile.maintainWeightKg - MAINTAIN_CONSTANTS.bandKg,
+              highKg: profile.maintainWeightKg + MAINTAIN_CONSTANTS.bandKg,
+              inBand: decision.noOfferReason === 'steady',
+            }
+          : null
+      }
     />
   );
   const stats = (
@@ -294,7 +303,7 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
       stats={week.inputs.stats}
       showSteps={week.hasSteps}
       targets={week.targets}
-      water={{ ...waterWeek, goalMl: waterGoal, amount: (ml) => formatAmount(ml, waterUnit) }}
+      water={{ ...waterWeek, goalMl: waterGoal, amount: (ml) => formatAmount(ml, waterUnit, showBoth) }}
     />
   );
   // Sleep (P7): its own card, worked out from sleep_nights here, never part of the week's stats
@@ -311,10 +320,10 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
   // A pending Accept renders from what was offered too: the local target has changed already
   const pendingOffered = (pendingOffer?.answer.adjustmentOffered ?? null) as OfferedAdjustment | null;
   const shownOffer =
-    slowAnswered && offered?.key === 'offer.slow'
-      ? { key: 'offer.slow' as const, options: offered.options }
-      : pendingOffered?.key === 'offer.slow'
-        ? { key: 'offer.slow' as const, options: pendingOffered.options }
+    slowAnswered && offered && offered.key !== 'safety.fast'
+      ? { key: offered.key, options: offered.options }
+      : pendingOffered && pendingOffered.key !== 'safety.fast'
+        ? { key: pendingOffered.key, options: pendingOffered.options }
         : decision.offer;
   const offer =
     shownOffer && (slowAnswered || pendingOffered || !dismissed.has('offer')) ? (
@@ -324,7 +333,7 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
         floor={CHECKIN_CONSTANTS.calorieFloor[profile.formulaBasis ?? profile.sex ?? 'male']}
         medicationMode={week.medicationMode}
         answered={slowAnswered}
-        pending={pendingOffered?.key === 'offer.slow' ? pendingOffered.option : null}
+        pending={pendingOffered && pendingOffered.key !== 'safety.fast' ? pendingOffered.option : null}
         error={failed === 'offer' || refused('offer')}
         busy={busy}
         onAccept={acceptOffer}

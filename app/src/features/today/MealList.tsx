@@ -2,8 +2,8 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { MealRow } from '@/data/queries';
 import { useAppConfig } from '@/features/appConfig/appConfig';
-import { AMOUNT_COPY } from '@/features/meal/copy';
-import { guessCount } from '@/features/meal/logic';
+import { AMOUNT_COPY, MEMORY_COPY } from '@/features/meal/copy';
+import { guessCount, memoryCount } from '@/features/meal/logic';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { caption, fonts, label, sectionLabel } from '@/theme/type';
@@ -57,7 +57,12 @@ export function MealList({
         const status = mealStatus(m, offline);
         const eaten = eatenText(m.servings);
         const toCheck = amountOn ? guessCount(m.items) : 0;
-        const line = [statusLine(status, m), eaten, toCheck > 0 ? AMOUNT_COPY.toCheck(toCheck) : null].filter(Boolean).join(' · ');
+        const mine = memoryCount(m.items);
+        const extra = [eaten, toCheck > 0 ? AMOUNT_COPY.toCheck(toCheck) : null, mine > 0 ? MEMORY_COPY.onToday(mine) : null];
+        const line = [statusLine(status, m), ...extra].filter(Boolean).join(' · ');
+        // The kcal shows once, on the right (UX deep dive #6): the line under the name leaves it out,
+        // while the row's spoken label keeps the full line
+        const shown = [statusLine(status, m, { kcal: m.calories == null }), ...extra].filter(Boolean).join(' · ');
         const when = `${SLOT_LABEL[m.slot]} · ${timeLabel(m.eatenAt, tz)}`;
         const approx = status === 'estimated' || status === 'low';
         const kcal = m.calories != null ? `${approx ? '~' : ''}${groupThousands(m.calories)}` : null;
@@ -92,7 +97,7 @@ export function MealList({
               </Text>
               <View style={styles.statusRow}>
                 {icon ? <Icon name={icon} size={14} color={t.muted} /> : null}
-                <Text style={[caption, { color: t.muted, flexShrink: 1 }]}>{line}</Text>
+                <Text style={[caption, { color: t.muted, flexShrink: 1 }]}>{shown}</Text>
               </View>
             </View>
             {kcal ? <Text style={[styles.kcal, { color: t.text }]}>{kcal}</Text> : null}

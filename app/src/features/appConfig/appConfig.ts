@@ -28,7 +28,7 @@ export const UPDATE_SNOOZE_KEY = 'appConfig.updateSnoozedAt';
  * read and lose `minVersionCode`.
  */
 const AppConfigSchema = z
-  .object({ minVersionCode: z.number().int().nonnegative().nullable(), connectorUrl: z.unknown().optional(), myFoods: z.unknown().optional(), activities: z.unknown().optional(), gymHrPatch: z.unknown().optional(), gymPlates: z.unknown().optional(), userRecipes: z.unknown().optional(), receiptPhoto: z.unknown().optional(), barcodeLookup: z.unknown().optional(), gpsDistance: z.unknown().optional(), sessionEffort: z.unknown().optional(), sleepNights: z.unknown().optional(), recipeImportPhoto: z.unknown().optional(), bodyMeasurements: z.unknown().optional(), gymRepeats: z.unknown().optional(), recipeImportUrl: z.unknown().optional(), liveCommands: z.unknown().optional(), targetsVersion: z.unknown().optional(), amountQuestions: z.unknown().optional(), stepRampCap: z.unknown().optional(), mcpRecipes: z.unknown().optional() })
+  .object({ minVersionCode: z.number().int().nonnegative().nullable(), connectorUrl: z.unknown().optional(), myFoods: z.unknown().optional(), activities: z.unknown().optional(), gymHrPatch: z.unknown().optional(), gymPlates: z.unknown().optional(), userRecipes: z.unknown().optional(), receiptPhoto: z.unknown().optional(), barcodeLookup: z.unknown().optional(), gpsDistance: z.unknown().optional(), sessionEffort: z.unknown().optional(), sleepNights: z.unknown().optional(), recipeImportPhoto: z.unknown().optional(), bodyMeasurements: z.unknown().optional(), gymRepeats: z.unknown().optional(), recipeImportUrl: z.unknown().optional(), liveCommands: z.unknown().optional(), targetsVersion: z.unknown().optional(), amountQuestions: z.unknown().optional(), stepRampCap: z.unknown().optional(), mcpRecipes: z.unknown().optional(), mcpRecipesArea: z.unknown().optional(), foodProfile: z.unknown().optional(), eatingDisorderSafe: z.unknown().optional(), mcpWater: z.unknown().optional(), pushupRung: z.unknown().optional(), liftLibrary: z.unknown().optional(), voiceControl: z.unknown().optional(), liveVariant: z.unknown().optional(), liveLiftUnit: z.unknown().optional(), pastSetChanges: z.unknown().optional(), setsPrecondition: z.unknown().optional(), trainingPlans: z.unknown().optional(), claudeFoodChanges: z.unknown().optional(), preferences: z.unknown().optional(), maintenanceGoal: z.unknown().optional() })
   .passthrough();
 
 /**
@@ -83,6 +83,36 @@ interface AppConfigState {
   stepRampCap: boolean;
   /** The connector can write the user's own recipes (#650): only then Changes by Claude asks for recipe changes (?include=recipes; an older server answers 400). */
   mcpRecipes: boolean;
+  /** The server has the connector's `recipes` area (#627): only then Claude access shows the Recipes row and ever sends a `recipes` level (an older server refuses the key). */
+  mcpRecipesArea: boolean;
+  /** The server stores the user's food profile (food-profile.md): only then Settings offers the food questions and the app calls /api/me/food-profile. */
+  foodProfile: boolean;
+  /** The server stores the profile's `eatingDisorderSafe` (profile.md): only then Settings offers it and the app sends it. */
+  eatingDisorderSafe: boolean;
+  /** The Claude connector logs water (mcp-write.md req. 22, server #578): only then Changes by Claude asks for water items (`include=water`). */
+  mcpWater: boolean;
+  /** The server stores the push-up ladder's rung (profile.md `pushupRung`): only then the app syncs it. */
+  pushupRung: boolean;
+  /** The server takes added lifts and kept lifts (gym.md "App switch": `liftLibrary`, a literal true): only then "Add a lift" shows and kept lifts sync. */
+  liftLibrary: boolean;
+  /** The server takes the live snapshot's `accepts` and serves start requests (mcp-voice-control.md §9: `voiceControl`, a literal true). */
+  voiceControl: boolean;
+  /** The server takes the live snapshot's optional `variant` (mcp-live-gym.md §2: `liveVariant`, a literal true). */
+  liveVariant: boolean;
+  /** The server takes the live snapshot's per-lift `unit` (mcp-live-gym.md §2a: `liveLiftUnit`, a literal true). */
+  liveLiftUnit: boolean;
+  /** Claude's past-session set edits are in "Recent changes by Claude" and undoable (mcp-past-sets.md §4: `pastSetChanges`, a literal true). */
+  pastSetChanges: boolean;
+  /** The server checks Edit sets' `ifSetsRev` and answers `setsRev` (gym.md workout-sessions: `setsPrecondition`, a literal true). */
+  setsPrecondition: boolean;
+  /** The server has custom training plans and the session plan fields (training-plans.md §7: `trainingPlans`, a literal true): only then plans sync and Start follows the active plan. */
+  trainingPlans: boolean;
+  /** "Recent changes by Claude" lists usuals and My foods changes (mcp-food-tools.md §5: `claudeFoodChanges`, a literal true). */
+  claudeFoodChanges: boolean;
+  /** The profile keeps synced preferences (preferences.md §7: `preferences`, a literal true): only then the app sends and reads them. */
+  preferences: boolean;
+  /** Maintenance mode (maintenance.md §5: `maintenanceGoal`, a literal true): only then the app sends `goal` and uses the goal check-in. */
+  maintenanceGoal: boolean;
   fetchedAt: number | null;
   /**
    * The installed versionCode when the cache was written. After an upgrade it differs, and the
@@ -96,7 +126,7 @@ interface AppConfigState {
 function load(): AppConfigState {
   try {
     const raw = Storage.getItemSync(APP_CONFIG_KEY);
-    const cache = raw ? (JSON.parse(raw) as { minVersionCode?: unknown; connectorUrl?: unknown; myFoods?: unknown; activities?: unknown; gymHrPatch?: unknown; gymPlates?: unknown; userRecipes?: unknown; receiptPhoto?: unknown; barcodeLookup?: unknown; gpsDistance?: unknown; sessionEffort?: unknown; sleepNights?: unknown; recipeImportPhoto?: unknown; bodyMeasurements?: unknown; gymRepeats?: unknown; recipeImportUrl?: unknown; liveCommands?: unknown; targetsVersion?: unknown; amountQuestions?: unknown; stepRampCap?: unknown; mcpRecipes?: unknown; fetchedAt?: unknown; cachedFor?: unknown }) : {};
+    const cache = raw ? (JSON.parse(raw) as { minVersionCode?: unknown; connectorUrl?: unknown; myFoods?: unknown; activities?: unknown; gymHrPatch?: unknown; gymPlates?: unknown; userRecipes?: unknown; receiptPhoto?: unknown; barcodeLookup?: unknown; gpsDistance?: unknown; sessionEffort?: unknown; sleepNights?: unknown; recipeImportPhoto?: unknown; bodyMeasurements?: unknown; gymRepeats?: unknown; recipeImportUrl?: unknown; liveCommands?: unknown; targetsVersion?: unknown; amountQuestions?: unknown; stepRampCap?: unknown; mcpRecipes?: unknown; mcpRecipesArea?: unknown; foodProfile?: unknown; eatingDisorderSafe?: unknown; mcpWater?: unknown; pushupRung?: unknown; liftLibrary?: unknown; voiceControl?: unknown; liveVariant?: unknown; liveLiftUnit?: unknown; pastSetChanges?: unknown; setsPrecondition?: unknown; trainingPlans?: unknown; claudeFoodChanges?: unknown; preferences?: unknown; maintenanceGoal?: unknown; fetchedAt?: unknown; cachedFor?: unknown }) : {};
     const snooze = Number(Storage.getItemSync(UPDATE_SNOOZE_KEY));
     return {
       minVersionCode: Number.isInteger(cache.minVersionCode) ? (cache.minVersionCode as number) : null,
@@ -120,12 +150,27 @@ function load(): AppConfigState {
       amountQuestions: cache.amountQuestions === true,
       stepRampCap: cache.stepRampCap === true,
       mcpRecipes: cache.mcpRecipes === true,
+      mcpRecipesArea: cache.mcpRecipesArea === true,
+      foodProfile: cache.foodProfile === true,
+      eatingDisorderSafe: cache.eatingDisorderSafe === true,
+      mcpWater: cache.mcpWater === true,
+      pushupRung: cache.pushupRung === true,
+      liftLibrary: cache.liftLibrary === true,
+      voiceControl: cache.voiceControl === true,
+      liveVariant: cache.liveVariant === true,
+      liveLiftUnit: cache.liveLiftUnit === true,
+      pastSetChanges: cache.pastSetChanges === true,
+      setsPrecondition: cache.setsPrecondition === true,
+      trainingPlans: cache.trainingPlans === true,
+      claudeFoodChanges: cache.claudeFoodChanges === true,
+      preferences: cache.preferences === true,
+      maintenanceGoal: cache.maintenanceGoal === true,
       fetchedAt: typeof cache.fetchedAt === 'number' ? cache.fetchedAt : null,
       cachedFor: Number.isInteger(cache.cachedFor) ? (cache.cachedFor as number) : null,
       snoozedAt: Number.isFinite(snooze) && snooze > 0 ? snooze : null,
     };
   } catch {
-    return { minVersionCode: null, connectorUrl: undefined, myFoods: false, activities: false, gymHrPatch: false, gymPlates: false, userRecipes: false, receiptPhoto: false, barcodeLookup: false, gpsDistance: false, sessionEffort: false, sleepNights: false, recipeImportPhoto: false, bodyMeasurements: false, gymRepeats: false, recipeImportUrl: false, liveCommands: false, targetsVersion: false, amountQuestions: false, stepRampCap: false, mcpRecipes: false, fetchedAt: null, cachedFor: null, snoozedAt: null };
+    return { minVersionCode: null, connectorUrl: undefined, myFoods: false, activities: false, gymHrPatch: false, gymPlates: false, userRecipes: false, receiptPhoto: false, barcodeLookup: false, gpsDistance: false, sessionEffort: false, sleepNights: false, recipeImportPhoto: false, bodyMeasurements: false, gymRepeats: false, recipeImportUrl: false, liveCommands: false, targetsVersion: false, amountQuestions: false, stepRampCap: false, mcpRecipes: false, mcpRecipesArea: false, foodProfile: false, eatingDisorderSafe: false, mcpWater: false, pushupRung: false, liftLibrary: false, voiceControl: false, liveVariant: false, liveLiftUnit: false, pastSetChanges: false, setsPrecondition: false, trainingPlans: false, claudeFoodChanges: false, preferences: false, maintenanceGoal: false, fetchedAt: null, cachedFor: null, snoozedAt: null };
   }
 }
 
@@ -174,6 +219,42 @@ export const serverHasStepRampCap = (): boolean => useAppConfig.getState().stepR
 
 /** Whether the connector writes the user's own recipes (app-config `mcpRecipes: true`), as last read. */
 export const serverHasMcpRecipes = (): boolean => useAppConfig.getState().mcpRecipes;
+/** Whether the server has the connector's `recipes` area (app-config `mcpRecipesArea: true`), as last read. */
+export const serverHasMcpRecipesArea = (): boolean => useAppConfig.getState().mcpRecipesArea;
+
+/** Whether the server stores the food profile (app-config `foodProfile: true`), as last read. */
+export const serverHasFoodProfile = (): boolean => useAppConfig.getState().foodProfile;
+
+/** Whether the server stores the eating-disorder setting (app-config `eatingDisorderSafe: true`), as last read. */
+export const serverHasEatingDisorderSafe = (): boolean => useAppConfig.getState().eatingDisorderSafe;
+/** Whether the Claude connector logs water (app-config `mcpWater: true`), as last read: Changes by Claude then lists water items. */
+export const serverHasMcpWater = (): boolean => useAppConfig.getState().mcpWater;
+/** Whether the server stores the push-up rung (app-config `pushupRung: true`, a literal true), as last read. */
+export const serverHasPushupRung = (): boolean => useAppConfig.getState().pushupRung;
+
+/** Whether the server takes added and kept lifts (app-config `liftLibrary: true`, a literal true), as last read. */
+export const serverHasLiftLibrary = (): boolean => useAppConfig.getState().liftLibrary;
+
+/** Whether the server takes voice control part 2 (app-config `voiceControl: true`, a literal true), as last read. */
+export const serverHasVoiceControl = (): boolean => useAppConfig.getState().voiceControl;
+/** Whether the server takes the live snapshot's `variant` (app-config `liveVariant: true`), as last read. */
+export const serverHasLiveVariant = (): boolean => useAppConfig.getState().liveVariant;
+
+/** Whether the server takes the live snapshot's per-lift `unit` (app-config `liveLiftUnit: true`), as last read. */
+export const serverHasLiveLiftUnit = (): boolean => useAppConfig.getState().liveLiftUnit;
+/** Whether "Recent changes by Claude" lists and undoes past-session set edits (app-config `pastSetChanges: true`), as last read. */
+export const serverHasPastSetChanges = (): boolean => useAppConfig.getState().pastSetChanges;
+/** Whether the server checks Edit sets' `ifSetsRev` and keeps `setsRev` (app-config `setsPrecondition: true`), as last read. */
+export const serverHasSetsPrecondition = (): boolean => useAppConfig.getState().setsPrecondition;
+/** Whether the server has custom training plans and the session plan fields (app-config `trainingPlans: true`), as last read. */
+export const serverHasTrainingPlans = (): boolean => useAppConfig.getState().trainingPlans;
+/** Whether "Recent changes by Claude" lists usuals and My foods changes (app-config `claudeFoodChanges: true`), as last read. */
+export const serverHasClaudeFoodChanges = (): boolean => useAppConfig.getState().claudeFoodChanges;
+
+/** Whether the profile keeps synced preferences (app-config `preferences: true`), as last read. */
+export const serverHasPreferences = (): boolean => useAppConfig.getState().preferences;
+/** Whether the server has maintenance mode (app-config `maintenanceGoal: true`), as last read. */
+export const serverHasMaintenanceGoal = (): boolean => useAppConfig.getState().maintenanceGoal;
 /** Whether the server imports recipes from a link (app-config `recipeImportUrl: true`, with `userRecipes`), as last read. */
 export const serverHasRecipeImportUrl = (): boolean => {
   const s = useAppConfig.getState();
@@ -253,11 +334,26 @@ export function refreshAppConfig(opts: { force?: boolean } = {}): Promise<void> 
       const amountQuestions = body.amountQuestions === true;
       const stepRampCap = body.stepRampCap === true;
       const mcpRecipes = body.mcpRecipes === true;
-      useAppConfig.setState({ minVersionCode: body.minVersionCode, connectorUrl, myFoods, activities, gymHrPatch, gymPlates, userRecipes, receiptPhoto, barcodeLookup, gpsDistance, sessionEffort, sleepNights, recipeImportPhoto, bodyMeasurements, gymRepeats, recipeImportUrl, liveCommands, targetsVersion, amountQuestions, stepRampCap, mcpRecipes, fetchedAt: t, cachedFor: installed });
+      const foodProfile = body.foodProfile === true;
+      const mcpRecipesArea = body.mcpRecipesArea === true;
+      const eatingDisorderSafe = body.eatingDisorderSafe === true;
+      const mcpWater = body.mcpWater === true;
+      const pushupRung = body.pushupRung === true;
+      const liftLibrary = body.liftLibrary === true;
+      const voiceControl = body.voiceControl === true;
+      const liveVariant = body.liveVariant === true;
+      const liveLiftUnit = body.liveLiftUnit === true;
+      const pastSetChanges = body.pastSetChanges === true;
+      const setsPrecondition = body.setsPrecondition === true;
+      const trainingPlans = body.trainingPlans === true;
+      const claudeFoodChanges = body.claudeFoodChanges === true;
+      const preferences = body.preferences === true;
+      const maintenanceGoal = body.maintenanceGoal === true;
+      useAppConfig.setState({ minVersionCode: body.minVersionCode, connectorUrl, myFoods, activities, gymHrPatch, gymPlates, userRecipes, receiptPhoto, barcodeLookup, gpsDistance, sessionEffort, sleepNights, recipeImportPhoto, bodyMeasurements, gymRepeats, recipeImportUrl, liveCommands, targetsVersion, amountQuestions, stepRampCap, mcpRecipes, mcpRecipesArea, foodProfile, eatingDisorderSafe, mcpWater, pushupRung, liftLibrary, voiceControl, liveVariant, liveLiftUnit, pastSetChanges, setsPrecondition, trainingPlans, claudeFoodChanges, preferences, maintenanceGoal, fetchedAt: t, cachedFor: installed });
       try {
         Storage.setItemSync(
           APP_CONFIG_KEY,
-          JSON.stringify({ minVersionCode: body.minVersionCode, connectorUrl, myFoods, activities, gymHrPatch, gymPlates, userRecipes, receiptPhoto, barcodeLookup, gpsDistance, sessionEffort, sleepNights, recipeImportPhoto, bodyMeasurements, gymRepeats, recipeImportUrl, liveCommands, targetsVersion, amountQuestions, stepRampCap, mcpRecipes, fetchedAt: t, cachedFor: installed }),
+          JSON.stringify({ minVersionCode: body.minVersionCode, connectorUrl, myFoods, activities, gymHrPatch, gymPlates, userRecipes, receiptPhoto, barcodeLookup, gpsDistance, sessionEffort, sleepNights, recipeImportPhoto, bodyMeasurements, gymRepeats, recipeImportUrl, liveCommands, targetsVersion, amountQuestions, stepRampCap, mcpRecipes, mcpRecipesArea, foodProfile, eatingDisorderSafe, mcpWater, pushupRung, liftLibrary, voiceControl, liveVariant, liveLiftUnit, pastSetChanges, setsPrecondition, trainingPlans, claudeFoodChanges, preferences, maintenanceGoal, fetchedAt: t, cachedFor: installed }),
         );
       } catch {
         // cache only
@@ -288,5 +384,5 @@ export function resetAppConfig(): void {
   } catch {
     // ignore
   }
-  useAppConfig.setState({ minVersionCode: null, connectorUrl: undefined, myFoods: false, activities: false, gymHrPatch: false, gymPlates: false, userRecipes: false, receiptPhoto: false, barcodeLookup: false, gpsDistance: false, sessionEffort: false, sleepNights: false, recipeImportPhoto: false, bodyMeasurements: false, gymRepeats: false, recipeImportUrl: false, liveCommands: false, targetsVersion: false, amountQuestions: false, stepRampCap: false, mcpRecipes: false, fetchedAt: null, cachedFor: null, snoozedAt: null });
+  useAppConfig.setState({ minVersionCode: null, connectorUrl: undefined, myFoods: false, activities: false, gymHrPatch: false, gymPlates: false, userRecipes: false, receiptPhoto: false, barcodeLookup: false, gpsDistance: false, sessionEffort: false, sleepNights: false, recipeImportPhoto: false, bodyMeasurements: false, gymRepeats: false, recipeImportUrl: false, liveCommands: false, targetsVersion: false, amountQuestions: false, stepRampCap: false, mcpRecipes: false, mcpRecipesArea: false, foodProfile: false, eatingDisorderSafe: false, mcpWater: false, pushupRung: false, liftLibrary: false, voiceControl: false, liveVariant: false, liveLiftUnit: false, pastSetChanges: false, setsPrecondition: false, trainingPlans: false, claudeFoodChanges: false, preferences: false, maintenanceGoal: false, fetchedAt: null, cachedFor: null, snoozedAt: null });
 }

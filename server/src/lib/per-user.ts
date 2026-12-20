@@ -16,6 +16,12 @@ export const PER_USER_UIDS = [
   'api::user-recipe.user-recipe',
   'api::sleep-night.sleep-night',
   'api::body-measurement.body-measurement',
+  // gym.md "Kept lifts" (1.9): lifts the user keeps for later sessions
+  'api::kept-lift.kept-lift',
+  // training-plans.md §2: the user's own plans, built on the web
+  'api::training-plan.training-plan',
+  // day-tags.md §2: preset tags on a day (period never reaches the server)
+  'api::day-tag.day-tag',
 ] as const;
 
 export type PerUserUid = (typeof PER_USER_UIDS)[number];

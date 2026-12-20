@@ -7,8 +7,9 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { AREAS, CONSENT_AREAS, NOT_IN_LEGACY, UID_AREA, legacyAreas } from '../../src/lib/mcp-areas';
+import { AREAS, AREA_TABLE, NOT_IN_LEGACY, UID_AREA, legacyAreas, startingLevels } from '../../src/lib/mcp-areas';
 import { AreaDenied, ownedReaders } from '../../src/lib/owned';
+import { offRead } from '../../src/lib/mcp-tool-areas';
 import { localDateOf } from '../../src/shared/dates';
 import { setupStrapi, teardownStrapi, getStrapi } from '../helpers/strapi';
 import { callTool, errorOf, issueGrant, listTools, okOf, q, seedUser, type McpUser } from '../helpers/mcp';
@@ -66,20 +67,32 @@ afterAll(async () => {
 });
 
 describe('the recipes area', () => {
-  it('is its own area, read only for now, outside the legacy grant, and on the consent screen', () => {
-    expect(AREAS.recipes).toBe('read');
+  it('is its own area, up to write (mcp-recipes.md §4), outside the legacy grant, and read for a new connection', () => {
+    expect(AREAS.recipes).toBe('write');
     expect(UID_AREA[MINE]).toBe('recipes');
     expect(NOT_IN_LEGACY).toContain('recipes');
     expect(legacyAreas(true).recipes).toBeUndefined();
-    expect(CONSENT_AREAS.find((a) => a.key === 'recipes')).toMatchObject({ highest: 'read', health: false });
+    expect(AREA_TABLE.find((a) => a.id === 'recipes')).toMatchObject({ health: false });
+    expect(startingLevels().recipes).toBe('read');
   });
 
-  it('the tools are listed only with recipes granted: not for a legacy grant, nor for meals alone', async () => {
-    const names = async (areas: Record<string, string> | null) => (await listTools((await issueGrant(alice, areas, READ)).raw)).map((t) => t.name);
-    expect(await names(null)).not.toEqual(expect.arrayContaining(['find_recipes']));
-    expect(await names({ meals: 'read' })).not.toContain('find_recipes');
-    expect(await names({ meals: 'read' })).not.toContain('get_recipe');
-    expect(await names(RECIPES)).toEqual(expect.arrayContaining(['find_recipes', 'get_recipe']));
+  it('the tools are always listed, and run only with recipes granted: a legacy grant and meals alone get area_off and no recipe data', async () => {
+    const OFF = { say: offRead('recipes'), status: 'area_off', area: 'recipes' };
+    for (const areas of [null, { meals: 'read' }]) {
+      const { raw } = await issueGrant(alice, areas, READ);
+      expect((await listTools(raw)).map((t) => t.name)).toEqual(expect.arrayContaining(['find_recipes', 'get_recipe']));
+      for (const [tool, args] of [
+        ['find_recipes', { search: 'lentil' }],
+        ['get_recipe', { documentId: soup.documentId, source: 'mine' }],
+      ] as const) {
+        const answer = await callTool(raw, tool, args);
+        expect(answer.result.isError).toBe(true);
+        expect(answer.result.structuredContent).toEqual(OFF);
+        expect(JSON.stringify(answer)).not.toMatch(/lentil|Steak/i);
+      }
+    }
+    const { raw } = await issueGrant(alice, RECIPES, READ);
+    expect(okOf(await callTool(raw, 'find_recipes', { search: 'lentil', from: 'mine' })).recipes.length).toBeGreaterThan(0);
   });
 
   it('the readers refuse own recipes and the library to a grant without recipes, meals or not', async () => {
@@ -100,8 +113,11 @@ describe('find_recipes', () => {
 
   it('searches the library and the user’s own recipes; the user’s text is userTitle', async () => {
     const out = okOf(await callTool(token, 'find_recipes', { search: 'lentil' }));
-    expect(out.recipes).toEqual([expect.objectContaining({ documentId: soup.documentId, source: 'mine', userTitle: 'Test lentil soup', caloriesPerServing: 380, proteinPer100Kcal: 6.3 })]);
-    expect(out.recipes[0].title).toBeUndefined();
+    // The library has lentil recipes too, so check the user's own matches and that the library was searched.
+    const mine = out.recipes.filter((r: { source: string }) => r.source === 'mine');
+    expect(mine).toEqual([expect.objectContaining({ documentId: soup.documentId, source: 'mine', userTitle: 'Test lentil soup', caloriesPerServing: 380, proteinPer100Kcal: 6.3 })]);
+    expect(mine[0].title).toBeUndefined();
+    expect(out.recipes.some((r: { source: string; title?: string }) => r.source === 'library' && /lentil/i.test(r.title ?? ''))).toBe(true);
     const lib = okOf(await callTool(token, 'find_recipes', { search: 'steak eggs', from: 'library' }));
     expect(lib.recipes.map((r: { title: string }) => r.title)).toContain('Steak and eggs');
     expect(lib.recipes.every((r: { source: string }) => r.source === 'library')).toBe(true);

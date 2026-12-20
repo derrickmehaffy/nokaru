@@ -16,7 +16,7 @@ import HealthRoute from '@/app/settings/health';
 import SettingsIndex from '@/app/settings/index';
 import { AUTH_TOKEN_KEY } from '@/api/client';
 import { USER_ID_KEY } from '@/auth/accountGuard';
-import { setClock } from '@/data/clock';
+import { now, setClock } from '@/data/clock';
 import { createDb, type Db } from '@/data/db';
 import { listOps } from '@/data/outbox';
 import * as syncModule from '@/data/sync';
@@ -264,7 +264,7 @@ describe('Weight from your scale (P3)', () => {
         return grant;
       },
       weightChanges: async () => ({ upserts: [], deletions: [], nextToken: 't0', expired: false, hasMore: false }),
-      weightRecords: async () => [{ id: 'a', origin: 'com.withings.wiscale2', time: '2026-11-28T15:00:00.000Z', offsetSeconds: 0, kg: 90.5, automatic: true }],
+      weightRecords: async () => [{ id: 'a', origin: 'com.withings.wiscale2', time: '2026-11-28T15:00:00.000Z', offsetSeconds: 0, kg: 65.5, automatic: true }],
       openHcSettings: async () => {
         asked.push('settings');
       },
@@ -452,7 +452,7 @@ describe('Recovery hint (P11)', () => {
     resetRecoveryStateForTests();
   });
 
-  it('off until turned on; on asks for both reads there and then; then it is learning', async () => {
+  it('off until turned on; on asks for both reads there and then; a read with nothing says so', async () => {
     connected();
     const asked = recoveryFake({ restingHr: true, hrv: false });
     await renderRouter(routes, { initialUrl: '/settings/health' });
@@ -462,7 +462,8 @@ describe('Recovery hint (P11)', () => {
     await fireEvent.press(sw);
     await waitFor(() => expect(readRecoveryState().on).toBe(true));
     expect(asked).toEqual(['recovery']);
-    expect(await screen.findByText('Learning your usual: 0 of 14 nights.')).toBeOnTheScreen();
+    // The 35-night read found no resting HR or HRV (as on Samsung Health alone): no week of "learning"
+    expect(await screen.findByText(healthCopy['health.recovery.noData'])).toBeOnTheScreen();
   });
 
   it('turning it back on reads the whole 35 nights again', async () => {
@@ -502,5 +503,22 @@ describe('Recovery hint (P11)', () => {
     recoveryFake({ restingHr: true, hrv: true });
     await renderRouter(routes, { initialUrl: '/settings/health' });
     expect(await screen.findByText(healthCopy['health.recovery.noData'])).toBeOnTheScreen();
+  });
+
+  it('a read that found nothing in 35 nights says so at once, with Samsung Health as an example', async () => {
+    connected();
+    setRecoveryState({ on: true, granted: true, onSince: new Date(now()).toISOString(), lastReadAt: new Date(now()).toISOString(), nights: [] });
+    recoveryFake({ restingHr: true, hrv: true });
+    await renderRouter(routes, { initialUrl: '/settings/health' });
+    expect(await screen.findByText(healthCopy['health.recovery.noData'])).toBeOnTheScreen();
+    expect(healthCopy['health.recovery.noData']).toMatch(/Samsung Health, for one/);
+  });
+
+  it('not read yet: still learning, not "no data"', async () => {
+    connected();
+    setRecoveryState({ on: true, granted: true, onSince: new Date(now()).toISOString(), lastReadAt: null, nights: [] });
+    recoveryFake({ restingHr: true, hrv: true });
+    await renderRouter(routes, { initialUrl: '/settings/health' });
+    expect(await screen.findByText('Learning your usual: 0 of 14 nights.')).toBeOnTheScreen();
   });
 });

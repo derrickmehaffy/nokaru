@@ -68,7 +68,7 @@ it('lists the slots in program order (sets saved out of order too), each set as 
   const b = r.items[2];
   expect(b.kind === 'exercise' && [b.name, b.swappedFrom, b.done, b.total]).toEqual([name(swap), name(B), 2, 3]);
   // A machine (or dumbbell) move ticked with no weight is "0 lb", never "BW" (QA on #216)
-  expect(b.kind === 'exercise' && b.sets.map((s) => s.text)).toEqual(['25 kg × 11', '0 lb × 12', 'not done']);
+  expect(b.kind === 'exercise' && b.sets.map((s) => s.text)).toEqual(['55.1 lb (25 kg) × 11', '0 lb × 12', 'not done']);
   const d = r.items[4];
   expect(d.kind === 'exercise' && d.sets[0].text).toBe('92.5 lb × 10');
   expect(r.items[6]).toEqual({ kind: 'skipped', slot: F, name: name(F) });
@@ -123,7 +123,20 @@ it('BW only for a real bodyweight move; Band for a band move; help for the assis
   expect(text('lat-pulldown', 'assisted-pullup', { weight: 0, reps: 6 })).toBe('No help × 6');
   // Machines: the weight as entered, 0 included
   expect(text('leg-press', undefined, { weight: 0, reps: 10 })).toBe('0 lb × 10');
-  expect(text('leg-press', undefined, { weight: 92.5, unit: 'kg', reps: 10 })).toBe('92.5 kg × 10');
+  expect(text('leg-press', undefined, { weight: 92.5, unit: 'kg', reps: 10 })).toBe('203.9 lb (92.5 kg) × 10');
+});
+
+it('each set is said in words for a screen reader (QA 2 on #926: never "9.1 kg (20 lb) × 10")', () => {
+  const said = (slot: string, swapId: string | undefined, o: Partial<WorkoutSet>) => {
+    const r = buildReview(row([set(slot, 1, { ...(swapId ? { swapId } : {}), ...o })]));
+    const e = r.items.find((i) => i.kind === 'exercise');
+    return e?.kind === 'exercise' ? e.sets[0].spoken : null;
+  };
+  expect(said('leg-press', undefined, { weight: 92.5, unit: 'kg', reps: 10 })).toBe('203.9 pounds, 92.5 kilograms, 10 reps');
+  expect(said('leg-press', undefined, { weight: 0, reps: 1 })).toBe('0 pounds, 1 rep');
+  expect(said('leg-press', 'box-squat-bw', { weight: 0, reps: 12 })).toBe('Bodyweight, 12 reps');
+  expect(said('lat-pulldown', 'assisted-pullup', { weight: 40, reps: 8 })).toBe('40 pounds of help, 8 reps');
+  expect(said('seated-row', 'band-row', { weight: 0, reps: 15 })).toBe('Band, 15 reps');
 });
 
 it('a bodyweight move with added weight says it ("BW + 10 lb × 10"); "Warm‑up" never breaks (QA)', () => {
@@ -159,4 +172,23 @@ it('a repeat lists only the lifts it repeats: the plan’s other slots are not "
   const plan = buildReview(row([set(B, 1), set(B, 2)]));
   expect(plan.items.filter((i) => i.kind === 'skipped')).toHaveLength(SLOTS.length - 1);
   expect(plan.totals.exercisesTotal).toBe(SLOTS.length);
+});
+
+describe('a custom plan session (QA 2 on #871)', () => {
+  it('lists its own lifts in saved (plan) order, never the built-in six', () => {
+    const LEG = 'barbell-squat';
+    const ROW = 'dumbbell-row';
+    const r = buildReview(row([set(LEG, 1), set(LEG, 2), set(ROW, 1, { done: false, reps: null })], { planId: 'plan1' }));
+    const lifts = r.items.filter((i) => i.kind !== 'cardio');
+    expect(lifts.map((i) => [i.kind, i.slot])).toEqual([
+      ['exercise', LEG],
+      ['exercise', ROW],
+    ]);
+    for (const slot of SLOTS) expect(lifts.some((i) => i.slot === slot)).toBe(false);
+  });
+
+  it('a built-in session still lists the six, a missing one as Skipped', () => {
+    const r = buildReview(row([set(A, 1)]));
+    expect(r.items.filter((i) => i.kind === 'skipped')).toHaveLength(SLOTS.length - 1);
+  });
 });

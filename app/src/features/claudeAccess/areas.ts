@@ -1,99 +1,114 @@
 /**
- * Per-area access for a connected app (M7, docs/contracts/mcp-write.md §1–2): each area is
- * `none`, `read` or `write`. `ceiling` is what the user consented to in Claude; the app moves each
- * area anywhere from `none` up to it (above it: "Reconnect in Claude to allow"). Presets never
- * touch the health-sensitive areas, which change only one at a time in Advanced.
+ * Per-area access for a connected app (docs/contracts/mcp-one-connector.md §3): each area is
+ * `none`, `read` or `write`, up to the area's highest, set here in the app at any time with no
+ * reconnect. The rows come from the server's `areaTable` (labels, highest levels and the one line
+ * under each toggle), so a new area needs no app release. Presets never touch the health areas and
+ * never raise an area above its `presetHighest` (Gym stops at read).
  */
+import { z } from 'zod';
+
 export type Level = 'none' | 'read' | 'write';
 export type Levels = Record<string, Level>;
+export type Preset = 'read_only' | 'read_write_all';
 
-export interface AreaInfo {
+/** One row of the server's area table, in display order. */
+export interface AreaRow {
   id: string;
   label: string;
   highest: Level;
+  /** The most `read_write_all` sets: none for health areas, read for Gym, highest elsewhere. */
+  presetHighest: Level;
   health: boolean;
-  /** What a raise to read / write lets Claude do, in plain words (the confirm). */
-  readWords: string;
-  writeWords?: string;
+  /** What read lets Claude do. */
+  readLine: string;
+  /** What write lets Claude do; null where the highest is read. */
+  writeLine: string | null;
 }
 
-/** The fixed table (spec §1), in display order. */
-export const AREAS: readonly AreaInfo[] = [
-  { id: 'meals', label: 'Meals', highest: 'write', health: false, readWords: 'see your meals', writeWords: 'log meals, and change or delete them' },
-  { id: 'weights', label: 'Weights', highest: 'write', health: false, readWords: 'see your weigh-ins', writeWords: 'log weigh-ins' },
-  { id: 'days_off', label: 'Days off', highest: 'write', health: false, readWords: 'see your days off', writeWords: 'mark days off' },
-  { id: 'gym', label: 'Gym', highest: 'read', health: false, readWords: 'see your gym sessions' },
-  { id: 'checkins', label: 'Check-ins', highest: 'read', health: false, readWords: 'see your weekly check-ins' },
-  { id: 'steps', label: 'Steps', highest: 'read', health: false, readWords: 'see your steps' },
-  { id: 'water', label: 'Water', highest: 'read', health: false, readWords: 'see your water' },
-  { id: 'targets', label: 'Targets', highest: 'read', health: false, readWords: 'see your targets' },
-  { id: 'health_connect', label: 'Health Connect data', highest: 'read', health: true, readWords: 'see data from Health Connect' },
-  { id: 'hurt_reports', label: 'Hurt reports', highest: 'read', health: true, readWords: 'see when something hurt in a session' },
-];
+/** The area Claude's presence data needs a shown line to raise (§3 "Raising Gym needs the 1.9 line"). */
+export const GYM = 'gym';
 
 const RANK: Record<Level, number> = { none: 0, read: 1, write: 2 };
 export const isLevel = (v: unknown): v is Level => v === 'none' || v === 'read' || v === 'write';
 const min = (a: Level, b: Level): Level => (RANK[a] <= RANK[b] ? a : b);
 export const above = (a: Level, b: Level): boolean => RANK[a] > RANK[b];
-
-const info = (id: string) => AREAS.find((a) => a.id === id);
 export const levelOf = (levels: Levels, id: string): Level => levels[id] ?? 'none';
 
-/** The levels an area can be set to in the app: up to its highest; those above the ceiling are shown disabled. */
-export function choicesFor(id: string, ceiling: Levels): { level: Level; allowed: boolean }[] {
-  const highest = info(id)?.highest ?? 'read';
-  return (['none', 'read', 'write'] as const)
-    .filter((l) => !above(l, highest))
-    .map((level) => ({ level, allowed: !above(level, levelOf(ceiling, id)) }));
+const LevelSchema = z.enum(['none', 'read', 'write']);
+const RowSchema = z.object({
+  id: z.string().min(1).max(64),
+  label: z.string().min(1).max(80),
+  highest: LevelSchema,
+  presetHighest: LevelSchema,
+  health: z.boolean(),
+  readLine: z.string().min(1).max(300),
+  writeLine: z.string().min(1).max(300).nullable(),
+});
+
+/**
+ * The server's area table, or null when it sends none (a server from before the one connector:
+ * the screen then shows the levels without controls). A malformed row is dropped, and a
+ * `presetHighest` above `highest` is held to it.
+ */
+export function parseAreaTable(v: unknown): AreaRow[] | null {
+  if (!Array.isArray(v)) return null;
+  const rows: AreaRow[] = [];
+  const seen = new Set<string>();
+  for (const raw of v) {
+    const r = RowSchema.safeParse(raw);
+    if (!r.success || seen.has(r.data.id)) continue;
+    seen.add(r.data.id);
+    const row = r.data;
+    rows.push({ ...row, presetHighest: min(row.presetHighest, row.highest), writeLine: row.highest === 'write' ? row.writeLine : null });
+  }
+  return rows;
 }
 
-export type Preset = 'read_only' | 'read_write_all';
+/** The levels an area's toggle offers: none up to its highest. */
+export const choicesFor = (row: AreaRow): Level[] => (['none', 'read', 'write'] as const).filter((l) => !above(l, row.highest));
 
-/** A preset's levels within the ceiling. Health areas are left exactly as they are. */
-export function applyPreset(preset: Preset, current: Levels, ceiling: Levels): Levels {
+/**
+ * A preset's levels for every non-health area: read, capped at the area's `presetHighest`, for
+ * `read_only`; the `presetHighest` for `read_write_all`. Health areas keep their level.
+ */
+export function presetLevels(preset: Preset, table: readonly AreaRow[], current: Levels): Levels {
   const next: Levels = { ...current };
-  for (const a of AREAS) {
+  for (const a of table) {
     if (a.health) continue;
-    const want: Level = preset === 'read_only' ? 'read' : a.highest;
-    next[a.id] = min(min(want, a.highest), levelOf(ceiling, a.id));
+    // Every preset stops at the area's presetHighest (mcp-food-tools.md §1): My foods' is none, so no preset raises it
+    next[a.id] = preset === 'read_only' ? min('read', a.presetHighest) : a.presetHighest;
   }
   return next;
 }
 
-/** Which of the three options the levels are: a preset they exactly match, else Custom. */
-export function currentOption(levels: Levels, ceiling: Levels): Preset | 'custom' {
-  const same = (p: Preset) => AREAS.filter((a) => !a.health).every((a) => levelOf(applyPreset(p, levels, ceiling), a.id) === levelOf(levels, a.id));
-  const anyWrite = AREAS.some((a) => levelOf(levels, a.id) === 'write');
-  if (anyWrite && same('read_write_all')) return 'read_write_all';
+/** Which preset the levels exactly match among the non-health areas, else custom. */
+export function currentOption(levels: Levels, table: readonly AreaRow[]): Preset | 'custom' {
+  const same = (p: Preset) => {
+    const want = presetLevels(p, table, levels);
+    return table.every((a) => a.health || levelOf(want, a.id) === levelOf(levels, a.id));
+  };
+  // Where no area goes above read, the two presets are the same levels: call it read only
   if (same('read_only')) return 'read_only';
+  if (same('read_write_all')) return 'read_write_all';
   return 'custom';
 }
 
-/** Whether a preset would change anything the ceiling allows (no write in the ceiling: "Read & write all" needs a reconnect). */
-export function presetReachable(preset: Preset, ceiling: Levels): boolean {
-  if (preset === 'read_only') return true;
-  return AREAS.some((a) => !a.health && a.highest === 'write' && levelOf(ceiling, a.id) === 'write');
+/** Only the areas whose level differs (the PATCH is a merge, §3: send only what changes). */
+export function changedAreas(from: Levels, to: Levels, table: readonly AreaRow[]): Levels {
+  const out: Levels = {};
+  for (const a of table) if (levelOf(to, a.id) !== levelOf(from, a.id)) out[a.id] = levelOf(to, a.id);
+  return out;
 }
 
-/** The areas that would go up from `from` to `to` (a raise needs a confirm, and maybe step-up). */
-export function raisesBetween(from: Levels, to: Levels): { id: string; level: Level }[] {
-  return AREAS.filter((a) => above(levelOf(to, a.id), levelOf(from, a.id))).map((a) => ({ id: a.id, level: levelOf(to, a.id) }));
+/** The areas that would go up, in table order, with the level they'd go to. */
+export function raisesBetween(from: Levels, to: Levels, table: readonly AreaRow[]): { row: AreaRow; level: Level }[] {
+  return table.filter((a) => above(levelOf(to, a.id), levelOf(from, a.id))).map((row) => ({ row, level: levelOf(to, row.id) }));
 }
 
-/** The plain-words confirm for raises: "Claude will be able to log meals, and change or delete them, and log weigh-ins." */
-export function raiseWords(raises: { id: string; level: Level }[], client: string): string {
-  const parts = raises.map((r) => {
-    const a = info(r.id);
-    if (!a) return null;
-    return r.level === 'write' ? (a.writeWords ?? a.readWords) : a.readWords;
-  });
-  const list = parts.filter((p): p is string => !!p);
-  if (!list.length) return '';
-  const joined = list.length === 1 ? list[0] : `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`;
-  return `${client} will be able to ${joined}.`;
-}
+/** The line for an area at a level: its write line at write (falling back to read), its read line at read. */
+export const lineFor = (row: AreaRow, level: Level): string | null => (level === 'write' ? (row.writeLine ?? row.readLine) : level === 'read' ? row.readLine : null);
 
-/** Parses the server's levels: known areas with valid levels only (unknown ones are kept as read-only "other" by the screen). */
+/** Parses the server's levels: valid levels only. */
 export function parseLevels(v: unknown): Levels {
   const out: Levels = {};
   if (!v || typeof v !== 'object') return out;
@@ -101,5 +116,6 @@ export function parseLevels(v: unknown): Levels {
   return out;
 }
 
-/** Areas the server sent that this app doesn't know (a newer server): shown, never raised. */
-export const unknownAreas = (levels: Levels): string[] => Object.keys(levels).filter((k) => !info(k));
+/** Areas a connection has that the table doesn't list (no toggle: shown as they are, never changed). */
+export const unknownAreas = (levels: Levels, table: readonly AreaRow[]): string[] =>
+  Object.keys(levels).filter((k) => !table.some((a) => a.id === k) && levels[k] !== 'none');

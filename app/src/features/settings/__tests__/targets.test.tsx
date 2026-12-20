@@ -13,6 +13,10 @@ import Storage from 'expo-sqlite/kv-store';
 import { computeTargets, type Profile } from '@nokaru/shared';
 
 import SettingsIndex from '@/app/settings/index';
+import SettingsTargets from '@/app/settings/targets';
+import SettingsAppearance from '@/app/settings/appearance';
+import { parseStepsTarget } from '@/features/settings/StepsTargetSheet';
+import { isZoneName } from '@/features/settings/TimeZoneSheet';
 import { newerProfile } from '@/features/settings/SettingsHome';
 import { apiFetch, AUTH_TOKEN_KEY } from '@/api/client';
 import { ME_CACHE_KEY, useAuth } from '@/auth/state';
@@ -63,11 +67,11 @@ const BASE: Profile = {
   documentId: 'prof1',
   updatedAt: NOW,
   heightCm: 191,
-  birthDate: '1968-11-23',
+  birthDate: '2003-11-23',
   formulaBasis: 'average',
   activityLevel: 'sedentary',
-  startWeightKg: 88,
-  goalWeightKg: 70,
+  startWeightKg: 72,
+  goalWeightKg: 54,
   startDate: '2026-11-02',
   calorieTarget: null,
   proteinTargetG: null,
@@ -108,11 +112,14 @@ function Root() {
     </ThemeProvider>
   );
 }
-const routes = { _layout: Root, 'settings/index': SettingsIndex, login: () => <Text>Login</Text> };
+const routes = { _layout: Root, 'settings/index': SettingsIndex,
+  'settings/targets': SettingsTargets, 'settings/appearance': SettingsAppearance, login: () => <Text>Login</Text> };
 
 async function openSettings() {
-  await renderRouter(routes, { initialUrl: '/settings' });
-  await waitFor(() => expect(screen.getByText('sam@example.com')).toBeOnTheScreen());
+  await renderRouter(routes, { initialUrl: '/settings/targets' });
+  // Settings › section has no profile card: wait for its /api/me fetch to answer (UX deep dive #8)
+  await waitFor(() => expect((global.fetch as jest.Mock).mock.calls.some(([u]: [unknown]) => String(u).includes('/api/me'))).toBe(true));
+  await act(async () => undefined);
 }
 async function editCalories(value: string) {
   await fireEvent.press(screen.getByRole('button', { name: /^Calories/ }));
@@ -243,6 +250,74 @@ describe('newerProfile: which copy the rows read with nothing pending', () => {
   });
 });
 
+describe('a manual protein target (1.8, owner request)', () => {
+  const auto = () =>
+    computeTargets({ formulaBasis: 'average', birthDate: BASE.birthDate, heightCm: BASE.heightCm, weightKg: BASE.startWeightKg, activityLevel: 'sedentary', goalWeightKg: BASE.goalWeightKg }, '2026-11-28');
+  const proteinRow = () => screen.getByRole('button', { name: /^Protein/ });
+  async function editProtein(value: string) {
+    await fireEvent.press(proteinRow());
+    await fireEvent.changeText(await screen.findByTestId('protein-input'), value);
+    await fireEvent.press(screen.getByRole('button', { name: settingsCopy['settings.protein.save'] }));
+  }
+
+  it('tap Protein, type 150: saved as proteinTargetG, the row shows it, and the protein day follows it', async () => {
+    await openSettings();
+    expect(proteinRow()).toHaveTextContent(new RegExp(`${auto().proteinDayG} g counts as a protein day.*${auto().proteinG} g`));
+    await editProtein('150');
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(puts()[0].proteinTargetG).toBe(150);
+    // Only the protein target changes: the calorie target is left as it was
+    expect(puts()[0].calorieTarget).toBeNull();
+    expect(screen.getByText('Protein target saved: 150 g.')).toBeOnTheScreen();
+    // 85% of 150, down to 5 g: the same protein day the check-in counts (proteinDayFor)
+    await waitFor(() => expect(proteinRow()).toHaveTextContent(/125 g counts as a protein day.*150 g/));
+    expect(useProfile.getState().profile?.proteinTargetG).toBe(150);
+  });
+
+  it('Save is off outside 20 to 400 g, on at 20 and 400; "150 g" typed with its unit is fine', async () => {
+    await openSettings();
+    await fireEvent.press(proteinRow());
+    const input = await screen.findByTestId('protein-input');
+    const save = () => screen.getByRole('button', { name: settingsCopy['settings.protein.save'] });
+    for (const bad of ['', '19', '401', '1.5', 'abc']) {
+      await fireEvent.changeText(input, bad);
+      expect(save()).toBeDisabled();
+    }
+    // The edges are in (QA 2 on #676)
+    for (const edge of ['20', '400']) {
+      await fireEvent.changeText(input, edge);
+      expect(save()).toBeEnabled();
+    }
+    await fireEvent.changeText(input, '150 g');
+    expect(save()).toBeEnabled();
+    // No override yet: no "Use Nokaru's target"
+    expect(screen.queryByRole('button', { name: settingsCopy['settings.protein.auto'] })).toBeNull();
+  });
+
+  it("with an override, Use Nokaru's target clears it back to the computed target", async () => {
+    serverProfile = { ...BASE, proteinTargetG: 150 };
+    setProfile({ ...BASE, proteinTargetG: 150 });
+    await openSettings();
+    await fireEvent.press(proteinRow());
+    await fireEvent.press(await screen.findByRole('button', { name: settingsCopy['settings.protein.auto'] }));
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(puts()[0].proteinTargetG).toBeNull();
+    await waitFor(() => expect(proteinRow()).toHaveTextContent(`${auto().proteinDayG} g counts as a protein day${auto().proteinG} g`, { exact: false }));
+    expect(screen.queryByText(/Protein target saved/)).toBeNull();
+  });
+
+  it('offline it waits in the profile patch, shown at once with the pending note', async () => {
+    await openSettings();
+    online = false;
+    useNetwork.setState({ online: false });
+    calls.length = 0;
+    await editProtein('160');
+    expect(puts()).toHaveLength(0);
+    expect(useProfilePatch.getState().record?.patch).toEqual({ proteinTargetG: 160 });
+    expect(proteinRow()).toHaveTextContent(new RegExp(`${settingsCopy['settings.savePending'].replace(/[.?]/g, '\\$&')}.*160 g`));
+  });
+});
+
 describe('the medication row', () => {
   const row = () => screen.queryByRole('button', { name: new RegExp(`^${checkinCopy['med.title']}`) });
 
@@ -350,5 +425,70 @@ describe('Step ceiling (Research #522 S3, profile.md stepRampCap)', () => {
     const ids = screen.getAllByTestId(/^(step-cap-row|targets-update-row)$/).map((n) => n.props.testID);
     expect(ids).toEqual(['step-cap-row', 'targets-update-row']);
     useAppConfig.setState({ targetsVersion: false });
+  });
+});
+
+describe('Steps target and time zone in the app (preferences.md §6)', () => {
+  afterEach(() => useAppConfig.setState({ preferences: false, stepRampCap: false }));
+  async function openAppearance() {
+    await renderRouter(routes, { initialUrl: '/settings/appearance' });
+    await waitFor(() => expect((global.fetch as jest.Mock).mock.calls.some(([u]: [unknown]) => String(u).includes('/api/me'))).toBe(true));
+    await act(async () => undefined);
+  }
+
+  it('no rows without app-config preferences', async () => {
+    await openSettings();
+    expect(screen.queryByTestId('steps-target-row')).toBeNull();
+  });
+
+  it('a hand-set steps target, above the step ceiling, is sent as is in one PUT and shown', async () => {
+    useAppConfig.setState({ preferences: true, stepRampCap: true });
+    serverProfile = { ...BASE, stepsTarget: 7000 };
+    await openSettings();
+    await waitFor(() => expect(screen.getByTestId('steps-target-row')).toHaveTextContent(/Steps.*7,000/));
+    await fireEvent.press(screen.getByTestId('steps-target-row'));
+    await fireEvent.changeText(await screen.findByTestId('steps-target-input'), '15,000');
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(puts()[0]).toMatchObject({ stepsTarget: 15000 });
+    await waitFor(() => expect(screen.getByTestId('steps-target-row')).toHaveTextContent(/15,000/));
+  });
+
+  it('not set reads "Not set"; a value out of range can\'t be saved', async () => {
+    useAppConfig.setState({ preferences: true });
+    await openSettings();
+    await waitFor(() => expect(screen.getByTestId('steps-target-row')).toHaveTextContent(/Not set/));
+    await fireEvent.press(screen.getByTestId('steps-target-row'));
+    await fireEvent.changeText(await screen.findByTestId('steps-target-input'), '100001');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(puts()).toHaveLength(0);
+  });
+
+  it('parses steps: commas and spaces allowed, 0 to 100,000 only', () => {
+    expect(parseStepsTarget('12,500')).toBe(12500);
+    expect(parseStepsTarget(' 0 ')).toBe(0);
+    expect(parseStepsTarget('100000')).toBe(100000);
+    for (const bad of ['', '-1', '100001', '1.5', '12k']) expect(parseStepsTarget(bad)).toBeNull();
+  });
+
+  it('time zone: shows the profile zone; the phone zone is offered first; a pick is one PUT of the IANA name', async () => {
+    useAppConfig.setState({ preferences: true });
+    serverProfile = { ...BASE, timezone: 'UTC' };
+    await openAppearance();
+    await waitFor(() => expect(screen.getByTestId('time-zone-row')).toHaveTextContent(/Time zone.*UTC/));
+    await fireEvent.press(screen.getByTestId('time-zone-row'));
+    expect(screen.getByTestId('time-zone-UTC')).toBeChecked();
+    await fireEvent.changeText(screen.getByTestId('time-zone-search'), 'new york');
+    await fireEvent.press(await screen.findByTestId('time-zone-America/New_York'));
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(puts()[0]).toMatchObject({ timezone: 'America/New_York' });
+    await waitFor(() => expect(screen.getByTestId('time-zone-row')).toHaveTextContent(/America\/New_York/));
+  });
+
+  it('zone names only: never an offset', () => {
+    expect(isZoneName('America/Chicago')).toBe(true);
+    expect(isZoneName('UTC')).toBe(true);
+    expect(isZoneName('Etc/GMT+5')).toBe(true);
+    for (const bad of ['+05:00', '-0500', 'Not/AZone', '', 'America/Chicago;']) expect(isZoneName(bad)).toBe(false);
   });
 });

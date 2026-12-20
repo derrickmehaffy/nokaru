@@ -17,14 +17,14 @@ export interface Stair {
 
 export interface StaircaseView {
   stairs: Stair[];
-  /** "Next 220 · 2.8 to go", or "Goal reached". */
+  /** "Next 140 · 2.8 to go", or "Goal reached". */
   nextLine: string;
   nextLabel: string | null;
   /** The next step in kg, for the chart's dashed line, so both read the same after a rebound (PM ruling on #108). */
   nextKg: number | null;
   toGo: string | null;
   goalLabel: string;
-  /** "Best so far 219.6" when the current trend is ≥ 0.5 lb above the best (A24). */
+  /** "Best so far 139.6" when the current trend is ≥ 0.5 lb above the best (A24). */
   bestLine: string | null;
   spoken: string;
 }
@@ -41,7 +41,7 @@ export function staircase(p: { startWeightKg: number; goalWeightKg: number; tren
   const n = m.stepsLb.length;
   if (n === 0) return null;
   const stairs: Stair[] = m.stepsLb.map((lb, k) => ({
-    // Whole pounds under the bars (a 180.8 lb goal reads "181"); the header keeps the exact goal
+    // Whole pounds under the bars (a 150.8 lb goal reads "151"); the header keeps the exact goal
     label: p.units === 'imperial' ? String(Math.round(lb)) : show(lb, p.units),
     height: n === 1 ? 1 : 1 - (0.6 * k) / (n - 1),
     fill: k < m.filled ? 1 : k === m.filled ? m.partial : 0,

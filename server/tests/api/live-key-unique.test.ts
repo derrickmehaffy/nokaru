@@ -19,10 +19,10 @@ afterAll(async () => {
 const input = (name: string) => TYPES.find((t) => t.name === name)!.input();
 let n = 0;
 const day = (base: string, plus: number) => new Date(Date.parse(`${base}T00:00:00Z`) + plus * 86_400_000).toISOString().slice(0, 10);
-/** A date no other test uses, far from the fixtures'. */
-const freshDate = () => day('2031-01-01', n++);
-/** A Monday no other test uses (2032-01-05 is a Monday). */
-const freshMonday = () => day('2032-01-05', 7 * n++);
+/** A date no other test uses, inside the record-date window around the pinned test today. */
+const freshDate = () => day('2027-02-01', n++);
+/** A Monday no other test uses (2027-03-01 is a Monday), clear of freshKey's. */
+const freshMonday = () => day('2027-03-01', 7 * n++);
 
 /** [type, path, the key field, a fresh key, the create input for that key] */
 const CASES: Array<[string, string, string, () => string, (key: string) => Record<string, unknown>]> = [

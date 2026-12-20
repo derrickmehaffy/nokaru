@@ -18,7 +18,7 @@
  * - **Only for the account whose connection it is** (canReadSteps), with Weight from your scale on
  *   and READ_WEIGHT held. A refused read does nothing and throws nothing.
  */
-import { emaTrend, localDateOf } from '@nokaru/shared';
+import { emaTrend, isManualWeighIn, localDateOf } from '@nokaru/shared';
 import { isNotNull } from 'drizzle-orm';
 
 import type { Db } from '@/data/db';
@@ -223,10 +223,12 @@ async function apply(db: Db, actions: readonly WeightAction[], tz: string): Prom
   return n;
 }
 
-/** The current trend from the live weigh-ins here (in measuredAt order: the day's last reading counts). */
-function trendNow(rows: readonly WeightRowLite[], tz: string): number | null {
-  const live = rows.filter((r) => r.deletedAt == null).sort((x, y) => Date.parse(x.measuredAt) - Date.parse(y.measuredAt));
-  const t = emaTrend(live.map((r) => ({ localDate: localDateOf(new Date(r.measuredAt), tz), weightKg: r.weightKg })));
+/** The current trend from the live weigh-ins here, each day's by the shared pick (A2: manual first, then the earliest; #1036). */
+export function trendNow(rows: readonly WeightRowLite[], tz: string): number | null {
+  const live = rows.filter((r) => r.deletedAt == null);
+  const t = emaTrend(
+    live.map((r) => ({ localDate: localDateOf(new Date(r.measuredAt), tz), weightKg: r.weightKg, measuredAt: r.measuredAt, manual: isManualWeighIn(r.source) })),
+  );
   return t.length ? t[t.length - 1].trendKg : null;
 }
 

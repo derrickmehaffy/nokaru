@@ -1,6 +1,6 @@
 /** "My foods" and label nutrients on the server (docs/contracts/my-foods.md §7). No paid calls. */
 import { createEstimator } from '../../src/services/estimator';
-import { effectiveAreas, legacyAreas, UID_AREA, CONSENT_AREAS } from '../../src/lib/mcp-areas';
+import { effectiveAreas, legacyAreas, UID_AREA, startingLevels } from '../../src/lib/mcp-areas';
 import { scaleNutrients } from '../../src/shared/label';
 import { MAX_MY_FOODS } from '../../src/shared/schemas';
 import { burgerEstimate, fakeAnthropic } from '../helpers/fake-anthropic';
@@ -201,11 +201,11 @@ describe('using a food in a meal (§3)', () => {
 });
 
 describe('the connector (security on #273)', () => {
-  it('foods have their own area, never in a legacy grant or on the consent screen', () => {
+  it('foods have their own area, never in a legacy grant or a new connection', () => {
     expect(UID_AREA['api::my-food.my-food']).toBe('foods');
     expect(legacyAreas(true)).not.toHaveProperty('foods');
     expect(effectiveAreas(null, true)).not.toHaveProperty('foods');
-    expect(CONSENT_AREAS.map((a) => a.key)).not.toContain('foods');
+    expect(startingLevels().foods).toBe('none');
   });
 });
 

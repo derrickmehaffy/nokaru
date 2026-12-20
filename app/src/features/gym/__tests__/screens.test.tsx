@@ -1,5 +1,5 @@
-import { Alert, AppState, Linking, Platform, Vibration, type AppStateStatus } from 'react-native';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { AppState, Linking, Platform, Vibration, type AppStateStatus } from 'react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import Storage from 'expo-sqlite/kv-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -8,6 +8,8 @@ import { ThemeProvider } from '@/theme/ThemeProvider';
 import { copy } from '../copy';
 import { GymDayScreen, KEEP_AWAKE_TAG } from '../GymDayScreen';
 import { MoveSummary } from '../MoveSummary';
+import { trainingPlans } from '../trainingPlansSchema';
+import { resetAppConfig, useAppConfig } from '@/features/appConfig/appConfig';
 import { ReadinessGate } from '../ReadinessGate';
 import { listSessions, saveSession } from '../data';
 import { DRAFT_KEY } from '../draft';
@@ -59,6 +61,9 @@ const notif = jest.requireMock<{
 }>('expo-notifications');
 jest.mock('../restCountdown', () => ({ showRestCountdown: jest.fn(), clearRestCountdown: jest.fn() }));
 const countdown = jest.requireMock<{ showRestCountdown: jest.Mock; clearRestCountdown: jest.Mock }>('../restCountdown');
+// The session card's "Up next" (Research 38, item 2): the real title, the post spied
+jest.mock('../sessionCard', () => ({ ...jest.requireActual('../sessionCard'), showUpNextCard: jest.fn() }));
+const sessionCard = jest.requireMock<{ showUpNextCard: jest.Mock }>('../sessionCard');
 
 const T0 = Date.parse('2026-11-29T18:00:00.000Z');
 
@@ -261,11 +266,11 @@ describe('GymDayScreen', () => {
     Storage.setItemSync('gym.stopSignsSeen', '1');
   });
 
-  it('first session: week 1 sets; one calm stop-signs row, no full list', async () => {
+  it('first session: week 1 sets; one calm, labelled stop-signs button, no full list', async () => {
     const db = createDb('memory');
     await render(wrap(<GymDayScreen db={db} />));
-    expect(screen.getByTestId('gym-header').props.children).toBe('Session 1 · Week 1 · Easy start');
-    expect(screen.getByTestId('stop-signs-row')).toBeTruthy();
+    expect(screen.getByTestId('gym-header').props.children).toBe('Full body · Week 1 · Easy start');
+    expect(screen.getByTestId('stop-signs-button')).toBeTruthy();
     expect(screen.queryByTestId('stop-signs-panel')).toBeNull();
     // Leg press: warm-up set + 1 working set, with an optional 2nd.
     await expand('leg-press');
@@ -279,14 +284,15 @@ describe('GymDayScreen', () => {
     await fireEvent.press(screen.getByTestId('add-set-leg-press'));
     await expand('leg-press');
     expect(screen.getByTestId('set-leg-press-2')).toBeTruthy();
-    expect(screen.queryByTestId('add-set-leg-press')).toBeNull();
+    // Past the plan's sets, Add a set stays (owner feedback 2026-12-16), named for the next one
+    expect(screen.getByTestId('add-set-leg-press')).toHaveTextContent(copy['lift.optional3rd'], { exact: false });
   });
 
   it('later weeks: 2 sets, optional 3rd; weight prefilled from last session', async () => {
     const db = createDb('memory');
     seed(db, 3, 92.5);
     await render(wrap(<GymDayScreen db={db} />));
-    expect(screen.getByTestId('gym-header').props.children).toBe('Session 4 · Week 2');
+    expect(screen.getByTestId('gym-header').props.children).toBe('Full body · Week 2');
     // chest press: opened first (Start now), so it is the first lift and has a warm-up (warm-up
     // ramp), then its 2 working sets.
     await expand('chest-press');
@@ -294,25 +300,25 @@ describe('GymDayScreen', () => {
     expect(screen.queryByTestId('set-chest-press-3')).toBeNull();
     await expand('chest-press');
     expect(screen.getByTestId('add-set-chest-press')).toBeTruthy();
-    expect(screen.queryByTestId('add-set-shoulder-press')).toBeNull();
+    // The shoulder press has no optional set in the plan, but Add a set is there (owner feedback 2026-12-16)
+    await expand('shoulder-press');
+    expect(screen.getByTestId('add-set-shoulder-press')).toBeTruthy();
     await expand('leg-press');
     expect(screen.getByTestId('weight-leg-press').props.value).toBe('92.5');
     await expand('chest-press');
     expect(screen.getByTestId('weight-chest-press').props.value).toBe('');
   });
 
-  it('stop signs are one tap away: header icon and the compact row open the sheet', async () => {
+  it('stop signs are one tap away: the top bar\'s labelled button opens the sheet', async () => {
     const db = createDb('memory');
     seed(db, 1);
     await render(wrap(<GymDayScreen db={db} />));
     expect(screen.queryByTestId('stop-signs-panel')).toBeNull();
+    expect(screen.queryByTestId('stop-signs-row-open')).toBeNull();
     await fireEvent.press(screen.getByTestId('stop-signs-button'));
     expect(screen.getByTestId('stop-signs-panel')).toBeTruthy();
     await fireEvent.press(screen.getByTestId('stop-signs-close'));
     expect(screen.queryByTestId('stop-signs-panel')).toBeNull();
-    // The strip's link is hidden from screen readers (the header icon is their one stop, task COVER).
-    await fireEvent.press(screen.getByTestId('stop-signs-row-open', { includeHiddenElements: true }));
-    expect(screen.getByTestId('stop-signs-panel')).toBeTruthy();
   });
 
   it('its readiness check (the "Quick readiness check" link) clears the status bar: its own SafeAreaProvider in the Modal', async () => {
@@ -382,11 +388,10 @@ describe('GymDayScreen', () => {
     await fireEvent.press(screen.getByTestId('toggle-leg-press-1'));
     await flush();
     notif.cancelScheduledNotificationAsync.mockClear();
-    const alert = jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => {
-      buttons?.find((b) => b.text === 'Finish')?.onPress?.();
-    });
     await fireEvent.press(screen.getByTestId('finish-save'));
-    expect(alert).toHaveBeenCalled();
+    // Sets are left: it asks in the app's own sheet (ConfirmSheet), and Finish there saves
+    expect(screen.getByTestId('finish-confirm-panel')).toBeOnTheScreen();
+    await fireEvent.press(within(screen.getByTestId('finish-confirm-panel')).getByRole('button', { name: copy['lift.finish.yes'] }));
     expect(notif.cancelScheduledNotificationAsync).toHaveBeenCalledWith('notif-1');
     expect(screen.getByTestId('gym-summary')).toBeTruthy();
 
@@ -439,10 +444,27 @@ describe('MoveSummary', () => {
     setReadiness(CLEARED);
     seed(db, 4);
     await render(wrap(<MoveSummary db={db} onStart={onStart} />));
-    expect(screen.getByTestId('move-next').props.children).toBe('Next: Session 5 · Week 2 · Full body');
-    expect(screen.getAllByTestId('move-recent-row')).toHaveLength(3);
+    expect(screen.getByTestId('move-next').props.children).toBe('Next: Full body · Week 2');
+    // Recent workouts: every saved session (up to 7), newest first
+    expect(screen.getAllByTestId('move-recent-row')).toHaveLength(4);
     await fireEvent.press(screen.getByTestId('move-start'));
     expect(onStart).toHaveBeenCalled();
+  });
+
+  it('with an active custom plan, the next card names the plan’s next day (QA 2 on #855)', async () => {
+    const db = createDb('memory');
+    setReadiness(CLEARED);
+    useAppConfig.setState({ trainingPlans: true });
+    const lift = { key: 'a-row', exerciseId: 'seated-row', sets: 2, optionalSets: 0, repMin: 8, repMax: 12, restSec: 90, warmup: false, progression: 'double' };
+    db.insert(trainingPlans)
+      .values({
+        clientId: 'p1', documentId: 'plandoc1', updatedAt: new Date(T0).toISOString(), deletedAt: null, name: 'Example plan', source: 'scratch', templateId: null, weeks: 4,
+        days: [{ key: 'a', name: 'Pull day', warmupMin: 5, finisherMin: 0, lifts: [lift] }], weekdays: null, lighterWeeks: [], weekSets: [], active: true, revision: 1,
+      } as never)
+      .run();
+    await render(wrap(<MoveSummary db={db} onStart={jest.fn()} />));
+    expect(screen.getByTestId('move-next').props.children).toBe('Next: Pull day · Week 1');
+    resetAppConfig();
   });
 });
 
@@ -496,7 +518,7 @@ describe('gate inside the gym day screen', () => {
     await first.unmount();
     await render(wrap(<GymDayScreen db={db} />));
     expect(screen.queryByTestId('stop-signs-panel')).toBeNull();
-    expect(screen.getByTestId('stop-signs-row')).toBeTruthy();
+    expect(screen.getByTestId('stop-signs-button')).toBeTruthy();
   });
 });
 
@@ -558,10 +580,9 @@ describe('swap sheet', () => {
     await expand('leg-press');
     await fireEvent.press(screen.getByTestId('toggle-leg-press-1'));
     await flush();
-    jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => {
-      buttons?.find((b) => b.text === 'Finish')?.onPress?.();
-    });
     await fireEvent.press(screen.getByTestId('finish-save'));
+    // Sets are left: Finish in the app's own sheet (ConfirmSheet)
+    await fireEvent.press(within(screen.getByTestId('finish-confirm-panel')).getByRole('button', { name: copy['lift.finish.yes'] }));
     const [row] = listSessions(db, 1);
     const legSets = row.sets.filter((x) => x.exerciseId === 'leg-press');
     expect(legSets.every((x) => x.swapId === 'goblet-squat')).toBe(true);
@@ -797,16 +818,30 @@ describe('rest countdown notification (background only)', () => {
     return view;
   }
 
-  it('background during rest shows it, counting to the rest end, with no digits in the text', async () => {
+  it('background during rest shows the session card: the set next, counting to the rest end, under "Rest done"\'s tag', async () => {
     await startRestOnGymDay();
     expect(countdown.showRestCountdown).not.toHaveBeenCalled();
     await act(async () => appStateHandler?.('background'));
     expect(countdown.showRestCountdown).toHaveBeenCalledTimes(1);
-    const [endAt, title, body] = countdown.showRestCountdown.mock.calls[0];
+    const [endAt, title, body, card] = countdown.showRestCountdown.mock.calls[0];
     expect(endAt).toBe(T0 + 90_000);
-    expect(title).toBe(copy['rest.title']);
-    expect(body).toBe('Next: Chest press');
+    // Set 1 was ticked before its warm-up: the next set offered (as Log as planned's) is the warm-up
+    expect(title).toBe('Chest press · warm-up');
+    expect(body).toBe('Rest');
     expect(`${title} ${body}`).not.toMatch(/\d:\d\d/);
+    // The lock screen's public version names no lift; "Rest done" (same tag) replaces it at the end
+    expect(card).toEqual({ publicTitle: 'Gym session · resting', tag: `gym-rest-${T0 + 90_000}` });
+    expect(sessionCard.showUpNextCard).not.toHaveBeenCalled();
+  });
+
+  it('background between sets shows "Up next" (no countdown)', async () => {
+    await startRestOnGymDay();
+    await advance(90_250);
+    countdown.showRestCountdown.mockClear();
+    sessionCard.showUpNextCard.mockClear();
+    await act(async () => appStateHandler?.('background'));
+    expect(countdown.showRestCountdown).not.toHaveBeenCalled();
+    expect(sessionCard.showUpNextCard).toHaveBeenCalledTimes(1);
   });
 
   it('return to the app (active) clears it', async () => {
@@ -847,15 +882,16 @@ describe('rest countdown notification (background only)', () => {
 
   it('finish clears it, and backgrounding on the summary shows nothing', async () => {
     await startRestOnGymDay();
-    jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => {
-      buttons?.find((b) => b.text === 'Finish')?.onPress?.();
-    });
     countdown.clearRestCountdown.mockClear();
     await fireEvent.press(screen.getByTestId('finish-save'));
+    // Sets are left: Finish in the app's own sheet (ConfirmSheet)
+    await fireEvent.press(within(screen.getByTestId('finish-confirm-panel')).getByRole('button', { name: copy['lift.finish.yes'] }));
     expect(screen.getByTestId('gym-summary')).toBeTruthy();
     expect(countdown.clearRestCountdown).toHaveBeenCalled();
+    sessionCard.showUpNextCard.mockClear();
     await act(async () => appStateHandler?.('background'));
     expect(countdown.showRestCountdown).not.toHaveBeenCalled();
+    expect(sessionCard.showUpNextCard).not.toHaveBeenCalled();
   });
 
   it('discard clears it', async () => {

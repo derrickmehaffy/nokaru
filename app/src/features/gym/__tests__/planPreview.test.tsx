@@ -11,13 +11,16 @@ import { exerciseLoad, type WeightUnit } from '@nokaru/shared';
 import { createDb, type Db } from '@/data/db';
 import { outbox, syncState } from '@/data/schema';
 import { createGym } from '@/features/gyms/data';
+import { useAppConfig } from '@/features/appConfig/appConfig';
+import { keepLift } from '../keptLifts';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { SheetRoot } from '@/ui/AdaptiveSheet';
-import { copy } from '../copy';
+import { copy, fmt } from '../copy';
 import { saveSession } from '../data';
 import { DRAFT_KEY, loadDraft, saveDraft } from '../draft';
 import { initDraft } from '../GymDayScreen';
 import { MoveSummary } from '../MoveSummary';
+import type { SlotId } from '../library';
 import { PlanPreview } from '../PlanPreview';
 import { estimateMinutes, previewPlan, previewRows, type PreviewRow } from '../preview';
 import { firstTimeLine } from '../progress';
@@ -173,7 +176,7 @@ describe('the preview is the draft Start creates', () => {
     const rows = previewRows(p);
     expect(rows.some((r) => r.kind === 'skip' || (r.kind === 'lift' && r.swap !== null))).toBe(true);
     for (const r of lifts(rows)) {
-      const x = started.exercises[r.slot];
+      const x = started.exercises[r.slot as SlotId];
       expect(r.variantId).toBe(x.exercise);
       if (r.weight !== null) expect(r.weight).toBe(`${x.weightText} ${x.unit}`);
     }
@@ -228,7 +231,7 @@ describe('the preview is the draft Start creates', () => {
 
   it.each<[WeightUnit, number, string, string]>([
     ['lb', 100, 'Same as last time: 100 lb', 'Same as last time: 100 pounds.'],
-    ['kg', 40, 'Same as last time: 40 kg', 'Same as last time: 40 kilograms.'],
+    ['kg', 40, 'Same as last time: 40 kg (88.2 lb)', 'Same as last time: 40 kilograms, 88.2 pounds.'],
   ])('not increasing, %s: "Same as last time" with the weight, said once', (unit, w, why, said) => {
     train(sets('chest-press', w, [12, 10], unit));
     const r = lift(previewRows(previewPlan(db)), 'chest-press');
@@ -256,7 +259,7 @@ describe('the preview is the draft Start creates', () => {
 
   it.each<[WeightUnit, number, string]>([
     ['lb', 30, 'Same as last time: 30 lb of help'],
-    ['kg', 15, 'Same as last time: 15 kg of help'],
+    ['kg', 15, 'Same as last time: 15 kg (33.1 lb) of help'],
     ['lb', 0, 'Same as last time: no help'],
   ])('assisted, not changing (%s %s): the same help', (unit, w, why) => {
     train(sets('lat-pulldown', w, w === 0 ? [12] : [12, 10], unit, 'assisted-pullup'));
@@ -299,8 +302,56 @@ describe('the preview is the draft Start creates', () => {
   it('kg: the weight in kg, snapped to the grid, and the line names it', () => {
     train(sets('leg-press', 41, [12, 12], 'kg'));
     const rows = previewRows(previewPlan(db));
-    expect(lift(rows, 'leg-press')).toMatchObject({ weight: '42.5 kg', why: 'Up to 42.5 kg: 12 on every set' });
-    expect(lift(rows, 'leg-press').label).toContain('42.5 kilograms. Up to 42.5 kilograms: 12 on every set.');
+    expect(lift(rows, 'leg-press')).toMatchObject({ weight: '42.5 kg (93.7 lb)', why: 'Up to 42.5 kg (93.7 lb): 12 on every set' });
+    expect(lift(rows, 'leg-press').label).toContain('42.5 kilograms, 93.7 pounds. Up to 42.5 kilograms, 93.7 pounds: 12 on every set.');
+  });
+});
+
+describe('kept lifts: the preview shows what Start will give (PM, after QA 1 on #794)', () => {
+  afterEach(() => useAppConfig.setState({ liftLibrary: false }));
+
+  it('appended after the plan’s lifts, as Start appends them: Kept, and "Not set up" where this gym can’t do one', () => {
+    useAppConfig.setState({ liftLibrary: true });
+    createGym(db, { name: 'Northside', preset: 'big-box', isDefault: true });
+    // The deadlift kept first: the gym day still lists the lifts done today before the not-set-up ones (QA 1 on #797)
+    keepLift(db, 'barbell-deadlift', '2026-11-01T10:00:00.000Z');
+    keepLift(db, 'db-row', '2026-11-02T10:00:00.000Z');
+    const p = previewPlan(db);
+    const started = initDraft(db);
+    expect(p.draft.added?.map((a) => [a.id, a.kept, a.notSetUp])).toEqual(started.added?.map((a) => [a.id, a.kept, a.notSetUp]));
+    const rows = previewRows(p);
+    const tail = rows.slice(-2);
+    expect(tail[0]).toMatchObject({ kind: 'lift', slot: 'db-row', badge: copy['lift.added.kept.badge'] });
+    expect(tail[1]).toMatchObject({ kind: 'skip', slot: 'barbell-deadlift' });
+    expect((tail[1] as { text: string }).text).toContain(fmt('lift.notSetUp', { gym: 'Northside' }));
+  });
+
+  it('with no gym: "Not set up at this gym", the picker’s words', () => {
+    useAppConfig.setState({ liftLibrary: true });
+    keepLift(db, 'barbell-deadlift');
+    const row = previewRows(previewPlan(db)).find((r) => r.slot === 'barbell-deadlift') as { kind: string; text: string };
+    expect(row.kind).toBe('skip');
+    expect(row.text).toContain(fmt('lift.notSetUp', { gym: copy['picker.gym.none'] }));
+    expect(row.text).toContain('Not set up at this gym');
+  });
+
+  it('none while the server doesn’t take added lifts', () => {
+    keepLift(db, 'db-row');
+    useAppConfig.setState({ liftLibrary: false });
+    expect(previewPlan(db).draft.added).toBeUndefined();
+    expect(previewRows(previewPlan(db)).every((r) => r.slot !== 'db-row')).toBe(true);
+  });
+
+  it('on screen: the kept lift’s row with its badge, and the header counts it', async () => {
+    useAppConfig.setState({ liftLibrary: true });
+    keepLift(db, 'db-row');
+    setDims({ ...COVER, fontScale: 1 });
+    await openPreview();
+    expect(screen.getByTestId('plan-badge-db-row')).toHaveTextContent(copy['lift.added.kept.badge']);
+    expect(screen.getByTestId('plan-header-sub')).toHaveTextContent(/· 7 lifts/);
+    // No line limit on a row's title: a long name wraps and its reps stay visible at large text (QA 1 on #797)
+    expect(screen.getByTestId('plan-title-db-row').props.numberOfLines).toBeUndefined();
+    expect(screen.getByTestId('plan-title-leg-press').props.numberOfLines).toBeUndefined();
   });
 });
 
@@ -326,7 +377,7 @@ describe('estimateMinutes', () => {
   it('the gym day header uses the same estimate', async () => {
     const { GymDayScreen } = jest.requireActual<typeof import('../GymDayScreen')>('../GymDayScreen');
     await render(wrap(<GymDayScreen db={db} />));
-    expect(screen.getByTestId('gym-header-sub')).toHaveTextContent(/^Full body · ~40 min · 6 lifts/);
+    expect(screen.getByTestId('gym-header-sub')).toHaveTextContent(/^~40 min · 6 lifts/);
   });
 });
 
@@ -369,7 +420,7 @@ describe('Move: See the plan', () => {
   it('is not offered while a session is open (Resume)', async () => {
     saveDraft(initDraft(db));
     await move();
-    expect(screen.getByTestId('move-start')).toHaveTextContent('Resume session 1');
+    expect(screen.getByTestId('move-start')).toHaveTextContent('Resume workout');
     expect(screen.queryByTestId('move-see-plan')).toBeNull();
   });
 
@@ -389,9 +440,9 @@ describe('the preview screen', () => {
   it('cover: the header, the gym, the warm-up, the lifts, the finisher; Start pinned above the inset', async () => {
     trainWeek1();
     await openPreview();
-    expect(screen.getByTestId('plan-header')).toHaveTextContent('Session 4 · Week 2');
-    expect(screen.getByTestId('plan-header-sub')).toHaveTextContent('Full body · ~50 min · 6 lifts');
-    expect(screen.getByTestId('plan-warmup')).toHaveTextContent(/^Warm-up · 5 min/);
+    expect(screen.getByTestId('plan-header')).toHaveTextContent('Full body · Week 2');
+    expect(screen.getByTestId('plan-header-sub')).toHaveTextContent('~50 min · 6 lifts');
+    expect(screen.getByTestId('plan-warmup')).toHaveTextContent(/^Warm-up cardio · 5 min/);
     expect(screen.getByTestId('plan-title-leg-press')).toHaveTextContent('Leg press · 2 × 10–12');
     expect(screen.getByTestId('plan-why-leg-press')).toHaveTextContent('105 lb · Up 5 lb from last time: 12 on every set');
     expect(screen.getByTestId('plan-finisher')).toHaveTextContent(/^Finisher · 10 min/);
@@ -481,7 +532,7 @@ describe('the preview screen', () => {
     (Array.isArray(tree) ? tree : [tree]).forEach(walk);
     const names = ['Leg press', 'Chest press', 'Seated row', 'Lat pulldown', 'Seated leg curl', 'Shoulder press'];
     for (const c of capped) {
-      if (c.lines === 1) expect(c.text).toBe('Session 4 · Week 2');
+      if (c.lines === 1) expect(c.text).toBe('Full body · Week 2');
       else {
         expect(c.lines).toBe(2);
         expect(names.some((nm) => c.text.startsWith(nm))).toBe(true);

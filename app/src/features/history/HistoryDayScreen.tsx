@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
-import { formatWeight, type Slot } from '@nokaru/shared';
+import type { Slot } from '@nokaru/shared';
 
 import { Button } from '@/auth/ui/kit';
 import type { Db } from '@/data/db';
@@ -15,7 +15,8 @@ import { DayOffLine } from '@/features/dayoff/DayOffLine';
 import { ActivityRows } from '@/features/activity/ActivityRows';
 import { SessionRows } from '@/features/gym/SessionRows';
 import { useIsDayOff } from '@/features/dayoff/useDayOff';
-import { logWeight, parseWeight, unitWord, weightInput } from '@/features/progress/logic';
+import { logWeight } from '@/features/progress/logic';
+import { WeighInSheet } from '@/features/progress/WeighInSheet';
 import { dailyTargets, deleteMeal, groupThousands, heroState, logTextMeal, nextSlot, SLOT_LABEL, totals } from '@/features/today/logic';
 import { MealList } from '@/features/today/MealList';
 import { usePendingDelete } from '@/features/today/pendingDelete';
@@ -39,8 +40,10 @@ import { WaterDayList } from '@/features/water/WaterDayList';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 import { backfillMealAt, backfillWeighInAt } from './backfill';
 import { hfmt, historyCopy } from './copy';
-import { longDay, weekdayName } from './logic';
+import { canBackfill, longDay, weekdayName } from './logic';
 import { stepsBetween, weighInOn } from './queries';
+import { spokenText, useUnitPrefs } from '@/units/display';
+import { weightFigureOrBoth, weightSpoken } from '@/units/weight';
 
 /**
  * A past day (HistoryDay mockups): what was eaten against that day's target, protein, steps and
@@ -63,8 +66,11 @@ export function HistoryDayScreen({
   const profile = useProfile((s) => s.profile);
   const tz = profile?.timezone ?? deviceTimeZone();
   const units = profile?.units ?? 'imperial';
+  const showBoth = useUnitPrefs().showBoth;
   const offline = useNetwork((s) => s.online === false);
   const day = weekdayName(date);
+  // Within a year: adding to the day works (the server's date bound, #245); older days are view-only
+  const editable = canBackfill(date, useLocalDate(tz));
 
   const allMeals = useLive(() => mealsForDay(db, date), [db, date], ['meal_entries']);
   const isDayOff = useIsDayOff(db, date);
@@ -148,7 +154,7 @@ export function HistoryDayScreen({
   };
 
   // --- view -------------------------------------------------------------------------
-  const menu = (
+  const menu = !editable ? undefined : (
     <DayMenu
       isDayOff={isDayOff}
       onToggleDayOff={() => setDayOff(!isDayOff)}
@@ -185,8 +191,9 @@ export function HistoryDayScreen({
               icon="monitor_weight"
               tint={t.accent}
               name={historyCopy['day.weighIn']}
-              value={weighIn != null ? formatWeight(weighIn, units).replace(/ (lb|kg)$/, '') : historyCopy['day.weighIn.add']}
-              onPress={weighIn == null ? () => setWeighing(true) : undefined}
+              value={weighIn != null ? weightFigureOrBoth(weighIn, { units, showBoth }) : editable ? historyCopy['day.weighIn.add'] : '—'}
+              spoken={weighIn != null ? weightSpoken(weighIn, { units, showBoth }) : undefined}
+              onPress={weighIn == null && editable ? () => setWeighing(true) : undefined}
             />
             {/* The day's water: a tap lists its drinks (owner request) */}
             <Chip
@@ -194,7 +201,7 @@ export function HistoryDayScreen({
               icon="water_drop"
               tint={t.steps}
               name={historyCopy['day.water']}
-              value={waterMl > 0 ? formatAmount(waterMl, waterUnit) : '—'}
+              value={waterMl > 0 ? formatAmount(waterMl, waterUnit, showBoth) : '—'}
               onPress={() => setDrinks(true)}
             />
           </View>
@@ -203,7 +210,13 @@ export function HistoryDayScreen({
         <SessionRows db={db} date={date} />
         <ActivityRows db={db} date={date} tz={tz} />
 
-        <PastLogBox day={day} onSend={send} />
+        {editable ? (
+          <PastLogBox day={day} onSend={send} />
+        ) : (
+          <Text testID="history-too-old" style={[body, { color: t.muted, paddingHorizontal: 4 }]}>
+            {historyCopy['day.tooOld']}
+          </Text>
+        )}
 
         {meals.length > 0 ? (
           <MealList
@@ -218,7 +231,7 @@ export function HistoryDayScreen({
           <Text style={[body, { color: t.muted, paddingHorizontal: 4 }]}>{hfmt('day.noMeals', { day })}</Text>
         )}
 
-        {wide && !isDayOff ? (
+        {wide && !isDayOff && editable ? (
           <Button variant="secondary" title={hfmt('day.markOff', { day })} onPress={() => setDayOff(true)} />
         ) : null}
       </ScrollView>
@@ -239,7 +252,7 @@ export function HistoryDayScreen({
         // A fresh sheet (empty field, no error) each time it opens
         key={weighing ? 'open' : 'closed'}
         visible={weighing}
-        day={day}
+        title={hfmt('weighIn.title', { day })}
         units={units}
         onClose={() => setWeighing(false)}
         onSave={(kg) =>
@@ -291,6 +304,7 @@ function Chip({
   tint,
   name,
   value,
+  spoken,
   onPress,
 }: {
   testID?: string;
@@ -298,8 +312,11 @@ function Chip({
   tint: string;
   name: string;
   value: string;
+  /** What a screen reader says for `value` (units in words); else the text, brackets never read. */
+  spoken?: string;
   onPress?: () => void;
 }) {
+  const said = `${name}: ${spoken ?? spokenText(value)}`;
   const { t } = useTheme();
   const inner = (
     <>
@@ -312,14 +329,14 @@ function Chip({
     <Pressable
       testID={testID}
       accessibilityRole="button"
-      accessibilityLabel={`${name}: ${value}`}
+      accessibilityLabel={said}
       onPress={onPress}
       style={[styles.chip, { backgroundColor: t.surface2 }]}
     >
       {inner}
     </Pressable>
   ) : (
-    <View testID={testID} accessible accessibilityLabel={`${name}: ${value}`} style={[styles.chip, { backgroundColor: t.surface2 }]}>
+    <View testID={testID} accessible accessibilityLabel={said} style={[styles.chip, { backgroundColor: t.surface2 }]}>
       {inner}
     </View>
   );
@@ -376,69 +393,6 @@ function PastLogBox({ day, onSend }: { day: string; onSend: (text: string, slot:
   );
 }
 
-/** A small sheet to type a weigh-in for the day (stamped 07:00 that day). */
-function WeighInSheet({
-  visible,
-  day,
-  units,
-  onClose,
-  onSave,
-}: {
-  visible: boolean;
-  day: string;
-  units: 'imperial' | 'metric';
-  onClose: () => void;
-  onSave: (kg: number) => void;
-}) {
-  const { t } = useTheme();
-  const [text, setText] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const save = () => {
-    const kg = parseWeight(text, units);
-    if (kg == null) {
-      setError(hfmt('weighIn.invalid', { example: units === 'imperial' ? '214.6' : '97.3' }));
-      return;
-    }
-    onSave(kg);
-  };
-  return (
-    <Modal visible={visible} transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Close"
-        style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.5)' }]}
-        onPress={onClose}
-      />
-      <View testID="weigh-in-sheet" style={[styles.sheet, { backgroundColor: t.surfaceHi }]}>
-        <Text accessibilityRole="header" style={[body, { color: t.text, fontFamily: fonts.body600 }]}>
-          {hfmt('weighIn.title', { day })}
-        </Text>
-        <View style={styles.inputRow}>
-          <TextInput
-            accessibilityLabel={`Weight in ${units === 'imperial' ? 'pounds' : 'kilograms'}`}
-            value={text}
-            onChangeText={(v) => {
-              setError(null);
-              setText(weightInput(v));
-            }}
-            onSubmitEditing={save}
-            keyboardType="decimal-pad"
-            autoFocus
-            style={[body, styles.input, { color: t.text, backgroundColor: t.surface2, borderColor: t.inputBorder }]}
-          />
-          <Text style={[body, { color: t.muted }]}>{unitWord(units)}</Text>
-        </View>
-        {error ? (
-          <Text accessibilityLiveRegion="polite" style={[caption, { color: t.muted }]}>
-            {error}
-          </Text>
-        ) : null}
-        <Button title={historyCopy['weighIn.save']} onPress={save} />
-      </View>
-    </Modal>
-  );
-}
-
 const styles = StyleSheet.create({
   content: { paddingHorizontal: 16, paddingBottom: 96, gap: 12 },
   card: { borderRadius: radii.lg, padding: 18, gap: 14 },
@@ -461,5 +415,4 @@ const styles = StyleSheet.create({
     borderRadius: radii.full,
     borderWidth: 1.5,
   },
-  sheet: { position: 'absolute', left: 16, right: 16, top: '30%', borderRadius: radii.lg, padding: 20, gap: 14 },
 });

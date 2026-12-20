@@ -137,6 +137,10 @@ export const gymsCopy = {
   'equip.dumbbells.label': 'Heaviest pair',
   'equip.bench.label': 'Adjusts to upright?',
   'equip.treadmill.label': 'Highest incline',
+  // App copy, new for sign-off (lift library, 1.9): the new families' attribute rows.
+  'equip.rack.label': 'Safety arms or pins that catch the bar?',
+  'equip.kettlebells.label': 'Heaviest kettlebell',
+  'equip.calfRaise.label': 'Standing, seated or both?',
   'equip.bandsTip': 'A cheap band set covers the 3 skipped lifts.',
   'equip.notHere.confirm': 'Remove {family} from {gym}?',
   'equip.notHere.confirm.yes': 'Remove',
@@ -165,6 +169,13 @@ export const gymsCopy = {
   'equip.dumbbells.more': 'Heavier',
   'equip.treadmill.less': 'Lower',
   'equip.treadmill.more': 'Higher',
+  'equip.rack.yes': 'Yes',
+  'equip.rack.no': 'No',
+  'equip.kettlebells.less': 'Lighter',
+  'equip.kettlebells.more': 'Heavier',
+  'equip.calfRaise.standing': 'Standing',
+  'equip.calfRaise.seated': 'Seated',
+  'equip.calfRaise.both': 'Both',
   'equip.other': 'Other equipment',
   'equip.other.kept': 'Kept as it is when you save',
   'equip.bandsTip.dismiss': 'Dismiss tip',
@@ -175,7 +186,8 @@ export const gymsCopy = {
   'gyms.preview.incline': 'Incline walk',
   'gyms.preview.incline.cap': 'Treadmill, up to {n}%',
   // added (J2): the Settings › Gym switch for gyms.checkIn.reminder (brief §1.8, D12)
-  'gyms.checkIn.reminder.setting': 'Check-in reminder',
+  // Renamed (settings audit 2026-12-17, K): it never notifies, so it isn't looked for under Notifications
+  'gyms.checkIn.reminder.setting': 'Show how I check in',
   'gyms.checkIn.reminder.sub': 'Shows how you check in on gym days',
   // added (J review): the plan preview's name for an exercise this app doesn't know (never its id)
   'gyms.preview.otherExercise': 'Another exercise',

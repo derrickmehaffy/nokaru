@@ -138,7 +138,7 @@ describe('hintFor passes the variant\'s load', () => {
   it('the copy deck wording ("By load") fills', () => {
     expect(fmt('hint.reduceAssist', { nextWeight: '35 lb' })).toBe('Next time: 35 lb of help');
     expect(copy['hint.unassisted']).toBe('Next time: try it with no help');
-    expect(copy['hint.repsTo12']).toBe('Next time: aim for 12 on every set');
+    expect(fmt('hint.repsTo12', { reps: 12 })).toBe('Next time: aim for 12 on every set');
     expect(copy['hint.harder']).toBe('Next time: make it a little harder');
     expect(fmt('hint.backOff.assist', { prevWeight: '50 lb' })).toBe('Next time: back to 50 lb of help. Build up again from there.');
   });
@@ -153,8 +153,8 @@ describe('hintCopyKey: assisted says help, harder is per exercise', () => {
     expect(h60.copyKey).toBe('hint.holdWeight');
     expect(hintCopyKey(h60, 'assisted-pullup')).toBe('hint.holdWeight.assist');
     expect(hintCopyKey(h0, 'assisted-pullup')).toBe('hint.holdWeight.assistZero');
-    expect(copy['hint.holdWeight.assist']).toBe('Next time: same help, aim for 12 on every set');
-    expect(copy['hint.holdWeight.assistZero']).toBe('Next time: no help again, aim for 12 on every set');
+    expect(fmt('hint.holdWeight.assist', { reps: 12 })).toBe('Next time: same help, aim for 12 on every set');
+    expect(fmt('hint.holdWeight.assistZero', { reps: 12 })).toBe('Next time: no help again, aim for 12 on every set');
   });
 
   it('assisted back-off after help was cut: "back to {prevWeight} of help"', () => {

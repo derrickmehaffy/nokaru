@@ -13,10 +13,12 @@
 // in reverse plugin order (the last plugin's mod runs first), and this one has to run on the
 // library's output. plugins/__tests__/withHealthPrivacyRationale.test.js pins the order.
 //
-// Permissions: exactly HEALTH_READS (steps, plus the 1.4.0 workout reads of docs/contracts/activity.md
+// Permissions: exactly HEALTH_PERMISSIONS: HEALTH_READS (steps, plus the 1.4.0 workout reads of docs/contracts/activity.md
 // §4: exercise, heart rate, active calories, distance, and history for imports past 30 days). Each is
 // declared only by the change that uses it (Play's Health Connect review expects every declared
-// permission to be used) and asked for only where it's used. Nothing is written in v1. WRITE_STEPS
+// permission to be used) and asked for only where it's used. One write, HEALTH_WRITES: WRITE_EXERCISE
+// for "Save gym sessions to Health Connect" (docs/contracts/gym.md, #168), asked only when the user
+// turns that on. Every other write is dev-only: WRITE_STEPS
 // (for the dev-options sample writer) only when NOKARU_HC_DEV_WRITE=1 at prebuild, and then only in
 // the debug source set's manifest (app/src/debug), so a release build can never ask for it.
 const fs = require('fs');
@@ -62,6 +64,12 @@ const HEALTH_READS = [
   'android.permission.health.READ_RESTING_HEART_RATE',
   'android.permission.health.READ_HEART_RATE_VARIABILITY',
 ];
+/** The one Health Connect write a release build declares (gym.md, #168). Release gate: Play's declaration and the privacy page first. */
+const WRITE_EXERCISE = 'android.permission.health.WRITE_EXERCISE';
+/** Every Health Connect write the app declares in the main manifest: exactly WRITE_EXERCISE. */
+const HEALTH_WRITES = [WRITE_EXERCISE];
+/** Every Health Connect permission in the main manifest: the reads, then the one write. */
+const HEALTH_PERMISSIONS = [...HEALTH_READS, ...HEALTH_WRITES];
 const DEV_WRITE_MARKER = '<!-- nokaru: health connect dev write (NOKARU_HC_DEV_WRITE=1) -->';
 
 /** True when this prebuild opts in to the dev-only WRITE_STEPS permission. */
@@ -72,7 +80,7 @@ function allowDevWrite(env = process.env) {
 const actionsOf = (filter) => (filter.action || []).map((a) => a.$['android:name']);
 const handles = (el, action) => (el['intent-filter'] || []).some((f) => actionsOf(f).includes(action));
 
-/** Mutates the parsed main manifest: rationale activity + alias, HEALTH_READS as the only health permissions. */
+/** Mutates the parsed main manifest: rationale activity + alias, HEALTH_PERMISSIONS as the only health permissions. */
 function applyManifest(manifest) {
   const root = manifest.manifest;
   const app = AndroidConfig.Manifest.getMainApplicationOrThrow(manifest);
@@ -118,7 +126,7 @@ function applyManifest(manifest) {
   root['uses-permission'] = (root['uses-permission'] || []).filter(
     (p) => !p.$['android:name'].startsWith(HEALTH_PERMISSION_PREFIX),
   );
-  for (const name of HEALTH_READS) root['uses-permission'].push({ $: { 'android:name': name } });
+  for (const name of HEALTH_PERMISSIONS) root['uses-permission'].push({ $: { 'android:name': name } });
   return manifest;
 }
 
@@ -205,6 +213,9 @@ module.exports.buildActivitySource = buildActivitySource;
 module.exports.PRIVACY_POLICY_URL = PRIVACY_POLICY_URL;
 module.exports.READ_STEPS = READ_STEPS;
 module.exports.HEALTH_READS = HEALTH_READS;
+module.exports.HEALTH_WRITES = HEALTH_WRITES;
+module.exports.HEALTH_PERMISSIONS = HEALTH_PERMISSIONS;
+module.exports.WRITE_EXERCISE = WRITE_EXERCISE;
 module.exports.WRITE_STEPS = WRITE_STEPS;
 module.exports.WRITE_WEIGHT = WRITE_WEIGHT;
 module.exports.WRITE_SLEEP = WRITE_SLEEP;

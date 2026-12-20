@@ -7,16 +7,24 @@
 import { createHash, createHmac } from 'node:crypto';
 
 import { createAttemptLimiter } from '../../src/lib/attempt-limiter';
-import { AUTH_LOCK_WAIT_MS, MAX_SESSION_LOCKS, setInProcessLocks, sharedLockInTransaction, withSharedLock } from '../../src/lib/owner-lock';
+import { AUTH_LOCK_WAIT_MS, MAX_SESSION_LOCKS, sharedLockInTransaction, withSharedLock } from '../../src/lib/owner-lock';
 import { attemptsKey, consumeCounter, consumeRate, createSharedLimiter, keyHashOf, purgeAttempts, resetAttemptsKey } from '../../src/lib/shared-attempts';
 import { FRESH_MS, clearStepUpsOf, isFresh, recordStepUp } from '../../src/lib/step-up';
-import { MAX_ACTIVITY_SESSIONS_PER_DAY } from '../../src/shared/schemas';
+import { EXERCISE_LIBRARY, SLOTS } from '../../src/shared/gym';
+import { MAX_ACTIVITY_SESSIONS_PER_DAY, MAX_KEPT_LIFTS, MAX_WATER_ENTRIES_PER_DAY } from '../../src/shared/schemas';
 import { TYPES, uuid } from '../helpers/fixtures';
+import { inProcessLocks } from '../helpers/locks';
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
 import { as, createUser } from '../helpers/users';
 
 const activity = TYPES.find((t) => t.name === 'activity-session')!;
 const ACTIVITY = 'api::activity-session.activity-session';
+const water = TYPES.find((t) => t.name === 'water-entry')!;
+const WATER = 'api::water-entry.water-entry';
+const KEPT = 'api::kept-lift.kept-lift';
+/** Catalogue ids for the kept-lift races (gym.md "Kept lifts"); the catalogue's content must be on main. */
+const LIFTS = (EXERCISE_LIBRARY.catalog as ReadonlyArray<{ id: string }>).map((e) => e.id).filter((id) => !(SLOTS as readonly string[]).includes(id));
+const keep = (token: string, exerciseId: string) => request().post('/api/kept-lifts').set(as(token)).send({ data: { clientId: uuid(), exerciseId, addedAt: new Date().toISOString() } });
 const postgres = () => String((getStrapi().db as unknown as { dialect: { client: string } }).dialect.client) === 'postgres';
 const onPostgres = (name: string, fn: () => Promise<void>, timeout?: number) =>
   it(
@@ -71,10 +79,10 @@ const holdersOf = async (key: string): Promise<number[]> => {
 
 beforeAll(async () => {
   await setupStrapi();
-  setInProcessLocks(false);
+  inProcessLocks(false);
 });
 afterAll(async () => {
-  setInProcessLocks(true);
+  inProcessLocks(true);
   await teardownStrapi();
 });
 
@@ -93,6 +101,47 @@ it(`the daily cap, with only the database lock: concurrent creates at ${MAX_ACTI
   expect(await getStrapi().db.query(ACTIVITY).count({ where: { owner: { documentId: user.documentId }, localDate: '2026-11-25', deletedAt: null } })).toBe(MAX_ACTIVITY_SESSIONS_PER_DAY);
 });
 
+onPostgres('the water cap, with only the database lock: a create waits while another holds its transaction open at the cap', async () => {
+  // Concurrent creates rarely overlap in practice (QA 3 on #578), so force it: one create counts 99
+  // and inserts inside a transaction held open; a second create, in a transaction of its own (as on
+  // another instance), must wait for it and then see 100. Without the advisory lock it counts 99
+  // too, and the day ends at 101.
+  const user = await createUser({ role: 'Member' });
+  const day = { localDate: '2026-11-26', loggedAt: '2026-11-26T15:00:00.000Z' };
+  for (let i = 0; i < MAX_WATER_ENTRIES_PER_DAY - 1; i++) {
+    await getStrapi()
+      .documents(WATER as never)
+      .create({ data: { ...water.input(), ...day, owner: user.documentId } } as never);
+  }
+  // The owner as a request sets it (the cap middleware reads `owner.set`), so these creates are capped
+  const capped = () =>
+    getStrapi()
+      .documents(WATER as never)
+      .create({ data: { ...water.input(), ...day, owner: { set: [{ documentId: user.documentId }] } } } as never);
+  let letGo!: () => void;
+  const held = new Promise<void>((resolve) => (letGo = resolve));
+  let inserted!: () => void;
+  const insertedYet = new Promise<void>((resolve) => (inserted = resolve));
+  const first = getStrapi().db.transaction(async () => {
+    await capped();
+    inserted();
+    await held;
+  });
+  await insertedYet;
+  const second = getStrapi()
+    .db.transaction(() => capped())
+    .then(
+      () => 'stored' as const,
+      (error: { details?: { code?: string } }) => error.details?.code ?? String(error)
+    );
+  // With the lock the second is still waiting; without it, it has finished by now
+  const early = await Promise.race([second.then(() => 'finished' as const), new Promise<'waiting'>((resolve) => setTimeout(() => resolve('waiting'), 1500))]);
+  letGo();
+  await first;
+  expect([early, await second]).toEqual(['waiting', 'too_many_water_entries']);
+  expect(await getStrapi().db.query(WATER).count({ where: { owner: { documentId: user.documentId }, localDate: '2026-11-26', deletedAt: null } })).toBe(MAX_WATER_ENTRIES_PER_DAY);
+}, 30000);
+
 it('one live row per key, with only the database lock: concurrent creates of one hcRecordId store one', async () => {
   const user = await createUser({ role: 'Member' });
   const hcRecordId = `hc-${uuid()}`;
@@ -100,6 +149,24 @@ it('one live row per key, with only the database lock: concurrent creates of one
   expect(results.filter((r) => r.status === 201)).toHaveLength(1);
   expect(results.filter((r) => r.status === 409)).toHaveLength(7);
   expect(await getStrapi().db.query(ACTIVITY).count({ where: { hcRecordId, deletedAt: null } })).toBe(1);
+});
+
+it('kept lifts, with only the database lock: concurrent creates of one lift store one (one 201, the rest 409 already_exists)', async () => {
+  const user = await createUser({ role: 'Member' });
+  const results = await Promise.all(Array.from({ length: 8 }, () => keep(user.token, LIFTS[0])));
+  expect(results.filter((r) => r.status === 201)).toHaveLength(1);
+  expect(results.filter((r) => r.status === 409).every((r) => r.body.error.details.code === 'already_exists')).toBe(true);
+  expect(results.filter((r) => r.status === 409)).toHaveLength(7);
+  expect(await getStrapi().db.query(KEPT).count({ where: { owner: { documentId: user.documentId }, deletedAt: null } })).toBe(1);
+});
+
+it(`kept lifts, with only the database lock: concurrent creates at ${MAX_KEPT_LIFTS - 1} live leave exactly ${MAX_KEPT_LIFTS}`, async () => {
+  const user = await createUser({ role: 'Member' });
+  for (let i = 0; i < MAX_KEPT_LIFTS - 1; i++) expect((await keep(user.token, LIFTS[i])).status).toBe(201);
+  const results = await Promise.all(Array.from({ length: 6 }, (_, i) => keep(user.token, LIFTS[MAX_KEPT_LIFTS - 1 + i])));
+  expect(results.map((r) => r.status).sort()).toEqual([201, 400, 400, 400, 400, 400]);
+  expect(results.filter((r) => r.status === 400).every((r) => r.body.error.details.code === 'too_many_kept_lifts')).toBe(true);
+  expect(await getStrapi().db.query(KEPT).count({ where: { owner: { documentId: user.documentId }, deletedAt: null } })).toBe(MAX_KEPT_LIFTS);
 });
 
 it('one gym default per owner, with only the database lock', async () => {

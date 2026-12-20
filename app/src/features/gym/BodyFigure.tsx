@@ -30,7 +30,8 @@ const SCALE = VIEW_WIDTH / 200;
 
 /**
  * Our groups → the library's slugs, per view. It has one `deltoids` slug, so the front and rear
- * shoulders shade it on their own view only. Back is `upper-back` (lats and mid-back) without
+ * shoulders shade it on their own view only, and the side shoulders (the middle head, seen from
+ * both sides) shade it on both. Calves and forearms show on both views; the lower back on the back. Back is `upper-back` (lats and mid-back) without
  * `trapezius`: the library's trapezius runs up the neck (and shows on the front view as the neck
  * slope), which none of our pulls or rows target, so shading it would claim more than the mapping says.
  */
@@ -38,13 +39,17 @@ export const GROUP_SLUGS: Record<CountedMuscleGroup, Record<FigureView, readonly
   chest: { front: ['chest'], back: [] },
   front_shoulders: { front: ['deltoids'], back: [] },
   rear_shoulders: { front: [], back: ['deltoids'] },
+  side_shoulders: { front: ['deltoids'], back: ['deltoids'] },
   back: { front: [], back: ['upper-back'] },
+  lower_back: { front: [], back: ['lower-back'] },
   biceps: { front: ['biceps'], back: [] },
   triceps: { front: ['triceps'], back: ['triceps'] },
+  forearms: { front: ['forearm'], back: ['forearm'] },
   quads: { front: ['quadriceps'], back: [] },
   glutes: { front: [], back: ['gluteal'] },
   hamstrings: { front: [], back: ['hamstring'] },
   inner_thighs: { front: ['adductors'], back: ['adductors'] },
+  calves: { front: ['calves'], back: ['calves'] },
 };
 
 /** The intensities the library's `colors` index: secondary = 1, primary = 2. */

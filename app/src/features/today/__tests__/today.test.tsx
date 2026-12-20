@@ -1,5 +1,5 @@
 import { Stack } from 'expo-router';
-import { AppState, DeviceEventEmitter, StyleSheet } from 'react-native';
+import { AppState, DeviceEventEmitter, Keyboard, StyleSheet } from 'react-native';
 import { act, fireEvent, renderRouter, screen, waitFor, within } from 'expo-router/testing-library';
 import { and, eq } from 'drizzle-orm';
 import type { Profile } from '@nokaru/shared';
@@ -26,6 +26,8 @@ import { clearProfile, PROFILE_KEY, setProfile, useProfile } from '@/state/profi
 import { useSession } from '@/state/session';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { tokens } from '@/theme/tokens';
+import * as keyboardScroll from '@/ui/useKeyboardAwareScroll';
+import * as progressLogic from '@/features/progress/logic';
 
 jest.mock('expo-network', () => ({
   getNetworkStateAsync: jest.fn(() => new Promise(() => undefined)),
@@ -63,17 +65,17 @@ const YESTERDAY = '2026-11-27';
 /** 10:00 on Nov 28 in Los Angeles (PST, UTC−8). */
 const at = (hhmm: string, date = TODAY) => Date.parse(`${date}T${hhmm}:00-08:00`);
 
-// The fictional sample user (constraints.md): computed target 1,550 kcal, 125 g protein.
+// The fictional sample user (constraints.md): computed target 1,560 kcal, 95 g protein.
 const SAM_PROFILE: Profile = {
   documentId: 'prof1',
   updatedAt: '2026-11-28T12:00:00.000Z',
   heightCm: 191,
-  birthDate: '1968-11-23',
+  birthDate: '2003-11-23',
   formulaBasis: 'average',
   sex: 'average',
   activityLevel: 'sedentary',
-  startWeightKg: 88,
-  goalWeightKg: 70,
+  startWeightKg: 72,
+  goalWeightKg: 54,
   startDate: '2026-11-28',
   calorieTarget: null,
   proteinTargetG: null,
@@ -180,7 +182,6 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
-// Before 'Today': its last test restores a spy on the mocked AppState.addEventListener, which leaves it returning undefined
 describe('the weekly view under the hero (weekly-budget.md K1)', () => {
   const seedDays = async (days: [string, number][]) => {
     for (const [date, calories] of days) await seedMeal({ calories, date });
@@ -195,8 +196,8 @@ describe('the weekly view under the hero (weekly-budget.md K1)', () => {
     await seedMeal({ calories: 900 });
     await renderToday();
     const line = screen.getByTestId('hero-week');
-    expect(line).toHaveTextContent('Past 7 days: 1,600 a day on average (3 logged days) · target 1,550');
-    expect(line).toHaveProp('accessibilityLabel', 'Past 7 days: 1,600 calories a day on average, over 3 logged days. Your daily target is 1,550.');
+    expect(line).toHaveTextContent('Past 7 days: 1,600 a day on average (3 logged days) · target 1,560');
+    expect(line).toHaveProp('accessibilityLabel', 'Past 7 days: 1,600 calories a day on average, over 3 logged days. Your daily target is 1,560.');
     expect(colours().filter(isRed)).toEqual([]);
   });
 
@@ -226,14 +227,14 @@ describe('the weekly view under the hero (weekly-budget.md K1)', () => {
 });
 
 describe('Today', () => {
-  it('1,000 eaten of 1,550 → "550" "kcal left" and 3 segments', async () => {
+  it('1,000 eaten of 1,560 → "560" "kcal left" and 3 segments', async () => {
     await seedMeal({ calories: 300, slot: 'breakfast' });
     await seedMeal({ calories: 400, slot: 'lunch' });
     await seedMeal({ calories: 300, slot: 'snack' });
     await renderToday();
-    expect(screen.getByText('550')).toBeOnTheScreen();
+    expect(screen.getByText('560')).toBeOnTheScreen();
     expect(screen.getByText('kcal left')).toBeOnTheScreen();
-    expect(screen.getByLabelText('550 kcal left')).toBeOnTheScreen();
+    expect(screen.getByLabelText('560 kcal left')).toBeOnTheScreen();
     expect(screen.getAllByTestId('segment')).toHaveLength(3);
     expect(screen.queryByTestId('segment-overflow')).toBeNull();
     expect(screen.getByTestId('target-tick')).toBeOnTheScreen();
@@ -301,12 +302,42 @@ describe('Today', () => {
     await renderToday();
     await fireEvent.changeText(screen.getByLabelText('What did you eat?'), 'ramen');
     const button = screen.getByRole('button', { name: 'Log meal' });
+    // Both presses go through the button's own click handler (the path an
+    // accessibility tap takes) inside one act: fireEvent opens an act per press,
+    // and two of those at once overlap.
+    const click = () => button.props.onClick({ nativeEvent: {}, stopPropagation: () => {} });
     await act(async () => {
-      fireEvent.press(button);
-      fireEvent.press(button);
+      click();
+      click();
     });
     expect(liveMeals()).toHaveLength(1);
     expect(db.select().from(outbox).all()).toHaveLength(1);
+    expect(useLogDraft.getState().text).toBe('');
+  });
+
+  it('a second Send in the same frame is ignored even with new text, and sends after the frame', async () => {
+    // The sending guard on its own: the draft is refilled between the presses, so clearing it
+    // can't be what stops the second one. Without the guard it would be a second meal (and a
+    // second AI estimate).
+    jest.useFakeTimers();
+    await renderToday();
+    await fireEvent.changeText(screen.getByLabelText('What did you eat?'), 'ramen');
+    const button = screen.getByRole('button', { name: 'Log meal' });
+    const click = () => button.props.onClick({ nativeEvent: {}, stopPropagation: () => {} });
+    await act(async () => {
+      click();
+      useLogDraft.getState().setText('gyoza');
+      click();
+    });
+    expect(liveMeals().map((m) => m.description)).toEqual(['ramen']);
+    expect(db.select().from(outbox).all()).toHaveLength(1);
+    expect(useLogDraft.getState().text).toBe('gyoza');
+    // The next frame frees Send again
+    await act(async () => {
+      jest.advanceTimersToNextFrame();
+    });
+    await fireEvent.press(screen.getByRole('button', { name: 'Log meal' }));
+    await waitFor(() => expect(liveMeals().map((m) => m.description).sort()).toEqual(['gyoza', 'ramen']));
     expect(useLogDraft.getState().text).toBe('');
   });
 
@@ -710,7 +741,9 @@ describe('Today', () => {
       await syncAll(db, server.api);
     });
     // The create response carries the server's estimate (the fake server estimates 480 / 32 g).
-    expect(await screen.findByText('~480 kcal · 32 g protein')).toBeOnTheScreen();
+    // The kcal shows once, on the right; the line under the name keeps the protein
+    expect(await screen.findByText('~480')).toBeOnTheScreen();
+    expect(screen.getByText('32 g protein')).toBeOnTheScreen();
     expect(screen.queryByText('Estimating…')).toBeNull();
     const [row] = server.rows('meal-entries');
     expect(row).toMatchObject({ description: 'turkey sandwich', estimateStatus: 'done' });
@@ -724,8 +757,8 @@ describe('Today', () => {
     await act(async () => {
       await syncAll(db, server.api);
     });
-    expect(await screen.findByText('~620 kcal · 32 g protein')).toBeOnTheScreen();
-    expect(screen.getByLabelText('930 kcal left')).toBeOnTheScreen();
+    expect(await screen.findByText('~620')).toBeOnTheScreen();
+    expect(screen.getByLabelText('940 kcal left')).toBeOnTheScreen();
   });
 
   it('failed and daily-limit estimates show their status in words', async () => {
@@ -738,7 +771,8 @@ describe('Today', () => {
     await renderToday();
     expect(screen.getByText("Couldn't estimate · add numbers")).toBeOnTheScreen();
     expect(screen.getByText('Daily estimates used up · add numbers')).toBeOnTheScreen();
-    expect(screen.getByText('~780 kcal · check items')).toBeOnTheScreen();
+    expect(screen.getByText('~780')).toBeOnTheScreen();
+    expect(screen.getByText('Check items')).toBeOnTheScreen();
   });
 
   it('a meal row opens its detail; adding numbers to a failed estimate updates the total', async () => {
@@ -788,8 +822,10 @@ describe('Today', () => {
   it('stat chips: steps "—", trend from weigh-ins, next milestone', async () => {
     await renderToday();
     expect(screen.getByLabelText('Steps: not connected')).toBeOnTheScreen();
+    // Said on the chip too, not only to screen readers (UX deep dive #6)
+    expect(screen.getByTestId('chip-sub-Steps')).toHaveTextContent('Not connected');
     expect(screen.getByLabelText('Trend weight: —')).toBeOnTheScreen();
-    // No weigh-in yet: no milestone either (QA nit: never "194.0 · 0.0 to go").
+    // No weigh-in yet: no milestone either (QA nit: never "158.7 · 0.0 to go").
     expect(screen.getByLabelText('Next milestone: —')).toBeOnTheScreen();
     expect(screen.queryByText(/to go/)).toBeNull();
     await act(async () => {
@@ -797,34 +833,37 @@ describe('Today', () => {
         entity: 'weight_entries',
         clientId: globalThis.crypto.randomUUID(),
         op: 'create',
-        payload: { measuredAt: '2026-11-28T16:00:00.000Z', localDate: TODAY, weightKg: 87, source: 'manual' },
+        payload: { measuredAt: '2026-11-28T16:00:00.000Z', localDate: TODAY, weightKg: 60, source: 'manual' },
       });
     });
-    expect(await screen.findByLabelText('Trend weight: 191.8 lb')).toBeOnTheScreen();
-    expect(screen.getByLabelText('Next milestone: 190.0 lb')).toBeOnTheScreen();
+    expect(await screen.findByLabelText('Trend weight: 132.3 pounds')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Next milestone: 130 pounds')).toBeOnTheScreen();
   });
 
   it('switches to the new day when the app returns on a new local date', async () => {
-    const appStateSpy = jest.spyOn(AppState, 'addEventListener');
+    // AppState.addEventListener is already a mock here: read its calls from this test on. A spy's
+    // mockRestore() would wipe the mock's own implementation, and every later screen's listener
+    // would come back undefined (its unmount then throws on sub.remove())
+    const addListener = jest.mocked(AppState.addEventListener);
+    const from = addListener.mock.calls.length;
     await seedMeal({ calories: 300, description: 'Toast' });
     await renderToday();
     expect(screen.getByText('Toast')).toBeOnTheScreen();
     clockMs = at('09:00', '2026-11-29');
-    const handlers = appStateSpy.mock.calls.filter(([type]) => type === 'change').map(([, h]) => h);
+    const handlers = addListener.mock.calls.slice(from).filter(([type]) => type === 'change').map(([, h]) => h);
     expect(handlers.length).toBeGreaterThan(0);
     await act(async () => handlers.forEach((h) => h('active')));
     expect(await screen.findByText('Sunday, Nov 29')).toBeOnTheScreen();
     // Yesterday's toast left today's list; it's only offered again in Recent
     expect(within(screen.getByTestId('recent-meals')).getByText('Toast')).toBeOnTheScreen();
     expect(screen.getAllByText('Toast')).toHaveLength(1);
-    appStateSpy.mockRestore();
   });
 });
 
 describe('profile cache', () => {
   it('keeps a valid server profile on the device and forgets it on sign-out', () => {
     setProfile({ ...SAM_PROFILE, extra: 'dropped' });
-    expect(useProfile.getState().profile).toMatchObject({ timezone: TZ, startWeightKg: 88 });
+    expect(useProfile.getState().profile).toMatchObject({ timezone: TZ, startWeightKg: 72 });
     expect(JSON.parse(Storage.getItemSync(PROFILE_KEY) ?? 'null')).not.toHaveProperty('extra');
     // An answer that fails the shared schema doesn't replace the cached profile.
     setProfile({ ...SAM_PROFILE, timezone: 'Not/AZone' });
@@ -832,5 +871,140 @@ describe('profile cache', () => {
     clearProfile();
     expect(useProfile.getState().profile).toBeNull();
     expect(Storage.getItemSync(PROFILE_KEY)).toBeNull();
+  });
+});
+
+describe('large text and small items on Today (UX deep dive #6)', () => {
+  it("the water toast shows at the top, never over the water buttons", async () => {
+    await renderToday();
+    const add = screen.getAllByTestId(/^water-add-/)[0];
+    await fireEvent.press(add);
+    const toast = await screen.findByTestId('undo-toast');
+    const style = StyleSheet.flatten(toast.props.style);
+    expect(style.top).toBe(12);
+    expect(style.bottom).toBeUndefined();
+  });
+
+  it('a meal toast stays at the bottom', async () => {
+    await seedMeal({ calories: 300, description: 'Soup' });
+    await renderToday();
+    await fireEvent(screen.getByRole('button', { name: /^Soup/ }), 'longPress');
+    const toast = await screen.findByTestId('undo-toast');
+    expect(StyleSheet.flatten(toast.props.style).top).toBeUndefined();
+  });
+
+  it('the Water title never shrinks: at large text the amount wraps instead of breaking the word', async () => {
+    setDims({ fontScale: 2 });
+    await renderToday();
+    const title = within(screen.getByTestId('water-total')).getByText('Water');
+    expect(StyleSheet.flatten(title.props.style)).toMatchObject({ flexShrink: 0 });
+  });
+
+  it('the meal field names its whole box (field, photo, Send) to come clear of the keyboard', async () => {
+    const reveal = jest.spyOn(keyboardScroll, 'revealWithField');
+    await renderToday();
+    const [field, target] = reveal.mock.calls.at(-1)!;
+    type Host = { props: { testID?: string; accessibilityLabel?: string } };
+    expect((field as unknown as Host).props.accessibilityLabel).toBe('What did you eat?');
+    expect((target.current as unknown as Host).props.testID).toBe('log-box');
+  });
+
+  it('Send closes the keyboard', async () => {
+    const dismiss = jest.spyOn(Keyboard, 'dismiss');
+    await renderToday();
+    await fireEvent.changeText(screen.getByLabelText('What did you eat?'), 'ramen');
+    await fireEvent.press(screen.getByRole('button', { name: 'Log meal' }));
+    expect(dismiss).toHaveBeenCalled();
+  });
+
+  it("a meal row's kcal shows once, on the right; the spoken label still has it", async () => {
+    await seedMeal({ calories: 460, proteinG: 50, description: 'Chili' });
+    await renderToday();
+    const row = screen.getByRole('button', { name: /^Chili/ });
+    expect(within(row).getByText('460')).toBeOnTheScreen();
+    expect(within(row).getByText('50 g protein')).toBeOnTheScreen();
+    expect(within(row).queryByText(/460 kcal/)).toBeNull();
+    expect(row.props.accessibilityLabel).toMatch(/460 kcal · 50 g protein/);
+  });
+});
+
+describe("a weigh-in from Today's weight chip (UX deep dive #4)", () => {
+  const weighIns = () =>
+    db
+      .select()
+      .from(outbox)
+      .all()
+      .filter((o) => o.entity === 'weight_entries')
+      .map((o) => o.payload as unknown as { weightKg: number; localDate: string; source: string });
+
+  it('the chip is a button; a tap opens the sheet, and Save logs the weight for today with a notice', async () => {
+    await renderToday();
+    const chip = screen.getByRole('button', { name: /^Trend weight: / });
+    expect(chip).toHaveProp('accessibilityHint', "Log today's weight");
+    await fireEvent.press(chip);
+    const sheet = screen.getByTestId('weigh-in-sheet');
+    expect(within(sheet).getByRole('header')).toHaveTextContent('Weigh-in for today');
+    await fireEvent.changeText(within(sheet).getByLabelText('Weight in pounds'), '157.4');
+    await fireEvent.press(within(sheet).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByTestId('weigh-in-sheet')).toBeNull());
+    expect(weighIns()).toEqual([{ ...weighIns()[0], localDate: TODAY, source: 'manual' }]);
+    expect(weighIns()[0].weightKg).toBeCloseTo(157.4 * 0.45359237, 2);
+    expect(screen.getByText('Weigh-in saved for today')).toBeOnTheScreen();
+    // A notice: there's nothing to undo
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+  });
+
+  it('a number that isn\'t a weight says how to write one and saves nothing', async () => {
+    await renderToday();
+    await fireEvent.press(screen.getByRole('button', { name: /^Trend weight: / }));
+    const sheet = screen.getByTestId('weigh-in-sheet');
+    await fireEvent.changeText(within(sheet).getByLabelText('Weight in pounds'), '9');
+    await fireEvent.press(within(sheet).getByRole('button', { name: 'Save' }));
+    expect(within(sheet).getByText('Enter a weight like 150.2.')).toBeOnTheScreen();
+    expect(weighIns()).toEqual([]);
+  });
+
+  it('two presses of Save in one frame log one weigh-in (QA 2 on #739)', async () => {
+    await renderToday();
+    await fireEvent.press(screen.getByRole('button', { name: /^Trend weight: / }));
+    const sheet = screen.getByTestId('weigh-in-sheet');
+    await fireEvent.changeText(within(sheet).getByLabelText('Weight in pounds'), '157.4');
+    const button = within(sheet).getByRole('button', { name: 'Save' });
+    // Both through the button's own click handler, inside one act (as the double-Send test)
+    const click = () => button.props.onClick({ nativeEvent: {}, stopPropagation: () => {} });
+    await act(async () => {
+      click();
+      click();
+    });
+    await waitFor(() => expect(screen.queryByTestId('weigh-in-sheet')).toBeNull());
+    expect(weighIns()).toHaveLength(1);
+  });
+
+  it('a save that fails can be tried again', async () => {
+    const real = progressLogic.logWeight;
+    const log = jest.spyOn(progressLogic, 'logWeight').mockRejectedValueOnce(new Error('disk full')).mockImplementation(real);
+    jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await renderToday();
+    await fireEvent.press(screen.getByRole('button', { name: /^Trend weight: / }));
+    const sheet = screen.getByTestId('weigh-in-sheet');
+    await fireEvent.changeText(within(sheet).getByLabelText('Weight in pounds'), '157.4');
+    await fireEvent.press(within(sheet).getByRole('button', { name: 'Save' }));
+    // Still open after the failure, and Save works again
+    expect(screen.getByTestId('weigh-in-sheet')).toBeOnTheScreen();
+    await fireEvent.press(within(screen.getByTestId('weigh-in-sheet')).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByTestId('weigh-in-sheet')).toBeNull());
+    expect(log).toHaveBeenCalledTimes(2);
+    expect(weighIns()).toHaveLength(1);
+  });
+
+  it('closing the sheet saves nothing, and it opens empty again', async () => {
+    await renderToday();
+    await fireEvent.press(screen.getByRole('button', { name: /^Trend weight: / }));
+    await fireEvent.changeText(within(screen.getByTestId('weigh-in-sheet')).getByLabelText('Weight in pounds'), '157');
+    await fireEvent.press(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByTestId('weigh-in-sheet')).toBeNull();
+    expect(weighIns()).toEqual([]);
+    await fireEvent.press(screen.getByRole('button', { name: /^Trend weight: / }));
+    expect(within(screen.getByTestId('weigh-in-sheet')).getByLabelText('Weight in pounds')).toHaveProp('value', '');
   });
 });

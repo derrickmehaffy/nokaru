@@ -18,6 +18,11 @@ export const COPY = {
   'consent.healthConnect.label': 'Include Health Connect data',
   'consent.healthConnect.disclosure': 'Steps and workouts that {resource} reads from Health Connect will also be available to Claude in your Claude account. Off unless you tick it.',
   'consent.allow': 'Allow',
+  // mcp-one-connector.md §2: the plain connect, wording draft-G-one-connector-2026-12-07
+  'consent.plain.title': 'Connect Claude to {resource}',
+  'consent.plain.settings': 'What Claude can see and change is set in the {resource} app, at Settings › Claude access. You can change it any time, with no reconnect.',
+  'consent.plain.starts': 'Claude starts able to read your meals, weights, days off, gym (gyms, gym sessions, workouts and your push-up surface), check-ins, steps, water, targets and recipes, and to change nothing.',
+  'consent.plain.healthConnect': 'Steps and workouts can come from Health Connect, but Health Connect numbers (heart rate, calories, distances, and workouts imported from it) stay off until you turn on the Health Connect toggle in the app.',
   // Per-area consent (M7a): the "Read only" preset and Advanced
   'consent.areasLead': 'Read only shares: {areas}. It can’t change anything.',
   'consent.allowReadOnly': 'Allow (read only)',
@@ -27,7 +32,9 @@ export const COPY = {
   'consent.level.read': 'Read',
   'consent.level.write': 'Read and write',
   // M7b (mcp-write.md §7): shown with the write choices, which only the write scope offers
-  'consent.write': 'With write, {client} can log meals, weigh-ins and days off, and change or delete meals. It can’t change your weights, days off or targets. You can see and undo every change in {resource}.',
+  'consent.write': 'With write, {client} can log meals, weigh-ins, water and days off, add recipes, and change or delete meals and your own recipes. It can’t change your weights, water, days off or targets, or the recipe library. You can see and undo every change in {resource}.',
+  // An area's own write line (ConsentArea.writeLine), listed after the write wording when write is offered
+  'consent.writeAlso': 'With write, {client} can also:',
   'consent.allowReadWrite': 'Allow (read & write)',
   // The gym connector (mcp-live-gym.md §7): its own screen, which names it and says what it can and can't do
   'consent.gym.title': 'Let {client} connect to {resource}?',
@@ -72,14 +79,21 @@ export type CopyKey = keyof typeof COPY;
 /** The version of the wording a consent was given with, stored on the grant (memo 23: log it). */
 export const CONSENT_WORDING_VERSION = 'draft-A-2026-11-29';
 /**
- * The wording version of the per-area consent screen. `draft-C`: a Recipes row (mcp-recipes.md §1).
+ * The wording version of the per-area consent screen. `draft-E` (the 1.8 cut): water and recipes can
+ * be written, and the write wording names both. `draft-C`: a Recipes row (mcp-recipes.md §1).
  * `draft-B` (v1.4.0): the app's gym area names activities ("workouts (gym sessions, activities) and
  * gyms"); `draft-A-areas-2026-12-01` was M7a's. The app's ACTIVITY_CONSENT_VERSIONS lists each one
  * that names activities (a test checks this one is there).
  */
-export const CONSENT_AREAS_WORDING_VERSION = 'draft-C-areas-2026-12-04';
-/** The wording version of a per-area consent that granted a `write` level (`draft-B-…-12-01` before the Recipes row; `draft-A-areas-write-2026-12-01` was M7b's). */
-export const CONSENT_WRITE_WORDING_VERSION = 'draft-C-areas-write-2026-12-04';
+export const CONSENT_AREAS_WORDING_VERSION = 'draft-E-areas-2026-12-05';
+/**
+ * The wording version of a per-area consent that granted a `write` level. `draft-E`: the write
+ * wording names water (`log_water`) and recipes (mcp-recipes.md §4) together. Never served:
+ * `draft-D-areas-write-2026-12-05` (recipes only) and `draft-C-areas-write-2026-12-03` (water only).
+ * `draft-C-…-12-04` added the Recipes row, `draft-B-…-12-01` was before it, and
+ * `draft-A-areas-write-2026-12-01` was M7b's.
+ */
+export const CONSENT_WRITE_WORDING_VERSION = 'draft-E-areas-write-2026-12-05';
 
 /**
  * The wording version of the gym connector's consent (mcp-live-gym.md §7): the only screen that names

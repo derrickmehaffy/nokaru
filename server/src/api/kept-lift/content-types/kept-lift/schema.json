@@ -1,0 +1,55 @@
+{
+  "kind": "collectionType",
+  "collectionName": "kept_lifts",
+  "info": {
+    "singularName": "kept-lift",
+    "pluralName": "kept-lifts",
+    "displayName": "Kept lift",
+    "description": "A library lift the user keeps for later gym sessions (gym.md \"Kept lifts\")."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {
+    "i18n": {
+      "localized": false
+    }
+  },
+  "attributes": {
+    "clientId": {
+      "type": "string",
+      "required": true,
+      "unique": true,
+      "column": {
+        "unique": true
+      },
+      "maxLength": 36
+    },
+    "owner": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::end-users.user"
+    },
+    "exerciseId": {
+      "type": "string",
+      "required": true,
+      "maxLength": 64
+    },
+    "addedAt": {
+      "type": "datetime",
+      "required": true
+    },
+    "deletedAt": {
+      "type": "datetime"
+    }
+  },
+  "indexes": [
+    {
+      "name": "kept_lifts_sync_cursor_idx",
+      "columns": [
+        "updated_at",
+        "document_id"
+      ]
+    }
+  ]
+}

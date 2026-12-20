@@ -16,11 +16,13 @@ import { deleteQueuedPhoto, writeQueuedPhoto } from '@/data/photoFiles';
 import { PHOTO_FILE, storeServerRow } from '@/data/sync';
 import { LABEL_READ_TIMEOUT_MS } from '@/features/meal/labelPhoto';
 import { errorKind } from '@/features/meal/logSafe';
+import { echoMemory, withoutUnreadableNotes } from './previewMemory';
 
 /** At most this long, the note sent with a photo (the server's cap). */
 export const MAX_PHOTO_NOTE = 500;
 
 export interface MealRead {
+  /** The preview's rows; a row whose numbers came from the user's own carries the server's note (previewMemory.ts). */
   items: MealItem[];
   calories: number;
   proteinG: number;
@@ -74,13 +76,15 @@ export async function readMealPhoto(jpeg: Uint8Array, note: string, signal?: Abo
   if (note.trim()) fields.note = note.trim().slice(0, MAX_PHOTO_NOTE);
   try {
     const raw = await apiFetch('/api/estimate/photo', { method: 'POST', body: photoForm(fields, jpeg), signal, timeoutMs: LABEL_READ_TIMEOUT_MS });
-    const parsed = MealReadResponse.safeParse(raw);
+    // A note this build can't read is dropped, never the estimate (previewMemory.ts)
+    const parsed = MealReadResponse.safeParse(withoutUnreadableNotes(raw));
     if (!parsed.success) return { ok: false, message: mealPhotoMessage(null) };
     const est = parsed.data.data;
     if (est.kind !== 'meal') return { ok: false, message: NO_FOOD, noFood: true };
     return {
       ok: true,
       read: {
+        // A row's food memory note (food-memory.md §4), proof included, parsed by the shared MealItem
         items: est.items,
         calories: est.calories,
         proteinG: est.proteinG,
@@ -112,6 +116,7 @@ export interface MealPhotoSave {
   localDate: string;
   slot: string;
   description: string;
+  /** The reviewed rows; a row the user didn't change keeps the preview's note (proof included). */
   items: MealItem[];
   /**
    * The preview's calorie factor (camera contract S2), sent beside `data` only when the reviewed
@@ -131,7 +136,9 @@ const SavedResponse = z.object({ data: MealEntry.loose() });
  * a retry of the same clientId means it is already saved: the next pull brings it.
  */
 export async function saveMealPhoto(db: Db, jpeg: Uint8Array, meal: MealPhotoSave, clientId: string = newClientId()): Promise<SaveResult> {
-  const items = meal.items.map(({ name, portion, calories, proteinG }) => ({ name, portion, calories, proteinG }));
+  // A row's preview note goes back as received, proof included: the server keeps it only when the
+  // proof matches those numbers (food-memory.md §4), and stores it without the proof
+  const items = meal.items.map(({ name, portion, calories, proteinG, memory }) => ({ name, portion, calories, proteinG, ...echoMemory(memory) }));
   const data = {
     clientId,
     eatenAt: meal.eatenAt,

@@ -1,5 +1,6 @@
 import type { McpPluginConfig } from '../../../plugins/end-users-mcp/server/config';
 import { connectorUrl } from '../../../lib/connector-url';
+import { foodProfileOn } from '../../../lib/food-profile';
 import { offFakeOn } from '../../../lib/off-fake';
 import { offContact } from '../../../services/off';
 
@@ -50,8 +51,29 @@ import { offContact } from '../../../services/off';
  *   how much?";
  * - `eatingDisorderSafe`: the profile stores the eating-disorder setting with omit-keeps on PUT
  *   (profile.md), so the app may offer it;
+ * - `foodProfile`: this server keeps the food profile (food-profile.md §4), so the app may show the
+ *   food questions. Only while NOKARU_FOOD_PROFILE is set (on once the privacy line is live); absent
+ *   otherwise, and the endpoints answer 404;
  * - `mcpRecipesArea`: this server has the connector's `recipes` area (mcp-recipes.md §1), so the app
- *   may show its row and send `recipes` in a grant's levels (a server without it refuses the key).
+ *   may show its row and send `recipes` in a grant's levels (a server without it refuses the key);
+ * - `mcpWater`: Claude's changes include water items with `?include=water` (mcp-write.md req. 22), so
+ *   the app may ask for them and offer their Undo;
+ * - `mcpRecipes`: Claude can create, edit and delete the user's own recipes (mcp-recipes.md §4), and
+ *   `GET /api/me/claude-changes?include=recipes` lists those changes, with Undo;
+ * - `pushupRung`: the profile stores the push-up ladder's surface with omit-keeps on PUT (profile.md
+ *   `pushupRung`), so the app may send it, and the connector can read and set it;
+ * - `liftLibrary`: this server takes added slots and kept lifts (gym.md "Lift library", 1.9), so the
+ *   app may show "Add a lift" and sync kept lifts;
+ * - `voiceControl`: this server takes the snapshot's `accepts` and serves start requests
+ *   (mcp-voice-control.md §9), so the app sends `accepts` and asks for a start request only with it;
+ * - `liveVariant`: this server takes the snapshot's optional `variant` (mcp-live-gym.md §2), so the
+ *   app sends `variant` only with it (an older server's strict snapshot schema would 400 it);
+ * - `pastSetChanges`: `GET /api/me/claude-changes?include=workout_sets` lists Claude's past-session
+ *   set edits, with Undo (mcp-past-sets.md §4), so the app may ask for them;
+ * - `setsPrecondition`: a session PUT with `sets` takes `ifSetsRev` and answers 409 `stale_sets` when
+ *   the sets changed since (gym.md `setsRev`), so the app may send it;
+ * - `trainingPlans`: this server has the training-plans type and takes a session's plan fields
+ *   (training-plans.md §5, §12 PR 3), so a plan-supporting app may run the active plan and send them.
  */
 export default {
   async find(ctx: { body: unknown }) {
@@ -79,7 +101,39 @@ export default {
       stepRampCap: true,
       eatingDisorderSafe: true,
       mcpRecipesArea: true,
+      mcpWater: true,
+      mcpRecipes: true,
+      pushupRung: true,
+      liftLibrary: true,
+      voiceControl: true,
+      liveVariant: true,
+      pastSetChanges: true,
+      setsPrecondition: true,
+      trainingPlans: true,
+      // mcp-food-tools.md §5: "Recent changes by Claude" lists usual and My food changes with include
+      claudeFoodChanges: true,
+      // preferences.md §7: the synced preferences object on the profile
+      preferences: true,
+      // mcp-live-gym.md §2a: the live snapshot may carry each lift's own unit
+      liveLiftUnit: true,
+      // recipe-equipment.md (#959): recipe equipment, keepsDays and freezes, and their filters
+      recipeEquipment: true,
+      // maintenance.md (#958): the profile's goal fields and the goal check-in
+      maintenanceGoal: true,
+      // gym.md "Imported sessions" (#955): importedFrom and POST /api/workout-sessions/import
+      liftImport: true,
+      // day-tags.md §5: /api/day-tags, the two tag areas and `include=day_tags` on Claude's changes
+      dayTags: true,
+      // export.md §4: POST /api/me/export
+      dataExport: true,
+      // #950 (gym.md "Set effort and tags"): sets may carry `effort` and `tag`
+      setEffort: true,
+      // gym.md "Setup notes": a gym's per-lift setup notes, on get_gym and set_setup_note
+      setupNotes: true,
+      // supersets.md (#956): plan and session groups, and the live snapshot's exercises[].group
+      supersets: true,
       ...(offContact() || offFakeOn() ? { barcodeLookup: true as const } : {}),
+      ...(foodProfileOn() ? { foodProfile: true as const } : {}),
       connectorUrl: connectorUrl(strapi.config.get('plugin::end-users-mcp') as Partial<McpPluginConfig> | undefined),
     };
   },

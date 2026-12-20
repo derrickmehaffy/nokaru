@@ -28,6 +28,10 @@ export const BROWSE_COPY = {
 
   made: (n: number) => `Made ${n}×`,
 
+  // Food you like (food-profile.md §5)
+  matchesYou: 'Matches what you like',
+  leftOut: (n: number) => `${n.toLocaleString('en-US')} left out by your food answers`,
+
   groups: {
     meal: 'Meal',
     time: 'Time',

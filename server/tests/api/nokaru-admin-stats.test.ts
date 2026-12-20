@@ -71,7 +71,7 @@ describe('the answer', () => {
     await q('api::meal-entry.meal-entry').create({ data: { owner, clientId: crypto.randomUUID(), localDate: today(), eatenAt: new Date(), slot: 'dinner', description: 'Pasta', items: [], calories: 0, proteinG: 0, source: 'ai', estimateStatus: 'failed' } });
     // A tombstoned row is not counted
     await q('api::meal-entry.meal-entry').create({ data: { owner, clientId: crypto.randomUUID(), localDate: today(), eatenAt: new Date(), slot: 'snack', description: 'Gone', items: [], calories: 100, proteinG: 1, source: 'manual', deletedAt: new Date() } });
-    await q('api::weight-entry.weight-entry').create({ data: { owner, clientId: crypto.randomUUID(), localDate: today(), measuredAt: new Date(), weightKg: 80, source: 'manual' } });
+    await q('api::weight-entry.weight-entry').create({ data: { owner, clientId: crypto.randomUUID(), localDate: today(), measuredAt: new Date(), weightKg: 60, source: 'manual' } });
     await q('api::ai-usage.ai-usage').create({ data: { owner, clientId: crypto.randomUUID(), month: today().slice(0, 7), localDate: today(), inputTokens: 100, outputTokens: 50, costUsd: 0.0123, model: 'test' } });
 
     const res = await stats();

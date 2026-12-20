@@ -4,7 +4,7 @@
  * cover.
  */
 import { Stack } from 'expo-router';
-import { renderRouter, screen } from 'expo-router/testing-library';
+import { fireEvent, renderRouter, screen } from 'expo-router/testing-library';
 import { lbToKg, type Profile } from '@nokaru/shared';
 
 import HistoryDayRoute from '@/app/history/[date]';
@@ -56,7 +56,7 @@ jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => {
 const TZ = 'America/Los_Angeles';
 const at = (hhmm: string, date = '2026-11-28') => Date.parse(`${date}T${hhmm}:00-08:00`);
 
-// The fictional sample user (constraints.md), started at 220.4 lb on Nov 21.
+// A fictional sample user, started at 140.4 lb on Nov 21.
 const PROFILE: Profile = {
   documentId: 'prof1',
   updatedAt: '2026-11-28T12:00:00.000Z',
@@ -64,8 +64,8 @@ const PROFILE: Profile = {
   birthDate: '1968-11-23',
   formulaBasis: 'average',
   activityLevel: 'sedentary',
-  startWeightKg: lbToKg(225),
-  goalWeightKg: lbToKg(182),
+  startWeightKg: lbToKg(145),
+  goalWeightKg: lbToKg(102),
   startDate: '2026-07-01',
   calorieTarget: null,
   proteinTargetG: null,
@@ -88,13 +88,21 @@ function Root() {
   );
 }
 
-async function renderProgress() {
+async function renderProgress(tab = 'activity') {
   await renderRouter(
     { _layout: Root, index: ProgressScreen, 'history/index': HistoryRoute, 'history/[date]': HistoryDayRoute },
     { initialUrl: '/' },
   );
   await screen.findByTestId('progress');
+  await openTab(tab);
 }
+
+/** On the cover Progress shows one tab at a time (UX deep dive #10): open the one under test. */
+async function openTab(tab: string) {
+  const chip = screen.queryByTestId(`progress-chip-${tab}`);
+  if (chip) await fireEvent.press(chip);
+}
+
 
 beforeEach(() => {
   setClock(() => at('08:00'));

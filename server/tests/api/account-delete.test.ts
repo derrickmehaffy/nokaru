@@ -7,6 +7,7 @@ import { monthSpentUsd } from '../../src/middlewares/meal-estimate';
 const USER = 'plugin::end-users.user';
 const USAGE = 'api::ai-usage.ai-usage';
 const PHOTO = 'api::meal-photo.meal-photo';
+const FOOD_PROFILE = 'api::food-profile.food-profile';
 
 type U = { token: string; documentId: string };
 
@@ -42,8 +43,8 @@ async function seed(user: U) {
     .set(as(user.token))
     .send({
       data: {
-        heightCm: 170, birthDate: '1990-01-01', sex: 'male', activityLevel: 'sedentary', goalWeightKg: 70,
-        startWeightKg: 80, startDate: '2026-11-28', units: 'metric', timezone: 'UTC', theme: 'dark',
+        heightCm: 170, birthDate: '1990-01-01', sex: 'male', activityLevel: 'sedentary', goalWeightKg: 50,
+        startWeightKg: 60, startDate: '2026-11-28', units: 'metric', timezone: 'UTC', theme: 'dark',
       },
     });
   const month = new Date().toISOString().slice(0, 7);
@@ -57,6 +58,8 @@ async function seed(user: U) {
   await strapi.db.query('api::mcp-confirm.mcp-confirm').create({
     data: { owner: id, tokenHash: uuid().replace(/-/g, '').padEnd(64, '0'), grantId: 1, tool: 'delete_meal', argsHash: '0'.repeat(64), entryDocumentId: 'x', entryUpdatedAt: '0', expiresAt: new Date(Date.now() + 60_000) },
   });
+  // The food profile (food-profile.md §8.5): hard-deleted with the account
+  await strapi.db.query(FOOD_PROFILE).create({ data: { owner: id, ownerId: id, cuisines: ['thai'], notes: 'Test note' } });
   return id;
 }
 
@@ -97,6 +100,8 @@ describe.each([
     expect(await getStrapi().db.query(USER).findOne({ where: { documentId: A.documentId } })).toBeNull();
     const after = await counts(aId);
     for (const uid of OWNED_UIDS) expect([uid, after[uid]]).toEqual([uid, 0]);
+    // The food profile, checked directly, not through OWNED_UIDS (QA 3 on #673): no row by ownerId either
+    expect(await getStrapi().db.query(FOOD_PROFILE).count({ where: { ownerId: aId } })).toBe(0);
     // Ledger rows survive with no owner and no clientId; the month's spend is unchanged
     expect(after[USAGE]).toBe(0);
     expect(await getStrapi().db.query(USAGE).count()).toBe(usageBefore);
@@ -113,12 +118,22 @@ describe.each([
 
   it("leaves B's rows exactly as they were", async () => {
     expect(await counts(bId)).toEqual(bBefore);
+    expect(await getStrapi().db.query(FOOD_PROFILE).count({ where: { ownerId: bId } })).toBe(1);
     expect((await request().get('/api/me').set(as(B.token))).status).toBe(200);
   });
 
   it("A's token no longer works", async () => {
     expect([401, 403]).toContain((await request().get('/api/me').set(as(A.token))).status);
   });
+});
+
+it('a food profile whose owner link is missing is deleted with the account too, by its ownerId (Security on #673)', async () => {
+  const user = await createUser({ role: 'Member' });
+  const id = await idOf(user.documentId);
+  await getStrapi().db.query(FOOD_PROFILE).create({ data: { ownerId: id, spice: 'mild' } });
+  expect(await getStrapi().db.query(FOOD_PROFILE).count({ where: { ownerId: id } })).toBe(1);
+  await getStrapi().plugin('end-users').service('user').delete(user.documentId);
+  expect(await getStrapi().db.query(FOOD_PROFILE).count({ where: { ownerId: id } })).toBe(0);
 });
 
 it('Better Auth does not expose self-deletion (POST /api/auth/delete-user is not a route)', async () => {

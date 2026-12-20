@@ -25,22 +25,49 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     return row.id;
   };
 
+  /** What `include` may name (comma-separated, each once). */
+  const INCLUDES = ['gym', 'water', 'recipes', 'pushup_rung', 'workout_sets', 'saved_meals', 'my_foods', 'day_tags', 'setup_notes', 'recipe_lists'];
+
   return {
     /**
-     * GET /api/me/claude-changes?before=&limit=&include=gym → `{ changes, nextBefore }`. Live gym
-     * items only with `include=gym` (mcp-live-gym.md §8a); `include` takes only that literal, so any
-     * other value (a repeat included) is 400.
+     * GET /api/me/claude-changes?before=&limit=&include=gym,water,recipes,pushup_rung → `{ changes,
+     * nextBefore }`. Live gym items only with `gym` (mcp-live-gym.md §8a), water items only with
+     * `water` (mcp-write.md req. 22), recipe changes only with `recipes` (mcp-recipes.md §4), push-up
+     * surface changes only with `pushup_rung` (profile.md `pushupRung`). `include` is one string of
+     * those names, comma-separated, each at most once, in any order; anything else (a repeated
+     * parameter included) is 400.
      */
     async list(ctx: Ctx) {
       const userId = await signedIn(ctx);
       const include = ctx.query.include;
-      if (include !== undefined && include !== 'gym') throw new errors.ValidationError('include takes only gym', { issues: [{ path: ['include'], code: 'invalid_value' }] });
-      ctx.body = await listChanges(strapi, userId, { before: ctx.query.before, limit: ctx.query.limit, gym: include === 'gym' });
+      const names = include === undefined ? [] : typeof include === 'string' ? include.split(',') : null;
+      if (!names || names.some((n) => !INCLUDES.includes(n)) || new Set(names).size !== names.length) {
+        throw new errors.ValidationError('include takes gym, water, recipes, pushup_rung, workout_sets, saved_meals, my_foods, day_tags, setup_notes and recipe_lists, comma-separated', { issues: [{ path: ['include'], code: 'invalid_value' }] });
+      }
+      ctx.body = await listChanges(strapi, userId, {
+        before: ctx.query.before,
+        limit: ctx.query.limit,
+        gym: names.includes('gym'),
+        water: names.includes('water'),
+        recipes: names.includes('recipes'),
+        pushupRung: names.includes('pushup_rung'),
+        workoutSets: names.includes('workout_sets'),
+        // mcp-food-tools.md §5
+        savedMeals: names.includes('saved_meals'),
+        myFoods: names.includes('my_foods'),
+        // #960
+        recipeLists: names.includes('recipe_lists'),
+        // day-tags.md §4
+        dayTags: names.includes('day_tags'),
+        // gym.md "Setup notes"
+        setupNotes: names.includes('setup_notes'),
+      });
     },
 
     /**
-     * POST /api/me/claude-changes/:id/undo → 200 `{ change }`; 409 `changed_since` or
-     * `already_undone` (in `error.details.code`); 404 for anything that isn't the caller's live change.
+     * POST /api/me/claude-changes/:id/undo → 200 `{ change }`; 409 `changed_since`, `already_undone`
+     * or `leftover_expired` (in `error.details.code`; mcp-food-tools.md §2); 404 for anything that isn't
+     * the caller's live change. Undoing a delete at the cap answers the cap's own 400.
      */
     async undo(ctx: Ctx) {
       const userId = await signedIn(ctx);
@@ -49,7 +76,8 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       } catch (error) {
         if (!(error instanceof UndoRefused)) throw error;
         if (error.code === 'not_found') throw new errors.NotFoundError('Not found');
-        const message = error.code === 'changed_since' ? 'The entry was changed after this' : 'This change was already undone';
+        const message =
+          error.code === 'changed_since' ? 'The entry was changed after this' : error.code === 'leftover_expired' ? 'That leftover has expired, so this can’t be undone' : 'This change was already undone';
         const conflict = createError(409, message, { details: { code: error.code } });
         conflict.name = 'ConflictError';
         throw conflict;

@@ -30,10 +30,6 @@ export const CONFIRM_TTL_MS = 120_000;
 export const MAX_PENDING_PER_GRANT = 10;
 export const MAX_PENDING_PER_USER = 20;
 
-/** What a tool that uses the step says (Security, review item 10): never claims to check a spoken yes. */
-export const CONFIRM_NOTE =
-  'This change needs the user’s confirmation. The first call changes nothing and returns a preview: read it to the user, and call again with the same arguments plus `confirmToken` only after they clearly say yes. Never confirm on your own. A token works once, for 2 minutes.';
-
 export const CONFIRM_ERRORS = {
   confirm_invalid: 'That confirmation isn’t valid or has expired. Nothing was changed. Preview the change again and ask the user.',
   confirm_mismatch: 'That confirmation was for a different change. Nothing was changed. Preview this change and ask the user.',
@@ -152,4 +148,28 @@ export async function claimConfirm(strapi: Core.Strapi, scope: ConfirmScope, tok
 export function assertUnchanged(claim: Claim, entry: { documentId: string; updatedAt: unknown } | null): void {
   if (!entry || entry.documentId !== claim.entryDocumentId) throw refuse('confirm_mismatch');
   if (stampOf(entry.updatedAt) !== claim.stamp) throw refuse('changed_since');
+}
+
+/**
+ * Unlikely numbers (mcp-food-tools.md §4): a `needs_confirmation` answer records what was asked, as
+ * a token row no one holds (bound to the grant, user, tool and the call's arguments without
+ * `confirm` and `clientId`, for 2 minutes). Nothing about the entry is written, so the call's
+ * `clientId` stays free. The pending caps apply as for a preview.
+ */
+export async function askConfirm(strapi: Core.Strapi, scope: ConfirmScope, asked: Record<string, unknown>, now = new Date()): Promise<void> {
+  await issueConfirm(strapi, scope, asked, { documentId: '-', updatedAt: now }, now);
+}
+
+/**
+ * A `confirm: true` call (§4): it writes only when the same grant asked about exactly these values,
+ * unexpired; the ask is burned then. Other values find no ask, so they're checked again.
+ */
+export async function claimAsked(strapi: Core.Strapi, scope: ConfirmScope, asked: Record<string, unknown>, now = new Date()): Promise<boolean> {
+  const row = (await strapi.db.query(CONFIRM).findOne({
+    where: { grantId: scope.grantId, owner: { id: scope.userId }, tool: scope.tool, argsHash: argsHash(asked), entryDocumentId: '-', usedAt: null, expiresAt: { $gt: now } },
+    select: ['id'],
+  })) as { id: number } | null;
+  if (!row) return false;
+  const burned = (await strapi.db.query(CONFIRM).updateMany({ where: { id: row.id, usedAt: null }, data: { usedAt: now } })) as { count: number };
+  return burned.count === 1;
 }

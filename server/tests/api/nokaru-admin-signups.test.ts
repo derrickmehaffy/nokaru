@@ -180,7 +180,7 @@ describe('reject', () => {
     const u = await createUser({ role: 'Pending' });
     const row = await getStrapi().db.query(USER).findOne({ where: { documentId: u.documentId } });
     await getStrapi().db.query('api::weight-entry.weight-entry').create({
-      data: { owner: row.id, clientId: crypto.randomUUID(), kg: 80, localDate: '2026-11-01', source: 'manual', deletedAt: new Date() },
+      data: { owner: row.id, clientId: crypto.randomUUID(), kg: 60, localDate: '2026-11-01', source: 'manual', deletedAt: new Date() },
     });
     const res = await api('post', `/signups/${u.documentId}/reject`);
     expect([res.status, res.body.error.details.code]).toEqual([409, 'has_data']);

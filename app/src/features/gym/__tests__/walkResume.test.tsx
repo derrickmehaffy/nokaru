@@ -6,7 +6,7 @@
  * read-only. A strength draft and a walk can both be open: each keeps its own card.
  */
 import { Alert, AppState, StyleSheet, Vibration, type AppStateStatus } from 'react-native';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import Storage from 'expo-sqlite/kv-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -211,10 +211,10 @@ describe('Move: the walk in progress', () => {
     const { onWalk } = await renderMove();
     expect(screen.queryByTestId('move-bonus')).toBeNull();
     const card = screen.getByTestId('move-walk-resume');
-    expect(card.props.accessibilityLabel).toBe('Resume walk · 18 min left');
+    expect(card.props.accessibilityLabel).toBe('Resume walk · 18 minutes left');
     expect(card.props.accessibilityRole).toBe('button');
     await advance(WALK_CARD_TICK_MS * 4);
-    expect(label('move-walk-resume')).toBe('Resume walk · 17 min left');
+    expect(label('move-walk-resume')).toBe('Resume walk · 17 minutes left');
     await fireEvent.press(screen.getByTestId('move-walk-resume'));
     expect(onWalk).toHaveBeenCalled();
     // The walk screen picks up the same draft, running.
@@ -227,16 +227,16 @@ describe('Move: the walk in progress', () => {
     strength(12);
     saveWalkDraft(pauseWalk(walkAt(T0 - 7 * MIN), T0 - 2 * MIN));
     await renderMove();
-    expect(label('move-walk-resume')).toBe('Resume walk · paused · 20 min left');
+    expect(label('move-walk-resume')).toBe('Resume walk · paused · 20 minutes left');
     await advance(5 * MIN);
-    expect(label('move-walk-resume')).toBe('Resume walk · paused · 20 min left');
+    expect(label('move-walk-resume')).toBe('Resume walk · paused · 20 minutes left');
   });
 
   it('ended but unrated: Rate your walk, and the walk screen opens on the rating', async () => {
     strength(12);
     saveWalkDraft(endWalk(walkAt(T0 - 20 * MIN), T0 - 7 * MIN));
     await renderMove();
-    expect(label('move-walk-resume')).toBe('Rate your walk · 13 min');
+    expect(label('move-walk-resume')).toBe('Rate your walk · 13 minutes');
     await openWalk();
     expect(screen.getByTestId('walk-rate')).toBeTruthy();
   });
@@ -270,17 +270,34 @@ describe('Move: the walk in progress', () => {
     expect(loadWalk()?.endedAt).toBeNull();
     expect(listSessions(db, 5).filter((s) => s.sets.length === 0)).toEqual([]);
     expect(screen.getByTestId('walk-stale')).toHaveTextContent(fmt('cardio.stale', { date: 'Dec 14' }));
-    const alert = jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => buttons?.find((b) => b.text === copy['lift.discard.yes'])?.onPress?.());
     await fireEvent.press(screen.getByTestId('walk-stale-discard'));
-    expect(alert).toHaveBeenCalledWith(copy['cardio.stale.discard.confirm'], undefined, [
-      expect.objectContaining({ text: 'Keep it', style: 'cancel' }),
-      expect.objectContaining({ text: copy['lift.discard.yes'], style: 'destructive' }),
-    ]);
+    // It asks first, in the app's own sheet (ConfirmSheet): Discard or Keep it
+    const ask = within(screen.getByTestId('walk-stale-discard-confirm-panel'));
+    expect(ask.getByText(copy['cardio.stale.discard.confirm'])).toBeOnTheScreen();
+    expect(ask.getByRole('button', { name: 'Keep it' })).toBeOnTheScreen();
+    expect(loadWalk()).not.toBeNull();
+    await fireEvent.press(ask.getByRole('button', { name: copy['lift.discard.yes'] }));
+    expect(screen.queryByTestId('walk-stale-discard-confirm-panel')).toBeNull();
     expect(loadWalk()).toBeNull();
     expect(listSessions(db, 5).filter((s) => s.sets.length === 0)).toEqual([]);
     expect(screen.getByTestId('walk-start')).toBeTruthy();
     await renderMove({ refreshKey: 1 });
     expect(screen.getByTestId('move-bonus')).toBeTruthy();
+  });
+
+  it('Keep it on the stale walk\'s discard sheet keeps the walk and its Finish or discard question (QA 1 on #668, M13)', async () => {
+    strength(12);
+    const yesterday = T0 - 20 * 3_600_000;
+    saveWalkDraft(walkAt(yesterday));
+    await openWalk();
+    await fireEvent.press(screen.getByTestId('walk-stale-discard'));
+    await fireEvent.press(within(screen.getByTestId('walk-stale-discard-confirm-panel')).getByRole('button', { name: 'Keep it' }));
+    expect(screen.queryByTestId('walk-stale-discard-confirm-panel')).toBeNull();
+    expect(loadWalk()).not.toBeNull();
+    expect(screen.getByTestId('walk-stale')).toHaveTextContent(/Dec 14/);
+    expect(screen.getByTestId('walk-stale-finish')).toBeOnTheScreen();
+    expect(screen.getByTestId('walk-stale-discard')).toBeOnTheScreen();
+    expect(screen.queryByTestId('walk-start')).toBeNull();
   });
 
   it('Finish on a stale walk ends it where the clock stopped and asks the rating; a paused one at its pause', async () => {
@@ -386,8 +403,8 @@ describe('Move: the walk in progress', () => {
     saveDraft(createDraft({ clientId: 'e0000000-0000-4000-8000-000000000001', sequenceNo: 13, localDate: localToday(T0), now: T0 - 30 * MIN, gym: null, lastUsed: {} as Record<SlotId, string | null>, last: {} }));
     saveWalkDraft(walkAt(T0 - 7 * MIN));
     await renderMove();
-    expect(screen.getByTestId('move-start')).toHaveTextContent('Resume session 13');
-    expect(label('move-walk-resume')).toBe('Resume walk · 18 min left');
+    expect(screen.getByTestId('move-start')).toHaveTextContent('Resume workout');
+    expect(label('move-walk-resume')).toBe('Resume walk · 18 minutes left');
     // Nothing scheduled for the walk.
     expect(notif.scheduleNotificationAsync).not.toHaveBeenCalled();
   });
@@ -396,7 +413,7 @@ describe('Move: the walk in progress', () => {
     strength(12);
     await renderMove();
     expect(screen.queryByTestId('move-walk-resume')).toBeNull();
-    expect(label('move-bonus')).toBe('Optional: incline walk · ~25 min');
+    expect(label('move-bonus')).toBe('Optional: incline walk · about 25 minutes');
   });
 });
 
@@ -408,7 +425,7 @@ describe('Today: the workout card mirrors the walk, read-only', () => {
     const onOpen = jest.fn();
     await render(wrap(<TodayWorkoutCard db={db} onOpen={onOpen} />));
     const card = screen.getByTestId('today-workout');
-    expect(card).toHaveTextContent(/Resume session 13/);
+    expect(card).toHaveTextContent(/Resume workout/);
     expect(screen.getByTestId('today-walk')).toHaveTextContent('Resume walk · 18 min left');
     expect(screen.getByTestId('today-walk').props.accessibilityRole).toBeUndefined();
     expect(card.props.accessibilityLabel).toMatch(/Resume walk · 18 min left/);

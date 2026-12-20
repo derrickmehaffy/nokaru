@@ -2,6 +2,7 @@ import type { Core } from '@strapi/strapi';
 
 import { connectorKey, type McpConnector } from '../config';
 import { CONSENT_AREAS_WORDING_VERSION, CONSENT_GYM_WORDING_VERSION, CONSENT_WORDING_VERSION, CONSENT_WRITE_WORDING_VERSION } from '../lib/copy';
+import type { ConsentWording } from '../lib/consent-areas';
 import { inGoodStanding } from '../lib/standing';
 import { pluginConfig } from '../routes';
 
@@ -107,7 +108,19 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
      * touches the main one's grant, and the reverse.
      */
     async upsert(
-      input: { userId: number; clientId: string; clientHost: string; scope: string; includeHealthConnect: boolean; areas?: Record<string, string>; connector?: McpConnector },
+      input: {
+        userId: number;
+        clientId: string;
+        clientHost: string;
+        scope: string;
+        includeHealthConnect: boolean;
+        areas?: Record<string, string>;
+        connector?: McpConnector;
+        /** The app's versions for the screen shown (registry.consentWording), else the plugin's. */
+        wording?: ConsentWording | null;
+        /** A plain consent's one version (registry.plainConsent, mcp-one-connector.md §2): it wins. */
+        plainWording?: string | null;
+      },
       now = new Date()
     ) {
       const query = strapi.db.query(GRANT);
@@ -126,14 +139,15 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
         areas,
         ceiling: areas,
         lastUsedAt: now,
-        consentVersion:
-          connector === 'gym'
+        consentVersion: input.plainWording
+          ? input.plainWording
+          : connector === 'gym'
             ? CONSENT_GYM_WORDING_VERSION
             : !areas
               ? CONSENT_WORDING_VERSION
               : Object.values(areas).includes('write')
-                ? CONSENT_WRITE_WORDING_VERSION
-                : CONSENT_AREAS_WORDING_VERSION,
+                ? (input.wording?.write ?? CONSENT_WRITE_WORDING_VERSION)
+                : (input.wording?.areas ?? CONSENT_AREAS_WORDING_VERSION),
         consentedAt: now,
         connector: connector === 'main' ? null : connector,
       };
@@ -174,8 +188,8 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     },
 
     /**
-     * Sets a grant's levels in effect (the app's settings, within the ceiling the app checked).
-     * Never the ceiling: only a consent sets that. Live tokens see it on their next call.
+     * Sets a grant's levels in effect (the app's toggles, mcp-one-connector.md §3). The stored
+     * ceiling is no longer read. Live tokens see it on their next call.
      */
     async setAreas(grantId: number, areas: Record<string, string>, includeHealthConnect: boolean) {
       await strapi.db.query(GRANT).update({ where: { id: grantId }, data: { areas: { ...areas }, includeHealthConnect } });

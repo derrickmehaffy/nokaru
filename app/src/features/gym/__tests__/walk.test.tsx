@@ -197,8 +197,8 @@ describe('Move offers the bonus walk', () => {
       cardio: [{ kind: 'incline_walk', minutes: 25, inclinePct: 4, speed: 3.1 }],
     });
     await render(wrap(<MoveSummary db={db} onStart={jest.fn()} onWalk={jest.fn()} />));
-    expect(screen.getAllByTestId('move-recent-row')[0]).toHaveTextContent(/^Bonus walk · Dec 15 · 25 min/);
-    expect(screen.getByTestId('move-next')).toHaveTextContent('Next: Session 13 · Week 5 · Full body');
+    expect(screen.getAllByTestId('move-recent-row')[0]).toHaveTextContent(/Bonus walk · Dec 15 · 25 min/);
+    expect(screen.getByTestId('move-next')).toHaveTextContent('Next: Full body · Week 5');
   });
 });
 
@@ -213,10 +213,10 @@ describe('the walk screen', () => {
     expect(screen.queryByTestId('walk-pain')).toBeNull();
     expect(screen.queryByTestId('walk-capped')).toBeNull();
     expect(screen.getAllByTestId(/^walk-block-\d$/).map((b) => b.props.accessibilityLabel)).toEqual([
-      'Warm-up, 5 min, 1 %',
-      'Climb 1, 10 min, 3 %',
-      'Climb 2, 5 min, 4 %',
-      'Cool-down, 5 min, 0 %',
+      'Warm-up, 5 minutes, 1 %',
+      'Climb 1, 10 minutes, 3 %',
+      'Climb 2, 5 minutes, 4 %',
+      'Cool-down, 5 minutes, 0 %',
     ]);
     expect(screen.getByText(copy['cardio.rail'])).toBeTruthy();
     expect(screen.getByTestId('walk-start')).toHaveTextContent('Start 25:00');
@@ -475,7 +475,7 @@ describe('the walk screen', () => {
         </ThemeProvider>
       </SafeAreaProvider>,
     );
-    expect(screen.getAllByTestId('move-recent-row')[0]).toHaveTextContent(/^Bonus finisher · Dec 15 · 10 min/);
+    expect(screen.getAllByTestId('move-recent-row')[0]).toHaveTextContent(/Bonus finisher · Dec 15 · 10 min/);
   });
 
   describe('"next time" after the rating (copy deck), from the next walk\'s own plan', () => {

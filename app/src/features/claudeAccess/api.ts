@@ -4,11 +4,12 @@
  * code or hash, and the app parses only the fields it shows: nothing else can reach the screen.
  */
 import { z } from 'zod';
+import { PushupRungSchema } from '@nokaru/shared';
 
 import { ApiError, apiFetch } from '@/api/client';
 
-import { serverHasLiveCommands, serverHasMcpRecipes } from '@/features/appConfig/appConfig';
-import { parseLevels, type Levels, type Preset } from './areas';
+import { serverHasLiveCommands, serverHasMcpRecipes, serverHasMcpWater, serverHasClaudeFoodChanges, serverHasPastSetChanges, serverHasPushupRung } from '@/features/appConfig/appConfig';
+import { parseAreaTable, parseLevels, type AreaRow, type Levels, type Preset } from './areas';
 
 /** The __DEV__-only demo (devDemo.ts): required only in development, so release bundles drop it. */
 const demo: typeof import('./devDemo') | null = __DEV__
@@ -25,34 +26,44 @@ const ConnectedAppSchema = z.object({
   includeHealthConnect: z.boolean(),
   connectedAt: z.string(),
   lastUsedAt: z.string().nullable(),
-  // M7 (docs/contracts/mcp-write.md): the levels in effect and the consented ceiling. Optional, so
-  // a server from before M7 still lists its apps (they read as read-only, with no controls).
+  // The levels in effect (M7). Optional, so a server from before M7 still lists its apps.
   areas: z.unknown().optional(),
-  ceiling: z.unknown().optional(),
+  // One connector (mcp-one-connector.md §3): which connector the grant is for, and a gym grant's
+  // cutoff. `ceiling` is still answered for 1.8 apps; this app never reads it.
+  connector: z.enum(['main', 'gym']).optional().catch(undefined),
+  stopsAt: z.string().max(40).nullable().optional().catch(null),
 });
 type ConnectedAppWire = z.infer<typeof ConnectedAppSchema>;
-export type ConnectedApp = Omit<ConnectedAppWire, 'areas' | 'ceiling'> & { areas: Levels | null; ceiling: Levels | null };
+export type ConnectedApp = Omit<ConnectedAppWire, 'areas' | 'connector' | 'stopsAt'> & {
+  areas: Levels | null;
+  connector: 'main' | 'gym';
+  stopsAt: string | null;
+};
 
-const ListSchema = z.object({ sharing: z.boolean(), apps: z.array(z.unknown()) });
+const ListSchema = z.object({ sharing: z.boolean(), apps: z.array(z.unknown()), areaTable: z.unknown().optional() });
 
 export interface ConnectedApps {
   sharing: boolean;
   apps: ConnectedApp[];
+  /** The server's area table (§3 "The wire"), or null on a server from before the one connector: no controls then. */
+  areaTable: AreaRow[] | null;
 }
 
 /** GET /api/me/connected-apps: live grants, most recently used first. A malformed app is dropped. */
 export async function fetchConnectedApps(): Promise<ConnectedApps> {
   if (demo && inDemo()) return demo.demoFetch();
-  const body = await apiFetch('/api/me/connected-apps', { schema: ListSchema });
+  // `include=foods` (mcp-food-tools.md §1): this app caps every preset at the area's presetHighest, so
+  // the server may list the foods area to it (a shipped app's "Read only" would raise it)
+  const body = await apiFetch('/api/me/connected-apps?include=foods', { schema: ListSchema });
   const apps: ConnectedApp[] = [];
   for (const a of body.apps) {
     const r = ConnectedAppSchema.safeParse(a);
     if (r.success) {
-      const { areas, ceiling, ...rest } = r.data;
-      apps.push({ ...rest, areas: areas === undefined ? null : parseLevels(areas), ceiling: ceiling === undefined ? null : parseLevels(ceiling) });
+      const { areas, connector, stopsAt, ...rest } = r.data;
+      apps.push({ ...rest, areas: areas === undefined ? null : parseLevels(areas), connector: connector ?? 'main', stopsAt: stopsAt ?? null });
     }
   }
-  return { sharing: body.sharing, apps };
+  return { sharing: body.sharing, apps, areaTable: parseAreaTable(body.areaTable) };
 }
 
 /** PUT /api/me/mcp-sharing. Off revokes every grant and token at once (contract). */
@@ -80,31 +91,24 @@ export async function disconnectAll(): Promise<{ revoked: number }> {
   });
 }
 
-/** Proof of a recent sign-in for a raise (spec §2): never logged, stored or shown back. */
-/** As the server reads it (#262, connected-apps.ts): the 2FA code under `code`, or the password. */
-export type StepUp = { code: string } | { password: string };
-
 export type AccessResult =
   | { ok: true; areas: Levels }
-  /** A raise and the session is older than 10 minutes: ask for the code or password, then send again. */
-  | { ok: false; reason: 'step_up_required' }
-  /** The step-up was wrong (one fixed answer: it never says which part). */
-  | { ok: false; reason: 'step_up_failed' }
-  /** Above the consented ceiling: reconnect in Claude. */
-  | { ok: false; reason: 'reconsent_required' }
+  /** A Gym raise without the Gym line shown (the app always shows it, so this means a bug or an old copy). */
+  | { ok: false; reason: 'gym_line_required' }
+  /** An area or level the server doesn't take: nothing changed. */
+  | { ok: false; reason: 'invalid_areas' }
   | { ok: false; reason: 'too_many_tries' };
 
 /**
- * PATCH /api/me/connected-apps/:id { areas, preset?, stepUp?, healthConnectDisclosureShown? }:
- * all of its areas or none. A lower never needs step-up; a raise within the ceiling may.
+ * PATCH /api/me/connected-apps/:id { areas?, preset?, gymLineShown? } (mcp-one-connector.md §3):
+ * `areas` is a merge, so only the areas that change are sent; all of them apply or none. Any Gym
+ * raise carries `gymLineShown: true`, sent only after the screen has shown Gym's line. No step-up.
  */
-export async function setAccess(
-  id: string,
-  body: { areas: Levels; preset?: Preset; stepUp?: StepUp; healthConnectDisclosureShown?: boolean },
-): Promise<AccessResult> {
+export async function setAccess(id: string, body: { areas?: Levels; preset?: Preset; gymLineShown?: true }): Promise<AccessResult> {
   if (demo && inDemo()) return demo.demoSetAccess(id, body);
   try {
-    const res = await apiFetch(`/api/me/connected-apps/${encodeURIComponent(id)}`, {
+    // `include=foods`: the server takes a change to the foods area only from an app that asked (mcp-food-tools.md §1)
+    const res = await apiFetch(`/api/me/connected-apps/${encodeURIComponent(id)}?include=foods`, {
       method: 'PATCH',
       body: JSON.stringify(body),
       schema: z.object({ areas: z.unknown() }).passthrough(),
@@ -112,15 +116,40 @@ export async function setAccess(
     return { ok: true, areas: parseLevels(res.areas) };
   } catch (e) {
     if (e instanceof ApiError) {
-      if (e.code === 'step_up_required') return { ok: false, reason: body.stepUp ? 'step_up_failed' : 'step_up_required' };
-      if (e.code === 'step_up_failed') return { ok: false, reason: 'step_up_failed' };
-      if (e.code === 'reconsent_required') return { ok: false, reason: 'reconsent_required' };
+      if (e.code === 'gym_line_required') return { ok: false, reason: 'gym_line_required' };
+      if (e.code === 'invalid_areas') return { ok: false, reason: 'invalid_areas' };
       if (e.status === 429) return { ok: false, reason: 'too_many_tries' };
-      // A wrong step-up is one fixed 401 without a code
-      if (e.status === 401 && body.stepUp) return { ok: false, reason: 'step_up_failed' };
     }
     throw e;
   }
+}
+
+// --- Access history (mcp-one-connector.md §3) ----------------------------------------------------
+
+const HistorySchema = z.object({
+  at: z.string(),
+  area: z.string().min(1).max(64),
+  from: z.enum(['none', 'read', 'write']),
+  to: z.enum(['none', 'read', 'write']),
+  // 'app', 'migration' or 'cutoff'; anything newer reads as a plain change
+  reason: z.string().max(32),
+});
+export type AccessChange = z.infer<typeof HistorySchema>;
+const HistoryPage = z.object({ history: z.array(z.unknown()), nextBefore: z.union([z.string(), z.number()]).transform(String).nullable() });
+/** The server's page size. */
+export const HISTORY_PAGE = 50;
+
+/** GET /api/me/connected-apps/:id/access-history?before=: newest first, ids and levels only. A malformed row is dropped. */
+export async function fetchAccessHistory(id: string, before?: string): Promise<{ history: AccessChange[]; nextBefore: string | null }> {
+  if (demo && inDemo()) return demo.demoHistory(id, before);
+  const q = new URLSearchParams({ limit: String(HISTORY_PAGE), ...(before ? { before } : {}) });
+  const body = await apiFetch(`/api/me/connected-apps/${encodeURIComponent(id)}/access-history?${q.toString()}`, { schema: HistoryPage });
+  const history: AccessChange[] = [];
+  for (const h of body.history) {
+    const r = HistorySchema.safeParse(h);
+    if (r.success) history.push(r.data);
+  }
+  return { history, nextBefore: body.nextBefore };
 }
 
 // --- Changes by Claude (spec §6 requirements 20 and 22) ------------------------------------------
@@ -131,7 +160,11 @@ const ChangeSchema = z.object({
   tool: z.string(),
   // 'gym': a voice-logged gym command (mcp-live-gym.md §8a), only when the app asks (?include=gym)
   // 'recipe': the user's own recipe, added, edited or deleted by Claude (mcp-recipes.md §4), only with ?include=recipes
-  type: z.enum(['meal', 'weight', 'day_off', 'gym', 'recipe']),
+  // 'water': a drink logged by log_water (mcp-write.md req. 22), only when the app asks (?include=water)
+  // 'pushup_rung': the push-up surface set by Claude (profile.md pushupRung), only with ?include=pushup_rung
+  // 'workout_set': a past session's set added, changed or removed (mcp-past-sets.md §4), only with ?include=workout_sets
+  // 'saved_meal' / 'my_food': a usual or leftover, or a My food, changed by Claude (mcp-food-tools.md §5), only with ?include=saved_meals,my_foods
+  type: z.enum(['meal', 'weight', 'day_off', 'gym', 'recipe', 'water', 'pushup_rung', 'workout_set', 'saved_meal', 'my_food']),
   documentId: z.string().nullable(),
   clientId: z.string().nullable(),
   byClient: z.string().max(255).nullable(),
@@ -142,6 +175,26 @@ const ChangeSchema = z.object({
     .object({ sessionClientId: z.string().nullable().optional(), status: z.enum(['pending', 'applied', 'refused']).nullable() })
     .nullable()
     .optional(),
+  /**
+   * Push-up surface items only (#704): the rung before Claude's change and the one it set. Rung ids,
+   * no numbers. A value the app doesn't know reads as absent (the row isn't dropped).
+   */
+  pushupRung: z
+    .object({ from: PushupRungSchema.nullable(), to: PushupRungSchema })
+    .nullable()
+    .optional()
+    .catch(undefined),
+  /**
+   * Past-set items only (mcp-past-sets.md §4): what was done to which set. Ids only, no numbers:
+   * `exerciseId` the stored set's own (the slot, or an added lift's id), `setIndex` the set's own
+   * after an add or update and its old one for a remove. Null on rows from before the server kept it
+   * (the row then reads as a generic past-workout change); a malformed value reads as null too.
+   */
+  pastSet: z
+    .object({ action: z.enum(['add', 'update', 'remove']), exerciseId: z.string().min(1).max(64), setIndex: z.number().int().min(0).max(59), warmup: z.boolean() })
+    .nullable()
+    .optional()
+    .catch(null),
 });
 export type ClaudeChange = z.infer<typeof ChangeSchema>;
 /** The server's page size cap (requirement 22). */
@@ -154,8 +207,19 @@ const ChangesPage = z.object({ changes: z.array(z.unknown()), nextBefore: z.unio
 export async function fetchClaudeChanges(before?: string): Promise<{ changes: ClaudeChange[]; nextBefore: string | null }> {
   if (demo && inDemo()) return demo.demoChanges(before);
   // Gym items only when the server takes live commands (§8a), recipe changes only when it writes
-  // recipes (mcp-recipes.md §4): an older server never sees a name it would refuse (400)
-  const include = [...(serverHasLiveCommands() ? ['gym'] : []), ...(serverHasMcpRecipes() ? ['recipes'] : [])].join(',');
+  // recipes (mcp-recipes.md §4), water only when its connector logs water (req. 22): an older server
+  // never sees a name it would refuse (400)
+  const include = [
+    ...(serverHasLiveCommands() ? ['gym'] : []),
+    ...(serverHasMcpRecipes() ? ['recipes'] : []),
+    ...(serverHasMcpWater() ? ['water'] : []),
+    // The push-up surface Claude set (profile.md pushupRung): only asked for while the server has it
+    ...(serverHasPushupRung() ? ['pushup_rung'] : []),
+    // Past-session set edits (mcp-past-sets.md §4): only while the server lists and undoes them
+    ...(serverHasPastSetChanges() ? ['workout_sets'] : []),
+    // Usuals and My foods changed by Claude (mcp-food-tools.md §5): only while the server lists them
+    ...(serverHasClaudeFoodChanges() ? ['saved_meals', 'my_foods'] : []),
+  ].join(',');
   const q = new URLSearchParams({ limit: String(CHANGES_PAGE), ...(before ? { before } : {}), ...(include ? { include } : {}) });
   const body = await apiFetch(`/api/me/claude-changes?${q.toString()}`, { schema: ChangesPage });
   const changes: ClaudeChange[] = [];
@@ -166,9 +230,14 @@ export async function fetchClaudeChanges(before?: string): Promise<{ changes: Cl
   return { changes, nextBefore: body.nextBefore };
 }
 
-export type UndoResult = 'undone' | 'changed_since' | 'already' | 'gone';
+export type UndoResult = 'undone' | 'changed_since' | 'already' | 'gone' | 'leftover_expired' | 'saved_meals_full' | 'foods_full';
 
-/** POST /api/me/claude-changes/:id/undo: 200 undone; 409 changed_since (edited since); 409 already_undone; 404 (no such change, or its entry is gone). */
+/**
+ * POST /api/me/claude-changes/:id/undo: 200 undone; 409 changed_since (edited since); 409
+ * leftover_expired (a leftover's log_usual after its expiresAt, mcp-food-tools.md §5); 409
+ * already_undone; 400 too_many_saved_meals / too_many_foods (undoing a delete with the cap full);
+ * 404 (no such change, or its entry is gone).
+ */
 export async function undoClaudeChange(id: string): Promise<UndoResult> {
   if (demo && inDemo()) return demo.demoUndo(id);
   try {
@@ -176,6 +245,9 @@ export async function undoClaudeChange(id: string): Promise<UndoResult> {
     return 'undone';
   } catch (e) {
     if (e instanceof ApiError && e.code === 'changed_since') return 'changed_since';
+    if (e instanceof ApiError && e.code === 'leftover_expired') return 'leftover_expired';
+    if (e instanceof ApiError && e.code === 'too_many_saved_meals') return 'saved_meals_full';
+    if (e instanceof ApiError && e.code === 'too_many_foods') return 'foods_full';
     if (e instanceof ApiError && e.status === 409) return 'already';
     if (e instanceof ApiError && e.status === 404) return 'gone';
     throw e;

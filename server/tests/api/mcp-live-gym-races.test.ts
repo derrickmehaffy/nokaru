@@ -9,9 +9,9 @@ import { randomUUID } from 'node:crypto';
 
 import { LIVE_COMMAND, LIVE_SESSION } from '../../src/lib/mcp-areas';
 import { LIVE_MAX_PENDING, liveWriters } from '../../src/lib/mcp-live';
-import { setInProcessLocks } from '../../src/lib/owner-lock';
 import { CONSENT_GYM_WORDING_VERSION } from '../../src/plugins/end-users-mcp/server/lib/copy';
 import type { AccessGrant } from '../../src/plugins/end-users-mcp/server/services/tokens';
+import { inProcessLocks } from '../helpers/locks';
 import { BOTH, q, seedUser, type McpUser } from '../helpers/mcp';
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
 import { as } from '../helpers/users';
@@ -22,10 +22,10 @@ const CLIENT = 'https://claude.ai/oauth/mcp-oauth-client-metadata';
 
 beforeAll(async () => {
   await setupStrapi();
-  setInProcessLocks(false);
+  inProcessLocks(false);
 });
 afterAll(async () => {
-  setInProcessLocks(true);
+  inProcessLocks(true);
   await teardownStrapi();
 });
 

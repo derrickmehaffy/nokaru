@@ -6,8 +6,8 @@
  * rest's end, Finish, Discard); the fallback (a response the app was opened with) runs the same
  * handler, and opening alone never ticks; the live snapshot republishes after a notification tick.
  */
-import { Alert, AppState, Vibration, type AppStateStatus } from 'react-native';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { AppState, Vibration, type AppStateStatus } from 'react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import Storage from 'expo-sqlite/kv-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -85,6 +85,11 @@ let db: Db;
 let appHandlers: ((s: AppStateStatus) => void)[];
 let appState: AppStateStatus;
 
+/** Finish, with sets left: it asks in the app's own sheet (ConfirmSheet), and Finish there saves. */
+async function finishAndSave() {
+  await fireEvent.press(screen.getByTestId('finish-save'));
+  await fireEvent.press(within(screen.getByTestId('finish-confirm-panel')).getByRole('button', { name: copy['lift.finish.yes'] }));
+}
 beforeEach(() => {
   mockSecure.set('auth.token', 'test-session-token');
   jest.useFakeTimers({ now: NOW });
@@ -111,7 +116,6 @@ beforeEach(() => {
     if (type === 'change') appHandlers.push(handler as (s: AppStateStatus) => void);
     return { remove: jest.fn() } as unknown as ReturnType<typeof AppState.addEventListener>;
   });
-  jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => buttons?.find((b) => b.text === copy['lift.finish.yes'])?.onPress?.());
   jest.spyOn(Vibration, 'vibrate').mockImplementation(() => undefined);
 });
 afterEach(async () => {
@@ -340,7 +344,7 @@ describe('a press with the app in the background', () => {
     await flush();
     expect(legSets()[1].fromNotification).toBe(true);
     expect(loadDraft()!.notif!.ticks.every((t) => !t.shown)).toBe(true);
-    await fireEvent.press(screen.getByTestId('finish-save'));
+    await finishAndSave();
     await flush();
     expect(Storage.getItemSync(DRAFT_KEY)).toBeNull();
     useGymsNotice.setState({ toast: null, seq: 0 });
@@ -412,7 +416,7 @@ describe("the screen's own rest changes kill the nonce", () => {
 
   it('Finish: cleared, and no draft to tick', async () => {
     const c = await tapFirst();
-    await fireEvent.press(screen.getByTestId('finish-save'));
+    await finishAndSave();
     await flush();
     expect(Storage.getItemSync(DRAFT_KEY)).toBeNull();
     expect(readRestAction()).toBeNull();

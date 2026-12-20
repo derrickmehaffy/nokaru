@@ -7,10 +7,30 @@
  */
 import { create } from 'zustand';
 
-import type { AccessResult, ClaudeChange, ConnectedApp, ConnectedApps, StepUp, UndoResult } from './api';
-import { above, AREAS, levelOf, raisesBetween, type Levels, type Preset } from './areas';
+import type { AccessChange, AccessResult, ClaudeChange, ConnectedApp, ConnectedApps, UndoResult } from './api';
+import { above, GYM, levelOf, presetLevels, type AreaRow, type Levels, type Preset } from './areas';
 
-const READ_ALL: Levels = { meals: 'read', weights: 'read', days_off: 'read', gym: 'read', checkins: 'read', steps: 'read', water: 'read', targets: 'read' };
+/** A sample area table in the server's shape (mcp-one-connector.md §3): sample lines, not the server's. */
+export const DEMO_TABLE: AreaRow[] = [
+  { id: 'meals', label: 'Meals', highest: 'write', presetHighest: 'write', health: false, readLine: 'See your meals.', writeLine: 'Log meals, and change or delete them.' },
+  { id: 'weights', label: 'Weights', highest: 'write', presetHighest: 'write', health: false, readLine: 'See your weigh-ins.', writeLine: 'Log weigh-ins.' },
+  { id: 'days_off', label: 'Days off', highest: 'write', presetHighest: 'write', health: false, readLine: 'See your days off.', writeLine: 'Mark days off.' },
+  {
+    id: 'gym',
+    label: 'Gym',
+    highest: 'write',
+    presetHighest: 'read',
+    health: false,
+    readLine: 'See your gyms, gym sessions, workouts and push-up surface.',
+    writeLine: 'Log sets in your open workout, and see whether you’re working out right now.',
+  },
+  { id: 'steps', label: 'Steps', highest: 'read', presetHighest: 'read', health: false, readLine: 'See your steps.', writeLine: null },
+  { id: 'targets', label: 'Targets', highest: 'read', presetHighest: 'read', health: false, readLine: 'See your targets.', writeLine: null },
+  { id: 'health_connect', label: 'Health Connect', highest: 'read', presetHighest: 'none', health: true, readLine: 'See numbers from Health Connect.', writeLine: null },
+  { id: 'hurt_reports', label: 'Hurt reports', highest: 'read', presetHighest: 'none', health: true, readLine: 'See when something hurt in a session.', writeLine: null },
+];
+
+const START: Levels = { meals: 'read', weights: 'read', days_off: 'read', gym: 'read', steps: 'read', targets: 'read', health_connect: 'none', hurt_reports: 'none' };
 
 function sampleApps(now: number): ConnectedApp[] {
   return [
@@ -18,25 +38,28 @@ function sampleApps(now: number): ConnectedApp[] {
       id: 'demo-claude',
       clientHost: 'claude.ai',
       verified: true,
-      scopes: ['read'],
-      includeHealthConnect: true,
+      scopes: ['nokaru.read', 'nokaru.write'],
+      includeHealthConnect: false,
       connectedAt: new Date(now - 2 * 86_400_000).toISOString(),
       lastUsedAt: new Date(now - 2 * 3_600_000).toISOString(),
-      // Consented to write in Claude; reading only for now
-      areas: { ...READ_ALL, health_connect: 'read', hurt_reports: 'none' },
-      ceiling: { ...READ_ALL, meals: 'write', weights: 'write', days_off: 'write', health_connect: 'read', hurt_reports: 'read' },
+      // A grant lowered at migration: Gym off, the rest at the starting levels
+      areas: { ...START, gym: 'none' },
+      connector: 'main',
+      stopsAt: null,
     },
     {
-      id: 'demo-desktop',
-      clientHost: 'mcp-inspector.example',
-      verified: false,
-      scopes: ['read'],
+      id: 'demo-gym',
+      // Same host as the main one: the card's own title tells them apart
+      clientHost: 'claude.ai',
+      verified: true,
+      scopes: ['gym'],
       includeHealthConnect: false,
-      connectedAt: new Date(now - 6 * 86_400_000).toISOString(),
+      connectedAt: new Date(now - 20 * 86_400_000).toISOString(),
       lastUsedAt: null,
-      // A grant from before M7: read only, and its ceiling has no write (a reconnect is needed)
-      areas: { ...READ_ALL },
-      ceiling: { ...READ_ALL },
+      // The old gym connector: it can only be disconnected, and stops on its date
+      areas: { gym: 'write' },
+      connector: 'gym',
+      stopsAt: new Date(now + 30 * 86_400_000).toISOString(),
     },
   ];
 }
@@ -45,8 +68,9 @@ interface DemoState {
   on: boolean;
   sharing: boolean;
   apps: ConnectedApp[];
+  history: Record<string, AccessChange[]>;
 }
-export const useClaudeDemo = create<DemoState>()(() => ({ on: false, sharing: true, apps: [] }));
+export const useClaudeDemo = create<DemoState>()(() => ({ on: false, sharing: true, apps: [], history: {} }));
 
 function refuseOutsideDev(): void {
   if (!__DEV__) throw new Error('The Claude access demo exists only in development builds');
@@ -54,7 +78,11 @@ function refuseOutsideDev(): void {
 
 export function setClaudeDemo(on: boolean, now: number = Date.now()): void {
   refuseOutsideDev();
-  useClaudeDemo.setState(on ? { on: true, sharing: true, apps: sampleApps(now) } : { on: false, sharing: true, apps: [] });
+  useClaudeDemo.setState(
+    on
+      ? { on: true, sharing: true, apps: sampleApps(now), history: { 'demo-claude': [{ at: new Date(now - 86_400_000).toISOString(), area: 'gym', from: 'read', to: 'none', reason: 'migration' }] } }
+      : { on: false, sharing: true, apps: [], history: {} },
+  );
 }
 
 export function isClaudeDemoOn(): boolean {
@@ -63,7 +91,7 @@ export function isClaudeDemoOn(): boolean {
 
 export async function demoFetch(): Promise<ConnectedApps> {
   const s = useClaudeDemo.getState();
-  return { sharing: s.sharing, apps: [...s.apps] };
+  return { sharing: s.sharing, apps: [...s.apps], areaTable: DEMO_TABLE };
 }
 
 export async function demoSetSharing(enabled: boolean): Promise<{ sharing: boolean; revoked: number }> {
@@ -83,35 +111,40 @@ export async function demoDisconnectAll(): Promise<{ revoked: number }> {
 }
 
 /**
- * The demo's PATCH, by the spec's rules: above the ceiling is reconsent_required; a raise asks for
- * step-up once (any non-empty code or password passes; "000000" or "wrong" fails), and is then
- * remembered for this demo run, as a recent sign-in would be.
+ * The demo's PATCH, by the contract's rules: `areas` is a merge; an unknown area or a level above
+ * its highest is invalid_areas; a Gym raise without `gymLineShown` is gym_line_required; each
+ * change is a history row.
  */
-let steppedUp = false;
-export async function demoSetAccess(
-  id: string,
-  body: { areas: Levels; preset?: Preset; stepUp?: StepUp; healthConnectDisclosureShown?: boolean },
-): Promise<AccessResult> {
+export async function demoSetAccess(id: string, body: { areas?: Levels; preset?: Preset; gymLineShown?: true }): Promise<AccessResult> {
   refuseOutsideDev();
   const s = useClaudeDemo.getState();
   const app = s.apps.find((a) => a.id === id);
-  if (!app || !app.areas || !app.ceiling) return { ok: false, reason: 'reconsent_required' };
-  if (AREAS.some((a) => above(levelOf(body.areas, a.id), levelOf(app.ceiling!, a.id)))) return { ok: false, reason: 'reconsent_required' };
-  const raises = raisesBetween(app.areas, body.areas);
-  if (raises.length && !steppedUp) {
-    if (!body.stepUp) return { ok: false, reason: 'step_up_required' };
-    const v = 'code' in body.stepUp ? body.stepUp.code : body.stepUp.password;
-    if (!v || v === '000000' || v === 'wrong') return { ok: false, reason: 'step_up_failed' };
-    steppedUp = true;
+  if (!app || !app.areas || app.connector !== 'main') return { ok: false, reason: 'invalid_areas' };
+  const merged: Levels = { ...(body.preset ? presetLevels(body.preset, DEMO_TABLE, app.areas) : app.areas), ...body.areas };
+  for (const [k, l] of Object.entries(body.areas ?? {})) {
+    const row = DEMO_TABLE.find((a) => a.id === k);
+    if (!row || above(l, row.highest)) return { ok: false, reason: 'invalid_areas' };
   }
-  const areas = { ...body.areas };
-  useClaudeDemo.setState({ apps: s.apps.map((a) => (a.id === id ? { ...a, areas, includeHealthConnect: areas.health_connect === 'read' } : a)) });
-  return { ok: true, areas };
+  if (above(levelOf(merged, GYM), levelOf(app.areas, GYM)) && !body.gymLineShown) return { ok: false, reason: 'gym_line_required' };
+  const at = new Date().toISOString();
+  const rows: AccessChange[] = DEMO_TABLE.filter((a) => levelOf(merged, a.id) !== levelOf(app.areas!, a.id)).map((a) => ({
+    at,
+    area: a.id,
+    from: levelOf(app.areas!, a.id),
+    to: levelOf(merged, a.id),
+    reason: 'app',
+  }));
+  useClaudeDemo.setState({
+    apps: s.apps.map((a) => (a.id === id ? { ...a, areas: merged, includeHealthConnect: merged.health_connect === 'read' } : a)),
+    history: { ...s.history, [id]: [...rows, ...(s.history[id] ?? [])] },
+  });
+  return { ok: true, areas: merged };
 }
 
-/** Tests: forget the demo's step-up. */
-export function resetDemoStepUp(): void {
-  steppedUp = false;
+/** The demo's access history: newest first, one page. */
+export async function demoHistory(id: string, before?: string): Promise<{ history: AccessChange[]; nextBefore: string | null }> {
+  refuseOutsideDev();
+  return { history: before ? [] : [...(useClaudeDemo.getState().history[id] ?? [])], nextBefore: null };
 }
 
 /** The demo's changes by Claude: a logged meal (undoable), an edited one changed since, and a day off already undone. */

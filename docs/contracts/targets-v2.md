@@ -26,8 +26,8 @@ offer writes. The rules today are [`profile.md`](profile.md) "Starting targets".
 - **The week-4 adaptive target is unchanged.** Its offers start from the current target. The
   "eat about 200 more" offer is capped at the TDEE, so for a version-2 user the cap is × 1.4.
 
-**A synthetic example** (Research's, unlike any real user): female basis, 45, 165 cm, 90 kg, goal
-75 kg. Version 1: 1,350 kcal and 130 g. Version 2: 1,660 kcal and 150 g.
+**A synthetic example** (unlike any real user): female basis, 45, 165 cm, 68 kg, goal 60 kg.
+Version 1: 1,200 kcal (the floor) and 105 g. Version 2: 1,360 kcal and 120 g.
 
 ## 2. The stored version: `targetsVersion`
 

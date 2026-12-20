@@ -66,7 +66,9 @@ export type EntityName =
   | 'activity_sessions'
   | 'user_recipes'
   | 'sleep_nights'
-  | 'body_measurements';
+  | 'body_measurements'
+  | 'kept_lifts'
+  | 'training_plans';
 
 export interface MealItem {
   name: string;
@@ -92,6 +94,22 @@ export interface MealItem {
    * much?". Only `true` is stored; an answer sends `null`, which clears it on the server.
    */
   amountGuess?: true | null;
+  /**
+   * Server-owned (food-memory.md §4): this row's numbers came from the user's own earlier ones.
+   * Echoed as stored, never made up or changed; a hand edit drops it.
+   */
+  memory?: ItemMemory | null;
+  /** The user chose the estimate over their own numbers ("Use estimate", food-memory.md §4): only `true`. */
+  memoryDeclined?: true | null;
+}
+
+/** Where a row's numbers came from (food-memory.md §4). */
+export interface ItemMemory {
+  from: 'food' | 'edit' | 'label' | 'usual' | 'fix';
+  /** The source row's day, YYYY-MM-DD. */
+  date: string;
+  /** The model's own numbers, for "Use estimate". */
+  estimate: { calories: number; proteinG: number };
 }
 
 /** Label nutrients (my-foods.md §1): each a number ≥ 0, or absent. */

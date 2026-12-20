@@ -127,7 +127,7 @@ describe('SEC-018: blocked permissions', () => {
 });
 
 describe('on-time rest alerts: exact alarms', () => {
-  it('declares exactly these additions: exact alarms, voice logging, and GPS distance (location while in use, a location FGS)', () => {
+  it('declares exactly these additions: exact alarms, voice logging, GPS distance (location while in use, a location FGS) and the session card\'s Live Update', () => {
     const config = loadConfig();
     expect(config.android?.permissions).toEqual([
       'android.permission.SCHEDULE_EXACT_ALARM',
@@ -136,6 +136,7 @@ describe('on-time rest alerts: exact alarms', () => {
       'android.permission.ACCESS_COARSE_LOCATION',
       'android.permission.FOREGROUND_SERVICE',
       'android.permission.FOREGROUND_SERVICE_LOCATION',
+      'android.permission.POST_PROMOTED_NOTIFICATIONS',
     ]);
     expect((config.android?.blockedPermissions ?? []).some((b) => b.endsWith('.SCHEDULE_EXACT_ALARM'))).toBe(false);
   });

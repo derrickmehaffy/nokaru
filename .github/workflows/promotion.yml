@@ -13,6 +13,8 @@ name: promotion
 #   commits only as git data (rev-list, trees, ancestry). It never runs PR code.
 # - The PR number reaches the script through env and is checked as digits there.
 # - Fork PRs are skipped: promotions come from branches in this repository.
+# - GitHub blocks pull_request_target in public repos unless an Actions policy allows it; the owner's
+#   policy allows it for this file and qa-gate.yml only (docs/ops/actions-policy.md).
 # - A push to production re-judges every open promotion, because production's head is part of
 #   every condition. workflow_dispatch re-judges by hand, and runs only from production.
 on:

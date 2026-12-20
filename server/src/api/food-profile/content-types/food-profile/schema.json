@@ -1,0 +1,93 @@
+{
+  "kind": "collectionType",
+  "collectionName": "food_profiles",
+  "info": {
+    "singularName": "food-profile",
+    "pluralName": "food-profiles",
+    "displayName": "Food profile",
+    "description": "The user's answers to the food questions (food-profile.md): one per owner, owner-only, no Content API routes. Private user text: never logged, hard-deleted with the account and by DELETE /api/me/food-profile."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {
+    "content-manager": {
+      "visible": false
+    },
+    "content-type-builder": {
+      "visible": false
+    },
+    "i18n": {
+      "localized": false
+    }
+  },
+  "attributes": {
+    "owner": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::end-users.user"
+    },
+    "ownerId": {
+      "type": "integer",
+      "required": true,
+      "unique": true,
+      "column": {
+        "unique": true
+      },
+      "min": 1
+    },
+    "cuisines": {
+      "type": "json",
+      "private": true
+    },
+    "proteins": {
+      "type": "json",
+      "private": true
+    },
+    "dairy": {
+      "type": "json",
+      "private": true
+    },
+    "avoid": {
+      "type": "json",
+      "private": true
+    },
+    "textures": {
+      "type": "json",
+      "private": true
+    },
+    "equipment": {
+      "type": "json",
+      "private": true
+    },
+    "spice": {
+      "type": "string",
+      "maxLength": 10,
+      "private": true
+    },
+    "batchStyle": {
+      "type": "string",
+      "maxLength": 20,
+      "private": true
+    },
+    "lunchRepeat": {
+      "type": "string",
+      "maxLength": 10,
+      "private": true
+    },
+    "weeknightMinutes": {
+      "type": "integer",
+      "min": 15,
+      "max": 60,
+      "private": true
+    },
+    "notes": {
+      "type": "string",
+      "maxLength": 300,
+      "private": true
+    },
+    "answeredAt": {
+      "type": "datetime"
+    }
+  }
+}

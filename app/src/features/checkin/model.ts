@@ -14,12 +14,14 @@ import { and, eq, isNull, sql } from 'drizzle-orm';
 import Storage from 'expo-sqlite/kv-store';
 import {
   checkInDecision,
+  goalCheckInDecision,
+  goalOf,
   computeTargets,
   ifThenReduce,
   lossRate,
   proteinDayFor,
   suggestionArea,
-  type CheckInDecision,
+  type GoalCheckInDecision,
   type IfThenEventRecord,
   type LossRateResult,
   type PlanArea,
@@ -36,6 +38,7 @@ import { dailyStepsSource } from '@/features/health/data';
 import { sampleStepsHere } from '@/features/health/devSample';
 import { useHealthState } from '@/features/health/healthState';
 import { dailySteps } from '@/features/health/schema';
+import { serverHasMaintenanceGoal, useAppConfig } from '@/features/appConfig/appConfig';
 import { dailyTargets } from '@/features/today/logic';
 import { syncState } from '@/data/schema';
 import { PROFILE_SERVER_AT_KEY, useProfile } from '@/state/profile';
@@ -67,7 +70,18 @@ export interface CheckInWeekModel {
   rate: LossRateResult;
   /** The same rate rounded for display (`lossRate`). */
   rateShown: LossRateResult;
-  decision: CheckInDecision;
+  /**
+   * The decision: `goalCheckInDecision` with app-config `maintenanceGoal` (maintenance.md §3), else
+   * `checkInDecision`, whose answers are a subset of the goal one's.
+   */
+  decision: GoalCheckInDecision;
+  /** Maintenance mode is on for this week's check-in: the flag, and the profile's goal is maintain. */
+  maintain: boolean;
+  /**
+   * #1049: the eating-disorder setting held back this week's offer ({@link inputsModule.edHeldOf}).
+   * The hero says so calmly.
+   */
+  edHeld: boolean;
   ifThen: {
     /** The plans after this week's `checkIn` event (before this week's answers). */
     plans: PlanWithWords[];
@@ -92,6 +106,8 @@ export interface CheckInWeekArgs {
   medicationMode?: boolean;
   /** daily_steps (checkInStepsSource); null hides every steps line. */
   steps?: StepsSource | null;
+  /** App-config `maintenanceGoal` (maintenance.md §5): the goal check-in. Left out: off. */
+  maintenanceGoal?: boolean;
 }
 
 /**
@@ -174,6 +190,8 @@ export function buildCheckInWeek(db: Db, a: CheckInWeekArgs): CheckInWeekModel |
         activityLevel: profile.activityLevel,
         goalWeightKg: profile.goalWeightKg,
         targetsVersion: profile.targetsVersion,
+        // maintenance.md §2: no deficit in maintain (only ever set with app-config maintenanceGoal)
+        goal: a.maintenanceGoal ? profile.goal : null,
       },
       a.today,
     );
@@ -190,7 +208,18 @@ export function buildCheckInWeek(db: Db, a: CheckInWeekArgs): CheckInWeekModel |
       steps,
     });
     const input = inputsModule.decisionInput(inputs);
-    const decision = checkInDecision(input);
+    const maintain = a.maintenanceGoal === true && goalOf(profile) === 'maintain';
+    const decision: GoalCheckInDecision = a.maintenanceGoal
+      ? goalCheckInDecision({
+          ...input,
+          goal: goalOf(profile),
+          maintainWeightKg: profile.maintainWeightKg ?? null,
+          prevTrendKg: inputs.goalFacts.prevTrendKg,
+          maintainSinceDay: inputs.goalFacts.maintainSinceDay,
+        })
+      : checkInDecision(input);
+    // With the goal check-in its own reason says it; without, edHeldOf asks the shared rule
+    const edHeld = inputsModule.edHeldOf(input, a.maintenanceGoal ? decision : undefined);
     const n = inputs.week.weekNo;
     const safetyMessage = decision.messages.length > 0;
     const checkInEvent: IfThenEventRecord = safetyMessage ? { week: n, type: 'checkIn', safetyMessage: true } : { week: n, type: 'checkIn' };
@@ -216,6 +245,8 @@ export function buildCheckInWeek(db: Db, a: CheckInWeekArgs): CheckInWeekModel |
       rate: input.rate as LossRateResult,
       rateShown: lossRate(inputs.lossRate),
       decision,
+      maintain,
+      edHeld,
       ifThen: {
         plans,
         askDidItStick: result.askDidItStick,
@@ -253,6 +284,7 @@ let cache: {
   version: number;
   connectedAt: string | null;
   sample: boolean;
+  maintenanceGoal: boolean;
   value: CheckInWeekModel | null;
 } | null = null;
 let version = 0;
@@ -292,7 +324,13 @@ export function resetCheckInWeekCache(): void {
 }
 
 /** The memoised week: one computation per (db, today, profile, data version, Health Connect connection). */
-export function cachedCheckInWeek(db: Db, today: string, profile: Profile | null, v: number = version): CheckInWeekModel | null {
+export function cachedCheckInWeek(
+  db: Db,
+  today: string,
+  profile: Profile | null,
+  v: number = version,
+  maintenanceGoal: boolean = serverHasMaintenanceGoal(),
+): CheckInWeekModel | null {
   const connectedAt = activeConnectedAt();
   const sample = sampleStepsHere();
   if (
@@ -302,14 +340,15 @@ export function cachedCheckInWeek(db: Db, today: string, profile: Profile | null
     cache.profile === profile &&
     cache.version === v &&
     cache.connectedAt === connectedAt &&
-    cache.sample === sample
+    cache.sample === sample &&
+    cache.maintenanceGoal === maintenanceGoal
   ) {
     return cache.value;
   }
   const value = CHECKIN_UI_ENABLED
-    ? buildCheckInWeek(db, { today, profile, medicationMode: medicationModeOf(profile), steps: checkInStepsSource(db) })
+    ? buildCheckInWeek(db, { today, profile, medicationMode: medicationModeOf(profile), steps: checkInStepsSource(db), maintenanceGoal })
     : null;
-  cache = { db, today, profile, version: v, connectedAt, sample, value };
+  cache = { db, today, profile, version: v, connectedAt, sample, maintenanceGoal, value };
   return value;
 }
 
@@ -324,5 +363,6 @@ export function useCheckInWeek(db: Db): CheckInWeekModel | null {
   // Connecting (or a fresh install's first connect) is a new week model too
   useHealthState((s) => s.connectedAt);
   const v = useSyncExternalStore(subscribeVersion, getVersion);
-  return cachedCheckInWeek(db, today, profile, v);
+  const maintenanceGoal = useAppConfig((c) => c.maintenanceGoal);
+  return cachedCheckInWeek(db, today, profile, v, maintenanceGoal);
 }

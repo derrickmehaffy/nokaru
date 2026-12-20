@@ -36,8 +36,8 @@ const OWN: Profile = {
   birthDate: '1985-06-01',
   formulaBasis: 'female',
   activityLevel: 'light',
-  startWeightKg: 80,
-  goalWeightKg: 70,
+  startWeightKg: 72,
+  goalWeightKg: 62,
   startDate: '2026-11-29',
   calorieTarget: null,
   proteinTargetG: null,
@@ -79,7 +79,7 @@ describe('Seed sample weeks (dev builds)', () => {
     expect(fetchMock).not.toHaveBeenCalled();
     expect(db.select().from(weightEntries).all()).toHaveLength(28);
     const p = useProfile.getState().profile!;
-    expect(p).toMatchObject({ startDate: '2026-11-02', formulaBasis: 'average', startWeightKg: 88, goalWeightKg: 70, heightCm: 191 });
+    expect(p).toMatchObject({ startDate: '2026-11-02', formulaBasis: 'average', startWeightKg: 72, goalWeightKg: 68, heightCm: 191, calorieTarget: 1500 });
     // The owner's own settings stay
     expect(p).toMatchObject({ units: 'metric', timezone: 'UTC', theme: 'dark' });
 
@@ -92,9 +92,9 @@ describe('Seed sample weeks (dev builds)', () => {
   it('while the sample is here an Accept is queued (pending) but never sent; Remove discards it', async () => {
     seedSampleWeeks(db, '2026-11-30');
     const answer = { weekOf: '2026-11-30', card: 'offer' as const, base: {}, answer: { adjustmentResponse: 'accepted' } };
-    await expect(queueProfileChange(db, { calorieTarget: 1400 }, answer)).resolves.toBe('pending');
+    await expect(queueProfileChange(db, { calorieTarget: 1350 }, answer)).resolves.toBe('pending');
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(useProfile.getState().profile?.calorieTarget).toBe(1400);
+    expect(useProfile.getState().profile?.calorieTarget).toBe(1350);
     expect(db.select().from(checkIns).all()).toEqual([]);
     removeSampleWeeks(db);
     expect(useProfilePatch.getState().record).toBeNull();

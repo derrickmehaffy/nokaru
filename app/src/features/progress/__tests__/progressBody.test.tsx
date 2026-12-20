@@ -26,6 +26,7 @@ import { bodyCopy } from '@/features/progress/body/BodyCard';
 import { measurementOn } from '@/features/progress/body/data';
 import { resetAppConfig, useAppConfig } from '@/features/appConfig/appConfig';
 import { WIDE_BREAKPOINT } from '@/ui/navItems';
+import { activitySessions } from '@/features/activity/schema';
 
 jest.mock('expo-network', () => ({
   getNetworkStateAsync: jest.fn(() => new Promise(() => undefined)),
@@ -59,7 +60,7 @@ jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => {
 const TZ = 'America/Los_Angeles';
 const at = (hhmm: string, date = '2026-11-28') => Date.parse(`${date}T${hhmm}:00-08:00`);
 
-// The fictional sample user (constraints.md), started at 220.4 lb on Nov 21.
+// A fictional sample user, started at 140.4 lb on Nov 21.
 const PROFILE: Profile = {
   documentId: 'prof1',
   updatedAt: '2026-11-28T12:00:00.000Z',
@@ -67,8 +68,8 @@ const PROFILE: Profile = {
   birthDate: '1968-11-23',
   formulaBasis: 'average',
   activityLevel: 'sedentary',
-  startWeightKg: lbToKg(225),
-  goalWeightKg: lbToKg(182),
+  startWeightKg: lbToKg(145),
+  goalWeightKg: lbToKg(102),
   startDate: '2026-07-01',
   calorieTarget: null,
   proteinTargetG: null,
@@ -91,13 +92,21 @@ function Root() {
   );
 }
 
-async function renderProgress() {
+async function renderProgress(tab = 'body') {
   await renderRouter(
     { _layout: Root, index: ProgressScreen, 'history/index': HistoryRoute, 'history/[date]': HistoryDayRoute },
     { initialUrl: '/' },
   );
   await screen.findByTestId('progress');
+  await openTab(tab);
 }
+
+/** On the cover Progress shows one tab at a time (UX deep dive #10): open the one under test. */
+async function openTab(tab: string) {
+  const chip = screen.queryByTestId(`progress-chip-${tab}`);
+  if (chip) await fireEvent.press(chip);
+}
+
 
 beforeEach(() => {
   setClock(() => at('08:00'));
@@ -186,6 +195,27 @@ describe('Progress › Body', () => {
     expect(within(sheet).getByRole('button', { name: 'Cancel' })).toBeOnTheScreen();
     await button('Cancel');
     expect(screen.queryByTestId('body-measure-sheet-panel')).toBeNull();
+  });
+
+  // QA 2 on #910: the share sheet was drawn inside the consistency card, so Share was cut off
+  it.each([
+    ['cover, font 1.0', 360, 1],
+    ['cover, font 2.0', 360, 2],
+  ])('%s: Share on Month in review opens at screen level, outside the card, with its Share button', async (_name, width, fontScale) => {
+    setDims({ width, fontScale });
+    db.insert(activitySessions)
+      .values({ clientId: 'walk-1', updatedAt: '2026-11-20T08:30:00.000Z', localDate: '2026-11-20', type: 'walk', startedAt: '2026-11-20T08:00:00.000Z', endedAt: '2026-11-20T08:30:00.000Z', movingSeconds: 1800, pauses: [], source: 'nokaru' } as never)
+      .run();
+    // The consistency calendar sits on the Food tab on the cover
+    await renderProgress('food');
+    await fireEvent.press(await screen.findByTestId('month-review-row'));
+    await fireEvent.press(await screen.findByTestId('month-review-share'));
+    const card = screen.getByTestId('consistency');
+    const sheet = await screen.findByTestId('share-month-panel');
+    const inside = (node: { parent: unknown } | null, root: unknown): boolean => (node ? node === root || inside(node.parent as { parent: unknown } | null, root) : false);
+    expect(inside(sheet as never, card)).toBe(false);
+    expect(within(sheet).getByTestId('share-month-go')).toBeOnTheScreen();
+    expect(within(sheet).getByTestId('share-card')).toHaveTextContent(/November in review/);
   });
 
   it('a third reading hidden again (the two now agree) is not averaged in', async () => {

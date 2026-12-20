@@ -1,13 +1,12 @@
 /**
- * M7, the app side of per-area access (docs/contracts/mcp-write.md §1–2, security's rules):
- * presets and Advanced move areas up to the consented ceiling only; a raise is confirmed in plain
- * words and asks for step-up when the server says so (the code with two-step on, else the
- * password); presets never touch health areas; a health raise carries its disclosure; offline,
- * nothing changes.
+ * One connector, the app side (docs/contracts/mcp-one-connector.md §3, §6): every row comes from the
+ * server's area table; a lower applies at once and a raise first shows its area's line; a Gym raise
+ * carries gymLineShown; presets never touch the health areas and stop Gym at read; the PATCH sends
+ * only what changes; a gym-connector grant can only be disconnected; a server from before the one
+ * connector shows the levels without controls; the access history pages.
  */
-import { breakableHost } from '../copy';
 import * as SecureStore from 'expo-secure-store';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { setClock } from '@/data/clock';
@@ -15,7 +14,18 @@ import { resetAppConfig, useAppConfig } from '@/features/appConfig/appConfig';
 import { useNetwork } from '@/state/network';
 import { setServerUrl } from '@/state/serverUrl';
 import { ThemeProvider } from '@/theme/ThemeProvider';
-import { applyPreset, choicesFor, currentOption, presetReachable, raisesBetween, raiseWords, type Levels } from '../areas';
+import {
+  changedAreas,
+  choicesFor,
+  currentOption,
+  lineFor,
+  parseAreaTable,
+  presetLevels,
+  raisesBetween,
+  unknownAreas,
+  type AreaRow,
+  type Levels,
+} from '../areas';
 import { ClaudeAccessScreen } from '../ClaudeAccessScreen';
 
 jest.mock('expo-secure-store', () => {
@@ -27,73 +37,109 @@ jest.mock('expo-secure-store', () => {
     deleteItemAsync: jest.fn(async (k: string) => void store.delete(k)),
   };
 });
-// The cover screen (narrow), at a text size the tests set
 const mockDims = { value: { width: 360, height: 840, scale: 2, fontScale: 1 } };
 jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({ __esModule: true, default: () => mockDims.value }));
 jest.mock('expo-router', () => ({ useRouter: () => ({ back: jest.fn(), canGoBack: () => true, push: jest.fn() }) }));
-let mockTwoStep = false;
-jest.mock('@/auth/twoStep', () => ({ ...jest.requireActual('@/auth/twoStep'), twoStepEnabled: jest.fn(async () => mockTwoStep) }));
 const secure = SecureStore as unknown as { __store: Map<string, string> };
 
-const READ_ALL: Levels = { meals: 'read', weights: 'read', days_off: 'read', gym: 'read', checkins: 'read', steps: 'read', water: 'read', targets: 'read' };
-const WRITE_CEILING: Levels = { ...READ_ALL, meals: 'write', weights: 'write', days_off: 'write', health_connect: 'read', hurt_reports: 'read' };
+/** A sample table in the server's shape: sample lines, not the server's own. */
+const TABLE: AreaRow[] = [
+  { id: 'meals', label: 'Meals', highest: 'write', presetHighest: 'write', health: false, readLine: 'See your meals.', writeLine: 'Log meals, and change or delete them.' },
+  { id: 'weights', label: 'Weights', highest: 'write', presetHighest: 'write', health: false, readLine: 'See your weigh-ins.', writeLine: 'Log weigh-ins.' },
+  { id: 'gym', label: 'Gym', highest: 'write', presetHighest: 'read', health: false, readLine: 'See your gym sessions and workouts.', writeLine: 'Log sets in your open workout, and see whether you’re working out right now.' },
+  { id: 'steps', label: 'Steps', highest: 'read', presetHighest: 'read', health: false, readLine: 'See your steps.', writeLine: null },
+  { id: 'health_connect', label: 'Health Connect', highest: 'read', presetHighest: 'none', health: true, readLine: 'See numbers from Health Connect.', writeLine: null },
+  { id: 'hurt_reports', label: 'Hurt reports', highest: 'read', presetHighest: 'none', health: true, readLine: 'See when something hurt in a session.', writeLine: null },
+];
+const START: Levels = { meals: 'read', weights: 'read', gym: 'read', steps: 'read', health_connect: 'none', hurt_reports: 'none' };
 
 describe('the rules (areas.ts)', () => {
-  it('presets stay within the ceiling and never touch the health areas', () => {
-    const cur: Levels = { ...READ_ALL, health_connect: 'read', hurt_reports: 'none' };
-    expect(applyPreset('read_write_all', cur, WRITE_CEILING)).toEqual({ ...cur, meals: 'write', weights: 'write', days_off: 'write' });
-    // A read-only ceiling: Read & write all can't write anything
-    expect(applyPreset('read_write_all', cur, { ...READ_ALL })).toEqual(cur);
-    expect(presetReachable('read_write_all', { ...READ_ALL })).toBe(false);
-    expect(presetReachable('read_write_all', WRITE_CEILING)).toBe(true);
-    // Health areas untouched both ways
-    const writing: Levels = { ...cur, meals: 'write', health_connect: 'read' };
-    expect(applyPreset('read_only', writing, WRITE_CEILING).health_connect).toBe('read');
-    expect(applyPreset('read_write_all', { ...cur, health_connect: 'none' }, WRITE_CEILING).health_connect).toBe('none');
+  it('reads the server table: drops a malformed or repeated row, holds presetHighest to highest, and has no write line at read', () => {
+    const t = parseAreaTable([
+      ...TABLE,
+      { id: 'meals', label: 'Again', highest: 'read', presetHighest: 'read', health: false, readLine: 'x', writeLine: null },
+      { id: 'bad', label: 'Bad', highest: 'admin', presetHighest: 'read', health: false, readLine: 'x', writeLine: null },
+      { id: 'odd', label: 'Odd', highest: 'read', presetHighest: 'write', health: false, readLine: 'See odd.', writeLine: 'Change odd.' },
+      'not a row',
+    ])!;
+    expect(t.map((a) => a.id)).toEqual(['meals', 'weights', 'gym', 'steps', 'health_connect', 'hurt_reports', 'odd']);
+    expect(t.find((a) => a.id === 'meals')!.label).toBe('Meals');
+    expect(t.find((a) => a.id === 'odd')).toMatchObject({ presetHighest: 'read', writeLine: null });
+    expect(parseAreaTable(undefined)).toBeNull();
+    expect(parseAreaTable({ meals: 'read' })).toBeNull();
+    expect(parseAreaTable([])).toEqual([]);
   });
 
-  it("an area's choices stop at its highest; above the ceiling they're disabled", () => {
-    expect(choicesFor('gym', WRITE_CEILING)).toEqual([
-      { level: 'none', allowed: true },
-      { level: 'read', allowed: true },
-    ]);
-    expect(choicesFor('meals', { ...READ_ALL })).toEqual([
-      { level: 'none', allowed: true },
-      { level: 'read', allowed: true },
-      { level: 'write', allowed: false },
-    ]);
-    expect(choicesFor('hurt_reports', {}).map((c) => c.allowed)).toEqual([true, false]);
+  it("an area's toggle goes up to its highest", () => {
+    expect(choicesFor(TABLE[0])).toEqual(['none', 'read', 'write']);
+    expect(choicesFor(TABLE[3])).toEqual(['none', 'read']);
   });
 
-  it('raises and their plain words; the current option', () => {
-    const cur = { ...READ_ALL };
-    const next = applyPreset('read_write_all', cur, WRITE_CEILING);
-    expect(raisesBetween(cur, next).map((r) => r.id)).toEqual(['meals', 'weights', 'days_off']);
-    expect(raiseWords(raisesBetween(cur, next), 'claude.ai')).toBe(
-      'claude.ai will be able to log meals, and change or delete them, log weigh-ins and mark days off.',
-    );
-    expect(raisesBetween(next, cur)).toEqual([]);
-    expect(currentOption(cur, WRITE_CEILING)).toBe('read_only');
-    expect(currentOption(next, WRITE_CEILING)).toBe('read_write_all');
-    expect(currentOption({ ...cur, meals: 'write' }, WRITE_CEILING)).toBe('custom');
+  it('presets: read only sets read, read & write all sets presetHighest (Gym read); health areas never change', () => {
+    const cur: Levels = { ...START, meals: 'write', gym: 'none', health_connect: 'read' };
+    expect(presetLevels('read_only', TABLE, cur)).toEqual({ ...START, health_connect: 'read' });
+    expect(presetLevels('read_write_all', TABLE, cur)).toEqual({ ...START, meals: 'write', weights: 'write', gym: 'read', health_connect: 'read' });
+    // Gym at write stays capped: read & write all lowers it to read rather than keep presence on
+    expect(presetLevels('read_write_all', TABLE, { ...START, gym: 'write' }).gym).toBe('read');
+  });
+
+  it('no preset raises an area whose presetHighest is none, such as My foods (mcp-food-tools.md §1)', () => {
+    const FOODS: AreaRow = { id: 'foods', label: 'My foods', highest: 'write', presetHighest: 'none', health: false, readLine: 'See your foods.', writeLine: 'Add and change your foods.' };
+    const table = [...TABLE, FOODS];
+    expect(presetLevels('read_only', table, START).foods).toBe('none');
+    expect(presetLevels('read_write_all', table, START).foods).toBe('none');
+    // Set by hand, it's a custom choice: neither preset matches
+    expect(currentOption({ ...presetLevels('read_only', table, START), foods: 'read' }, table)).toBe('custom');
+  });
+
+  it('the current option matches a preset exactly, else custom', () => {
+    expect(currentOption(START, TABLE)).toBe('read_only');
+    expect(currentOption({ ...START, health_connect: 'read' }, TABLE)).toBe('read_only');
+    expect(currentOption({ ...START, meals: 'write', weights: 'write' }, TABLE)).toBe('read_write_all');
+    expect(currentOption({ ...START, meals: 'write' }, TABLE)).toBe('custom');
+    expect(currentOption({ ...START, gym: 'write', meals: 'write', weights: 'write' }, TABLE)).toBe('custom');
+    // A table with nothing above read: both presets are the same, called read only
+    expect(currentOption({ steps: 'read' }, [TABLE[3]])).toBe('read_only');
+  });
+
+  it('only what changes is sent, and the raises come in table order with their lines', () => {
+    const next: Levels = { ...START, meals: 'write', gym: 'none', steps: 'read' };
+    expect(changedAreas(START, next, TABLE)).toEqual({ meals: 'write', gym: 'none' });
+    expect(raisesBetween(START, { ...START, gym: 'write', meals: 'write' }, TABLE).map((r) => [r.row.id, r.level])).toEqual([
+      ['meals', 'write'],
+      ['gym', 'write'],
+    ]);
+    expect(lineFor(TABLE[2], 'write')).toBe('Log sets in your open workout, and see whether you’re working out right now.');
+    expect(lineFor(TABLE[2], 'read')).toBe('See your gym sessions and workouts.');
+    expect(lineFor(TABLE[3], 'write')).toBe('See your steps.');
+    expect(lineFor(TABLE[3], 'none')).toBeNull();
+  });
+
+  it('areas the table doesn’t list are shown as they are, unless off', () => {
+    expect(unknownAreas({ ...START, foods: 'read', body: 'none' }, TABLE)).toEqual(['foods']);
   });
 });
 
-// --- the screen, against a fake server that follows the spec ---------------------------------
+// --- the screen, against a fake server that follows the contract --------------------------------
 type App = Record<string, unknown>;
-let server: { apps: App[]; recent: boolean; wrongs: number; calls: { method: string; path: string; body: Record<string, unknown> | undefined }[] };
+type Call = { method: string; path: string; search: string; body: Record<string, unknown> | undefined };
+let server: { apps: App[]; table: AreaRow[] | undefined; history: Record<string, unknown>[]; pageAt: number; next: (string | number | null)[]; status: number | null; calls: Call[] };
 const RANK = { none: 0, read: 1, write: 2 } as const;
 const json = (status: number, body?: unknown) => new Response(body === undefined ? null : JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
-const app = (id: string, areas: Levels, ceiling: Levels, p: Partial<App> = {}): App => ({
+const err = (status: number, code?: string) => json(status, { error: { status, ...(code ? { details: { code } } : {}) } });
+const app = (id: string, areas: Levels, p: Partial<App> = {}): App => ({
   id,
   clientHost: 'claude.ai',
   verified: true,
-  scopes: ['read'],
+  scopes: ['nokaru.read', 'nokaru.write'],
   includeHealthConnect: false,
   connectedAt: '2026-11-28T10:00:00.000Z',
   lastUsedAt: null,
   areas,
-  ceiling,
+  connector: 'main',
+  stopsAt: null,
+  // Still answered for 1.8 apps: this app must never send or depend on it
+  ceiling: { meals: 'write', gym: 'read' },
   ...p,
 });
 
@@ -105,37 +151,38 @@ beforeEach(() => {
   resetAppConfig();
   useAppConfig.setState({ fetchedAt: Date.parse('2026-11-30T12:00:00.000Z') });
   useNetwork.setState({ online: true });
-  mockTwoStep = false;
-  server = { apps: [], recent: false, wrongs: 0, calls: [] };
+  server = { apps: [], table: TABLE, history: [], pageAt: 0, next: [null], status: null, calls: [] };
   (globalThis as { fetch: unknown }).fetch = jest.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
     const url = new URL(typeof input === 'string' ? input : input.toString());
     const method = (init.method ?? 'GET').toUpperCase();
     const body = typeof init.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : undefined;
-    server.calls.push({ method, path: url.pathname, body });
-    if (method === 'GET' && url.pathname === '/api/me/connected-apps') return json(200, { sharing: true, apps: server.apps });
+    server.calls.push({ method, path: url.pathname, search: url.search, body });
+    if (method === 'GET' && url.pathname === '/api/me/connected-apps') return json(200, { sharing: true, apps: server.apps, ...(server.table ? { areaTable: server.table } : {}) });
+    const hist = /^\/api\/me\/connected-apps\/([^/]+)\/access-history$/.exec(url.pathname);
+    if (method === 'GET' && hist) {
+      if (server.status) return err(server.status);
+      const at = server.pageAt++;
+      return json(200, { history: at === 0 ? server.history : [{ at: '2026-11-01T09:00:00.000Z', area: 'meals', from: 'none', to: 'read', reason: 'app' }], nextBefore: server.next[at] ?? null });
+    }
     const one = /^\/api\/me\/connected-apps\/([^/]+)$/.exec(url.pathname);
     if (method === 'PATCH' && one) {
+      if (server.status) return err(server.status, server.status === 400 ? 'invalid_areas' : undefined);
       const a = server.apps.find((x) => x.id === one[1])!;
-      const next = body!.areas as Levels;
-      const ceiling = a.ceiling as Levels;
       const cur = a.areas as Levels;
-      if (Object.entries(next).some(([k, l]) => RANK[l] > RANK[ceiling[k] ?? 'none'])) {
-        return json(400, { error: { status: 400, details: { code: 'reconsent_required' } } });
+      const table = server.table!;
+      let next: Levels = { ...cur };
+      if (body!.preset === 'read_only' || body!.preset === 'read_write_all') {
+        for (const r of table) if (!r.health) next[r.id] = body!.preset === 'read_only' ? (RANK[r.presetHighest] < RANK.read ? r.presetHighest : 'read') : r.presetHighest;
       }
-      const raise = Object.entries(next).some(([k, l]) => RANK[l] > RANK[cur[k] ?? 'none']);
-      if (raise && !server.recent) {
-        const step = body!.stepUp as { code?: string; password?: string } | undefined;
-        if (!step) return json(401, { error: { status: 401, details: { code: 'step_up_required' } } });
-        if (server.wrongs >= 3) return json(429, { error: { status: 429 } });
-        const good = mockTwoStep ? step.code === '123456' : step.password === 'right horse';
-        if (!good) {
-          server.wrongs++;
-          return json(401, { error: { status: 401 } });
-        }
+      for (const [k, l] of Object.entries((body!.areas ?? {}) as Levels)) {
+        const r = table.find((x) => x.id === k);
+        if (!r || RANK[l] > RANK[r.highest]) return err(400, 'invalid_areas');
+        next = { ...next, [k]: l };
       }
-      if (next.health_connect === 'read' && cur.health_connect !== 'read' && body!.healthConnectDisclosureShown !== true) return json(400, {});
+      if (RANK[next.gym ?? 'none'] > RANK[cur.gym ?? 'none'] && body!.gymLineShown !== true) return err(400, 'gym_line_required');
+      if ('stepUp' in body! || 'healthConnectDisclosureShown' in body! || 'ceiling' in body!) return err(400, 'unexpected');
       a.areas = next;
-      return json(200, { areas: next });
+      return json(200, { id: a.id, areas: next, ceiling: {} });
     }
     return json(404, {});
   });
@@ -154,143 +201,261 @@ const renderIt = () =>
       </ThemeProvider>
     </SafeAreaProvider>,
   );
-const patches = () => server.calls.filter((c) => c.method === 'PATCH');
+const patches = () => server.calls.filter((c) => c.method === 'PATCH').map((c) => c.body);
+const checked = (id: string) => screen.getByTestId(id).props.accessibilityState.checked as boolean;
 
-it('"Read & write all": a plain-words confirm, then step-up (password, two-step off); a wrong one says so; the health areas are never sent changed', async () => {
-  server.apps = [app('g1', { ...READ_ALL, health_connect: 'read', hurt_reports: 'none' }, WRITE_CEILING)];
-  await renderIt();
-  expect((await screen.findByTestId('claude-option-read_only')).props.accessibilityState).toMatchObject({ checked: true });
-  await fireEvent.press(screen.getByTestId('claude-option-read_write_all'));
-  expect(screen.getByTestId('claude-dialog-words')).toHaveTextContent(
-    'claude.ai will be able to log meals, and change or delete them, log weigh-ins and mark days off.',
-  );
-  await fireEvent.press(screen.getByTestId('claude-dialog-ok'));
-  // Signed in over 10 minutes ago: the server asks; two-step is off, so the password
-  expect(await screen.findByTestId('claude-dialog-stepUp')).toHaveTextContent(/Enter your password/);
-  await fireEvent.changeText(screen.getByTestId('claude-stepup-input'), 'nope');
-  await fireEvent.press(screen.getByTestId('claude-stepup-ok'));
-  expect(await screen.findByTestId('claude-stepup-wrong')).toHaveTextContent('That didn’t match. Try again.');
-  await fireEvent.changeText(screen.getByTestId('claude-stepup-input'), 'right horse');
-  await fireEvent.press(screen.getByTestId('claude-stepup-ok'));
-  await waitFor(() => expect(screen.getByTestId('claude-option-read_write_all').props.accessibilityState).toMatchObject({ checked: true }));
-  const last = patches().at(-1)!.body!;
-  expect(last).toMatchObject({ preset: 'read_write_all', stepUp: { password: 'right horse' } });
-  expect((last.areas as Levels).health_connect).toBe('read');
-  expect((last.areas as Levels).hurt_reports).toBe('none');
-  // The first try carried no step-up at all
-  expect(patches()[0].body!.stepUp).toBeUndefined();
-});
+describe('Settings › Claude access, one connector', () => {
+  it('builds every row from the server table, with its lines, the health areas under their own heading, and no step-up or ceiling', async () => {
+    server.apps = [app('g1', START)];
+    await renderIt();
+    const areas = await screen.findByTestId('claude-areas-g1');
+    expect(within(areas).getByText('Meals')).toBeOnTheScreen();
+    expect(screen.getByTestId('claude-area-meals-read-line')).toHaveTextContent('Read: See your meals.', { exact: false });
+    expect(screen.getByTestId('claude-area-meals-write-line')).toHaveTextContent('Write: Log meals, and change or delete them.', { exact: false });
+    expect(screen.getByTestId('claude-area-gym-write-line')).toHaveTextContent(/see whether you’re working out right now/);
+    expect(screen.queryByTestId('claude-area-steps-write-line')).toBeNull();
+    expect(screen.queryByTestId('claude-area-steps-write')).toBeNull();
+    expect(screen.getByRole('header', { name: 'Health' })).toBeOnTheScreen();
+    expect(checked('claude-area-health_connect-none')).toBe(true);
+    expect(screen.getByTestId('claude-intro')).toHaveTextContent(/applies at once, with no reconnecting/);
+    expect(screen.queryByText(/Reconnect in Claude/)).toBeNull();
+    expect(screen.queryByText(/Confirm it’s you/)).toBeNull();
+    expect(checked('claude-option-read_only')).toBe(true);
+  });
 
-it('two-step on: the 6-digit code; within 10 minutes of signing in, no step-up at all', async () => {
-  mockTwoStep = true;
-  server.apps = [app('g1', { ...READ_ALL }, WRITE_CEILING)];
-  await renderIt();
-  await fireEvent.press(await screen.findByTestId('claude-option-read_write_all'));
-  await fireEvent.press(screen.getByTestId('claude-dialog-ok'));
-  expect(await screen.findByTestId('claude-dialog-stepUp')).toHaveTextContent(/6-digit code/);
-  await fireEvent.changeText(screen.getByTestId('claude-stepup-input'), '12a3456');
-  expect(screen.getByTestId('claude-stepup-input').props.value).toBe('123456');
-  await fireEvent.press(screen.getByTestId('claude-stepup-ok'));
-  await waitFor(() => expect(patches().at(-1)!.body).toMatchObject({ stepUp: { code: '123456' } }));
-});
+  it('a lower applies at once and sends only that area', async () => {
+    server.apps = [app('g1', START)];
+    await renderIt();
+    await fireEvent.press(await screen.findByTestId('claude-area-meals-none'));
+    await waitFor(() => expect(patches()).toEqual([{ areas: { meals: 'none' } }]));
+    expect(screen.queryByTestId('claude-raise-confirm')).toBeNull();
+    await waitFor(() => expect(checked('claude-area-meals-none')).toBe(true));
+    expect(screen.getByTestId('claude-access-note')).toHaveTextContent('Saved', { exact: false });
+  });
 
-it('a lower needs no step-up (Read only confirms in words); a migrated grant needs a reconnect to write', async () => {
-  server.recent = false;
-  server.apps = [
-    app('g1', { ...READ_ALL, meals: 'write', weights: 'write', days_off: 'write' }, WRITE_CEILING),
-    app('g2', { ...READ_ALL }, { ...READ_ALL }, { clientHost: 'old.example' }),
-  ];
-  await renderIt();
-  const [rw, rw2] = await screen.findAllByTestId('claude-option-read_write_all');
-  expect(rw.props.accessibilityState).toMatchObject({ checked: true });
-  expect(rw2.props.accessibilityState).toMatchObject({ disabled: true });
-  expect(screen.getByText('Reconnect in Claude to allow writing')).toBeOnTheScreen();
-  await fireEvent.press(screen.getAllByTestId('claude-option-read_only')[0]);
-  expect(screen.getByTestId('claude-dialog-words')).toHaveTextContent(/^claude\.ai won't be able to log or change anything\./);
-  await fireEvent.press(screen.getByTestId('claude-dialog-ok'));
-  await waitFor(() => expect(patches()).toHaveLength(1));
-  expect(patches()[0].body).toEqual({ areas: { ...READ_ALL }, preset: 'read_only' });
-});
+  it('a raise shows its line first; Cancel sends nothing, Allow sends only that area', async () => {
+    server.apps = [app('g1', START)];
+    await renderIt();
+    await fireEvent.press(await screen.findByTestId('claude-area-meals-write'));
+    const confirm = await screen.findByTestId('claude-raise-confirm');
+    expect(within(confirm).getByText('Allow claude.ai to:')).toBeOnTheScreen();
+    expect(screen.getByTestId('claude-raise-meals')).toHaveTextContent('Meals: Write', { exact: false });
+    expect(screen.getByTestId('claude-raise-meals')).toHaveTextContent('Log meals, and change or delete them.', { exact: false });
+    // One Cancel for TalkBack: the backdrop is hidden from it (QA 2 on #762), though a tap on it still cancels
+    const backdrop = screen.getByTestId('claude-raise-backdrop', { includeHiddenElements: true });
+    expect(backdrop.props).toMatchObject({ accessible: false, importantForAccessibility: 'no' });
+    expect(backdrop.props.accessibilityLabel).toBeUndefined();
+    expect(within(confirm).getAllByRole('button', { name: 'Cancel' })).toHaveLength(1);
+    await fireEvent.press(within(confirm).getByRole('button', { name: 'Cancel' }));
+    expect(patches()).toEqual([]);
+    await fireEvent.press(screen.getByTestId('claude-area-meals-write'));
+    await fireEvent.press(await screen.findByTestId('claude-raise-backdrop', { includeHiddenElements: true }));
+    await waitFor(() => expect(screen.queryByTestId('claude-raise-confirm')).toBeNull());
+    expect(patches()).toEqual([]);
+    await fireEvent.press(screen.getByTestId('claude-area-meals-write'));
+    await fireEvent.press(await screen.findByTestId('claude-raise-allow'));
+    await waitFor(() => expect(patches()).toEqual([{ areas: { meals: 'write' } }]));
+    await waitFor(() => expect(checked('claude-area-meals-write')).toBe(true));
+  });
 
-// QA 1 on #256: TalkBack said "Meals: Write, checked, disabled" for the current level
-it('Advanced: the current level is checked but not disabled, and tapping it sends nothing', async () => {
-  server.apps = [app('g1', { ...READ_ALL }, WRITE_CEILING)];
-  await renderIt();
-  await fireEvent.press(await screen.findByTestId('claude-advanced-g1'));
-  const cur = screen.getByTestId('claude-area-meals-read');
-  expect(cur.props.accessibilityState).toEqual({ checked: true, disabled: false });
-  await fireEvent.press(cur);
-  expect(patches()).toEqual([]);
-  expect(screen.queryByTestId('claude-dialog-raise')).toBeNull();
-});
+  it('a Gym raise shows the Gym line and carries gymLineShown; other raises never do', async () => {
+    server.apps = [app('g1', { ...START, gym: 'none' })];
+    await renderIt();
+    await fireEvent.press(await screen.findByTestId('claude-area-gym-read'));
+    expect(await screen.findByTestId('claude-raise-gym')).toHaveTextContent('See your gym sessions and workouts.', { exact: false });
+    await fireEvent.press(screen.getByTestId('claude-raise-allow'));
+    await waitFor(() => expect(patches()).toEqual([{ areas: { gym: 'read' }, gymLineShown: true }]));
+    await waitFor(() => expect(checked('claude-area-gym-read')).toBe(true));
+    // Write: the presence line
+    await fireEvent.press(screen.getByTestId('claude-area-gym-write'));
+    expect(await screen.findByTestId('claude-raise-gym')).toHaveTextContent('see whether you’re working out right now', { exact: false });
+    await fireEvent.press(screen.getByTestId('claude-raise-allow'));
+    await waitFor(() => expect(patches()[1]).toEqual({ areas: { gym: 'write' }, gymLineShown: true }));
+    // Lowering Gym needs nothing
+    await fireEvent.press(screen.getByTestId('claude-area-gym-none'));
+    await waitFor(() => expect(patches()[2]).toEqual({ areas: { gym: 'none' } }));
+  });
 
-// QA 1 on #256: at 200% on the cover, Disconnect squeezed the text column and broke words mid-way
-const flatStyle = (el: { props: { style?: unknown } }) => Object.assign({}, ...[el.props.style].flat(3).filter(Boolean)) as { flexDirection?: string };
+  it('a health area is an ordinary toggle, raised with its own line (the disclosure)', async () => {
+    server.apps = [app('g1', START)];
+    await renderIt();
+    await fireEvent.press(await screen.findByTestId('claude-area-health_connect-read'));
+    expect(await screen.findByTestId('claude-raise-health_connect')).toHaveTextContent('See numbers from Health Connect.', { exact: false });
+    await fireEvent.press(screen.getByTestId('claude-raise-allow'));
+    await waitFor(() => expect(patches()).toEqual([{ areas: { health_connect: 'read' } }]));
+  });
 
-it('normal text: Disconnect sits beside the app text', async () => {
-  server.apps = [app('g1', { ...READ_ALL }, WRITE_CEILING)];
-  await renderIt();
-  expect(flatStyle(await screen.findByTestId('claude-app-g1')).flexDirection).toBe('row');
-});
+  it('"Read & write all" confirms its raises (Gym to read, with its line), sends the preset and the changed areas, never the health areas', async () => {
+    server.apps = [app('g1', { ...START, gym: 'none', health_connect: 'read' })];
+    await renderIt();
+    await fireEvent.press(await screen.findByTestId('claude-option-read_write_all'));
+    const confirm = await screen.findByTestId('claude-raise-confirm');
+    expect(within(confirm).queryByTestId('claude-raise-health_connect')).toBeNull();
+    expect(screen.getByTestId('claude-raise-gym')).toHaveTextContent('Gym: Read', { exact: false });
+    expect(screen.getByTestId('claude-raise-weights')).toHaveTextContent('Weights: Write', { exact: false });
+    await fireEvent.press(screen.getByTestId('claude-raise-allow'));
+    await waitFor(() =>
+      expect(patches()).toEqual([{ areas: { meals: 'write', weights: 'write', gym: 'read' }, preset: 'read_write_all', gymLineShown: true }]),
+    );
+    await waitFor(() => expect(checked('claude-option-read_write_all')).toBe(true));
+    expect(checked('claude-area-health_connect-read')).toBe(true);
+  });
 
-it('large text (200%) on the cover: Disconnect goes under the app text', async () => {
-  mockDims.value = { ...mockDims.value, fontScale: 2 };
-  server.apps = [app('g1', { ...READ_ALL }, WRITE_CEILING)];
-  await renderIt();
-  expect(flatStyle(await screen.findByTestId('claude-app-g1')).flexDirection).toBe('column');
-});
+  it('"Read only" from write only lowers: no confirm, no gymLineShown', async () => {
+    server.apps = [app('g1', { ...START, meals: 'write', weights: 'write', gym: 'write' })];
+    await renderIt();
+    await waitFor(() => expect(screen.getByTestId('claude-option-custom')).toBeOnTheScreen());
+    await fireEvent.press(screen.getByTestId('claude-option-read_only'));
+    await waitFor(() => expect(patches()).toEqual([{ areas: { meals: 'read', weights: 'read', gym: 'read' }, preset: 'read_only' }]));
+    expect(screen.queryByTestId('claude-raise-confirm')).toBeNull();
+  });
 
-it('Advanced: above the ceiling is disabled with "Reconnect in Claude to allow"; a health raise shows its disclosure and sends the flag', async () => {
-  server.recent = true;
-  server.apps = [app('g1', { ...READ_ALL, health_connect: 'none' }, { ...WRITE_CEILING, meals: 'read' })];
-  await renderIt();
-  await fireEvent.press(await screen.findByTestId('claude-advanced-g1'));
-  expect(screen.getByTestId('claude-area-meals-write').props.accessibilityState).toMatchObject({ disabled: true });
-  expect(screen.getByTestId('claude-area-meals-write').props.accessibilityLabel).toBe('Meals: Write, Reconnect in Claude to allow');
-  await fireEvent.press(screen.getByTestId('claude-area-health_connect-read'));
-  expect(screen.getByTestId('claude-dialog-words')).toHaveTextContent(/Health Connect will also be available to claude\.ai/);
-  await fireEvent.press(screen.getByTestId('claude-dialog-ok'));
-  await waitFor(() => expect(patches().at(-1)!.body).toMatchObject({ healthConnectDisclosureShown: true }));
-  expect((patches().at(-1)!.body!.areas as Levels).health_connect).toBe('read');
-});
+  it('My foods (mcp-food-tools.md §1): asked for with include=foods, off by default, never raised by a preset, raised only by hand', async () => {
+    const FOODS: AreaRow = { id: 'foods', label: 'My foods', highest: 'write', presetHighest: 'none', health: false, readLine: 'See your foods.', writeLine: 'Add and change your foods.' };
+    server.table = [...TABLE, FOODS];
+    server.apps = [app('g1', START)];
+    await renderIt();
+    expect(await screen.findByTestId('claude-area-foods')).toBeOnTheScreen();
+    expect(server.calls[0]).toMatchObject({ method: 'GET', path: '/api/me/connected-apps', search: '?include=foods' });
+    expect(checked('claude-area-foods-none')).toBe(true);
+    await fireEvent.press(screen.getByTestId('claude-option-read_write_all'));
+    const confirm = await screen.findByTestId('claude-raise-confirm');
+    expect(within(confirm).queryByTestId('claude-raise-foods')).toBeNull();
+    await fireEvent.press(screen.getByTestId('claude-raise-allow'));
+    await waitFor(() => expect(patches()).toHaveLength(1));
+    expect(patches()[0]!.areas).not.toHaveProperty('foods');
+    await waitFor(() => expect(checked('claude-option-read_write_all')).toBe(true));
+    expect(checked('claude-area-foods-none')).toBe(true);
+    await fireEvent.press(screen.getByTestId('claude-area-foods-read'));
+    expect(screen.getByTestId('claude-raise-foods')).toHaveTextContent('See your foods.', { exact: false });
+    await fireEvent.press(await screen.findByTestId('claude-raise-allow'));
+    await waitFor(() => expect(patches().at(-1)).toEqual({ areas: { foods: 'read' } }));
+    expect(server.calls.filter((c) => c.method === 'PATCH').every((c) => c.search === '?include=foods')).toBe(true);
+    await waitFor(() => expect(checked('claude-area-foods-read')).toBe(true));
+    // Set by hand, the levels no longer match a preset
+    expect(checked('claude-option-read_write_all')).toBe(false);
+  });
 
-it('above the ceiling the server refuses: "Reconnect in Claude"; offline: no changes', async () => {
-  server.recent = true;
-  server.apps = [app('g1', { ...READ_ALL }, WRITE_CEILING)];
-  // The server's ceiling moved down since the list was read
-  await renderIt();
-  await screen.findByTestId('claude-option-read_write_all');
-  server.apps[0].ceiling = { ...READ_ALL };
-  await fireEvent.press(screen.getByTestId('claude-option-read_write_all'));
-  await fireEvent.press(screen.getByTestId('claude-dialog-ok'));
-  expect(await screen.findByTestId('claude-access-note')).toHaveTextContent(/Reconnect in Claude to allow more\.$/);
-  useNetwork.setState({ online: false });
-  await waitFor(() => expect(screen.getByTestId('claude-option-read_write_all').props.accessibilityState).toMatchObject({ disabled: true }));
-  expect(screen.getByText('Needs a connection')).toBeOnTheScreen();
-});
+  it('a new area in the server table gets its toggle, off, with no app release', async () => {
+    server.table = [...TABLE, { id: 'sleep', label: 'Sleep', highest: 'read', presetHighest: 'read', health: false, readLine: 'See your sleep.', writeLine: null }];
+    server.apps = [app('g1', START)];
+    await renderIt();
+    expect(await screen.findByTestId('claude-area-sleep')).toBeOnTheScreen();
+    expect(checked('claude-area-sleep-none')).toBe(true);
+    expect(screen.getByTestId('claude-area-sleep-read-line')).toHaveTextContent('Read: See your sleep.', { exact: false });
+  });
 
-it('an older server without levels: the app is listed as before, with no controls', async () => {
-  server.apps = [{ ...app('g1', {}, {}), areas: undefined, ceiling: undefined }];
-  await renderIt();
-  expect(await screen.findByText(breakableHost('claude.ai'))).toBeOnTheScreen();
-  expect(screen.queryByTestId('claude-access-g1')).toBeNull();
-  expect(screen.queryByTestId('claude-changes-row')).toBeNull();
-  expect(screen.getByTestId('claude-intro')).toHaveTextContent(/They can’t change anything\.$/);
-});
+  it('a gym-connector grant shows its stop date and only Disconnect; without a date, the plain line', async () => {
+    server.apps = [
+      app('gym1', { gym: 'write' }, { connector: 'gym', stopsAt: '2027-01-15T12:00:00.000Z' }),
+      app('gym2', { gym: 'write' }, { connector: 'gym', stopsAt: null }),
+    ];
+    await renderIt();
+    expect(await screen.findByTestId('claude-gym-grant-gym1')).toHaveTextContent('This connection stops on Jan 15. Your main Claude connection can log sets once Gym changes are on.', { exact: false });
+    expect(screen.getByTestId('claude-gym-grant-gym2')).toHaveTextContent('This is the old gym connection.', { exact: false });
+    expect(screen.queryByTestId('claude-areas-gym1')).toBeNull();
+    expect(screen.queryByTestId('claude-history-gym1')).toBeNull();
+    // Each card says which it is (QA 2 on #762), on screen and to TalkBack
+    expect(screen.getAllByText('claude.\u200bai · gym connector (closing)')).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: 'Disconnect claude.ai · gym connector (closing)' })).toHaveLength(2);
+    expect(screen.getAllByLabelText(/^claude\.ai · gym connector \(closing\)\. Connected/)).toHaveLength(2);
+    // ...and the confirm names it too
+    await fireEvent.press(screen.getAllByRole('button', { name: 'Disconnect claude.ai · gym connector (closing)' })[0]);
+    expect(await screen.findByText('Disconnect claude.ai · gym connector (closing)?')).toBeOnTheScreen();
+  });
 
-it('"Changes by Claude ›" is its own row (the cover screen stays short), with M7 servers', async () => {
-  server.apps = [app('g1', { ...READ_ALL }, WRITE_CEILING)];
-  await renderIt();
-  expect(await screen.findByTestId('claude-changes-row')).toHaveTextContent(/Changes by Claude/);
-  // With per-area access the intro no longer says apps can't change anything
-  expect(screen.getByTestId('claude-intro')).toHaveTextContent(/only where you allow it below\.$/);
-});
+  it('a server from before the one connector: the levels, with no controls, and a line saying why', async () => {
+    server.table = undefined;
+    server.apps = [app('g1', START)];
+    await renderIt();
+    expect(await screen.findByTestId('claude-levels-g1')).toHaveTextContent(/meals: Read/);
+    expect(screen.queryByTestId('claude-areas-g1')).toBeNull();
+    expect(screen.queryByTestId('claude-option-read_only')).toBeNull();
+    expect(screen.getByTestId('claude-intro')).toHaveTextContent('To change it here, your Nokaru server needs an update.', { exact: false });
+  });
 
-// QA 1 on #256: at 200% the bare host wrapped as "mcp-inspector.exampl/e"
-it('a shown host may wrap after "." and "-"; the spoken label keeps the plain host', async () => {
-  expect(breakableHost('mcp-inspector.example')).toBe('mcp-​inspector.​example');
-  server.apps = [{ ...app('g1', { ...READ_ALL }, WRITE_CEILING), clientHost: 'mcp-inspector.example' }];
-  await renderIt();
-  expect(await screen.findByText('mcp-​inspector.​example')).toBeOnTheScreen();
-  expect(screen.getByLabelText(/^mcp-inspector\.example\. Connected/)).toBeOnTheScreen();
+  it('offline: the toggles are disabled and say why', async () => {
+    server.apps = [app('g1', START)];
+    await renderIt();
+    await screen.findByTestId('claude-areas-g1');
+    await act(async () => useNetwork.setState({ online: false }));
+    expect(screen.getByTestId('claude-area-meals-write').props.accessibilityState).toMatchObject({ disabled: true });
+    expect(screen.getByText('Needs a connection to change')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('claude-area-meals-write'));
+    expect(screen.queryByTestId('claude-raise-confirm')).toBeNull();
+  });
+
+  it('a refused change says so and changes nothing', async () => {
+    server.apps = [app('g1', START)];
+    await renderIt();
+    server.status = 429;
+    await fireEvent.press(await screen.findByTestId('claude-area-meals-none'));
+    expect(await screen.findByTestId('claude-access-note')).toHaveTextContent('Too many tries. Try again later.', { exact: false });
+    expect(checked('claude-area-meals-read')).toBe(true);
+    server.status = 400;
+    await fireEvent.press(screen.getByTestId('claude-area-meals-none'));
+    await waitFor(() => expect(screen.getByTestId('claude-access-note')).toHaveTextContent('That didn’t go through. Try again.', { exact: false }));
+    expect(checked('claude-area-meals-read')).toBe(true);
+  });
+
+  it('the access history opens on a tap, names areas from the table, marks migration and cutoff rows, and pages', async () => {
+    server.apps = [app('g1', { ...START, gym: 'none' })];
+    server.history = [
+      { at: '2026-11-29T09:00:00.000Z', area: 'meals', from: 'read', to: 'write', reason: 'app' },
+      { at: '2026-11-20T09:00:00.000Z', area: 'gym', from: 'read', to: 'none', reason: 'migration' },
+      { at: '2026-11-19T09:00:00.000Z', area: 'gym', from: 'write', to: 'none', reason: 'cutoff' },
+      { at: '2026-11-18T09:00:00.000Z', area: 'mystery', from: 'none', to: 'read', reason: 'something-new' },
+      { at: 'x', area: 'bad', from: 'nope', to: 'read', reason: 'app' },
+    ];
+    server.next = [42, null];
+    await renderIt();
+    const toggle = await screen.findByTestId('claude-history-toggle-g1');
+    expect(server.calls.some((c) => c.path.endsWith('/access-history'))).toBe(false);
+    await fireEvent.press(toggle);
+    expect(await screen.findByTestId('claude-history-row-0')).toHaveTextContent('Meals: Read → Write', { exact: false });
+    expect(screen.getByTestId('claude-history-row-1')).toHaveTextContent('Gym: Read → Off', { exact: false });
+    expect(screen.getByTestId('claude-history-row-1')).toHaveTextContent('Lowered at migration', { exact: false });
+    expect(screen.getByTestId('claude-history-row-2')).toHaveTextContent('Stopped at the cutoff', { exact: false });
+    // An area the table doesn't name, and a reason this app doesn't know: a plain row
+    expect(screen.getByTestId('claude-history-row-3')).toHaveTextContent('mystery: Off → Read', { exact: false });
+    expect(screen.queryByTestId('claude-history-row-4')).toBeNull();
+    await fireEvent.press(screen.getByTestId('claude-history-more-g1'));
+    expect(await screen.findByTestId('claude-history-row-4')).toHaveTextContent('Meals: Off → Read', { exact: false });
+    const pages = server.calls.filter((c) => c.path.endsWith('/access-history'));
+    expect(new URLSearchParams(pages[1].search).get('before')).toBe('42');
+    expect(screen.queryByTestId('claude-history-more-g1')).toBeNull();
+  });
+
+  it('the access history says when it can’t load, and tries again', async () => {
+    server.apps = [app('g1', START)];
+    server.status = 503;
+    await renderIt();
+    await fireEvent.press(await screen.findByTestId('claude-history-toggle-g1'));
+    expect(await screen.findByText(/Can’t load the access history right now/)).toBeOnTheScreen();
+    server.status = null;
+    server.history = [{ at: '2026-11-29T09:00:00.000Z', area: 'meals', from: 'read', to: 'write', reason: 'app' }];
+    await fireEvent.press(screen.getByText(/Try again/));
+    expect(await screen.findByTestId('claude-history-row-0')).toHaveTextContent('Meals: Read → Write', { exact: false });
+  });
+
+  it('every toggle sits under its name, so a long name keeps the full width at large text', async () => {
+    server.apps = [app('g1', START)];
+    await renderIt();
+    for (const id of ['hurt_reports', 'steps', 'meals']) {
+      const row = (await screen.findByTestId(`claude-area-${id}`)).children[0] as unknown as { props: { style: unknown } };
+      const style = [row.props.style].flat(3).reduce((acc: Record<string, unknown>, x: unknown) => ({ ...acc, ...(x as object) }), {});
+      expect(style.flexDirection ?? 'column').toBe('column');
+    }
+  });
+
+  it('every control has a 48 dp target and is spoken with its area and level', async () => {
+    server.apps = [app('g1', START)];
+    await renderIt();
+    const seg = await screen.findByTestId('claude-area-gym-write');
+    expect(seg.props.accessibilityLabel).toBe('Gym: Write');
+    for (const id of ['claude-area-gym-write', 'claude-option-read_only', 'claude-history-toggle-g1']) {
+      const style = [screen.getByTestId(id).props.style].flat(3).reduce((a: Record<string, unknown>, s: unknown) => ({ ...a, ...(s as object) }), {});
+      expect(style.minHeight).toBeGreaterThanOrEqual(48);
+    }
+  });
 });

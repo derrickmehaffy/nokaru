@@ -128,7 +128,7 @@ it('a gym day in History lists its sessions in start order, and one opens its re
   await fireEvent.press(gym);
   await screen.findByTestId('session-review');
   expect(screen).toHavePathname(`/history/session/${S1}`);
-  expect(screen.getByText(/Session 4 · Week 2/)).toBeTruthy();
+  expect(screen.getByText(/Full body · Week 2/)).toBeTruthy();
   expect(screen.getByText('At Iron Works')).toBeTruthy();
   expect(screen.getByTestId('session-review-time')).toHaveTextContent('18:02 – 18:54 · 52 min');
   expect(screen.getByTestId('session-review-totals')).toHaveTextContent(`2 of ${SLOTS.length} exercises · 3 of 4 sets · 1 warm\u2011up · Warm‑up 5 min`);
@@ -199,7 +199,7 @@ it('shows each set’s heart rate and the session’s numbers once Health Connec
   await renderRouter(routes, { initialUrl: `/history/session/${S1}` });
   await screen.findByTestId('session-review-totals');
   expect(screen.getByText('128 avg · 151 max · −24 in 1 min')).toBeOnTheScreen();
-  expect(screen.getByLabelText('Set 1: 90 lb × 10. Heart rate 128 average, 151 highest, fell 24 in the minute after')).toBeOnTheScreen();
+  expect(screen.getByLabelText('Set 1: 90 pounds, 10 reps. Heart rate 128 average, 151 highest, fell 24 in the minute after')).toBeOnTheScreen();
   expect(screen.getAllByTestId(/^review-hr-/)).toHaveLength(1);
   expect(screen.getByText('Avg 131 bpm · max 162 · 310 kcal')).toBeOnTheScreen();
   expect(screen.getByText('from Zepp')).toBeOnTheScreen();
@@ -278,7 +278,15 @@ it('writes only the effort rating and, through its edit state, the sets: no inpu
   const save = fs.readFileSync(path.join(__dirname, '..', 'sessionEdit.ts'), 'utf8');
   expect(save).not.toMatch(/\.insert\(|\.update\(|\.delete\(|saveSession\(/);
   expect(save.match(/enqueue\(/g)).toHaveLength(1);
-  expect(save).toMatch(/op: 'update', payload: \{ sets \} \}/);
+  // `sets` and, to a server that checks it, the revision the edit opened on (gym.md workout-sessions setsRev)
+  expect(save).toMatch(/op: 'update', payload: \{ sets, \.\.\.ifSetsRev \} \}/);
+  // A save refused as stale (StaleEditCard): its one write is Keep mine, the user's own saved sets
+  // again (on the revision the phone has now); nothing else on the session, and no other write
+  expect(review.match(/<StaleEditCard\b/g)).toHaveLength(1);
+  const card = fs.readFileSync(path.join(__dirname, '..', 'StaleEditCard.tsx'), 'utf8');
+  expect(card).not.toMatch(/TextInput|\.insert\(|\.update\(|\.delete\(|saveSession\(|setSessionEffort|rereadGymNumbers/);
+  expect(card.match(/enqueue\(/g)).toHaveLength(1);
+  expect(card).toMatch(/op: 'update', payload: \{ sets: stale\.sets, \.\.\.base \} \}/);
 });
 
 describe('muscles worked (P5, muscle-map.md §3)', () => {
@@ -412,12 +420,12 @@ describe('a repeat (P14 phase 2, gym-repeats.md): its title names the repeated s
       repeatOf,
     });
 
-  it('with its source on this phone: "Repeat · Session 4 · Nov 25" after the day', async () => {
+  it('with its source on this phone: "Repeat of Nov 25" after the day', async () => {
     repeat(S1);
     await renderRouter(routes, { initialUrl: `/history/session/${R}` });
     await screen.findByTestId('session-review');
-    expect(screen.getByText(/Repeat · Session 4 · Nov 25/)).toBeTruthy();
-    expect(screen.queryByText(/Session 4 · Week 2/)).toBeNull();
+    expect(screen.getByText(/Repeat of Nov 25/)).toBeTruthy();
+    expect(screen.queryByText(/Full body · Week 2/)).toBeNull();
   });
 
   it('with its source not on this phone (another device, deleted): just "Repeat" (gym-repeats.md §3)', async () => {
@@ -428,11 +436,11 @@ describe('a repeat (P14 phase 2, gym-repeats.md): its title names the repeated s
     expect(screen.queryByText(/Session 4|Week 2/)).toBeNull();
   });
 
-  it('a plan session keeps "Session 4 · Week 2"', async () => {
+  it('a plan session keeps "Full body · Week 2"', async () => {
     repeat(S1);
     await renderRouter(routes, { initialUrl: `/history/session/${S1}` });
     await screen.findByTestId('session-review');
-    expect(screen.getByText(/Session 4 · Week 2/)).toBeTruthy();
+    expect(screen.getByText(/Full body · Week 2/)).toBeTruthy();
     expect(screen.queryByText(/Repeat · Session/)).toBeNull();
   });
 });

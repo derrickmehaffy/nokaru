@@ -226,9 +226,13 @@ its tests:
   so it needs no flag.
 
 **Free-text `avoid` items** use plain token matching (§8a): the item's words, whole-word, ignoring
-case and a plural `s`/`es`, with no exclusions. One exception: when the folded item equals a table
-item's name or one of its `include` phrases, the app uses that table row instead. So "fish" typed
-as an avoided item catches tuna, and "butter" doesn't catch peanut butter.
+case and a plural `s`/`es` on either side (a typed "Tomatoes" catches "1 tomato", and "tomato" catches
+"2 tomatoes"), with no exclusions. One exception: when the folded item equals a table item's name or
+one of its `include` phrases, the app uses that table row instead. So "fish" typed as an avoided item
+catches tuna, and "butter" doesn't catch peanut butter. Otherwise a typed item **matches as
+written**: "peppers" also catches "salt and pepper" and "black pepper" (95 of 165 library recipes
+today); "bell peppers" is narrower. Whether the form helps the user narrow a broad item is the app's
+call.
 - **Higher:** proteins rated `love` or `like`, and `prepMinutes` within `weeknightMinutes`.
 - **Not used yet:** `cuisines`, `equipment`, `spice` and `textures`. Recipes have no such tags
   today; the 1.9 recipe fields (equipment, keeps N days) and later tagging will use them. They're
@@ -240,7 +244,10 @@ as an avoided item catches tuna, and "butter" doesn't catch peanut butter.
 ## 6. App-config and older apps
 
 - `GET /api/app-config` answers **`foodProfile: true`** (literal `true`) on a server with the
-  type. Without it, the app shows no entry point and never calls the endpoints. On a self-hosted or
+  type **and the feature switched on** (`NOKARU_FOOD_PROFILE`, `server/.env.example`). It stays
+  off until Site's privacy line is live (§8.5); while it's off, the flag is absent and the three
+  endpoints answer 404, as on a server without the type. Without the flag, the app shows no entry
+  point and never calls the endpoints. On a self-hosted or
   older server, nothing changes. The pinned app-config tests (notices, admin notices) are updated
   in the build PR.
 - **Older apps** never call the new endpoints, and no existing request or response changes.
@@ -287,15 +294,15 @@ as an avoided item catches tuna, and "butter" doesn't catch peanut butter.
      only), never cached outside the user's own phone, never sent to the model provider in v1.
    - **Deletion:** the type joins `OWNED_UIDS` in `server/src/lib/account-data.ts` and is
      hard-deleted with the account.
-   - **Export: a later item, not part of this build.** There's no server export, and the app has
-     no export yet either (my-foods.md §4). Security ruled that `foodProfile: true` may turn on
-     before it exists, on three conditions:
-     1. no privacy text says the food profile is exported until it is (the line below doesn't);
+   - **Export:** the server-built export ([export.md](export.md), #953) has `json/food-profile.json`,
+     exactly what `GET /api/me/food-profile` answers (null when there's none). That meets the third
+     of Security's three conditions for turning `foodProfile: true` on before an export existed:
+     1. no privacy text says the food profile is exported until it is (Site's export line, live
+        before the app row, is the first that does);
      2. the form shows the user every stored answer, including avoided items, their scope, notes
-        and values the app doesn't know: that's the user's view of what's kept until there's an
-        export;
-     3. the export item, when built, includes the food profile from `GET`, and the export test
-        from §8a moves there.
+        and values the app doesn't know;
+     3. the export includes the food profile from `GET`, and §8a's export test lives in the export
+        tests (export.md §5).
    - **Site privacy page:** this line, under what's stored, **live before the app release that
      shows the form** (as #595 is for #601). Site words it; the facts it must keep are:
 
@@ -310,8 +317,8 @@ as an avoided item catches tuna, and "butter" doesn't catch peanut butter.
 
 ## 8a. Build conditions (Security, on #669)
 
-- **Owner-scoped** and on the account-deletion list (`OWNED_UIDS`), with tests for both. The app's
-  export, and its test, are the later export item (§8.5).
+- **Owner-scoped** and on the account-deletion list (`OWNED_UIDS`), with tests for both. The
+  export, and its test, are the server-built export's (export.md, §8.5).
 - **Every stored answer is shown** on the form's summary (§8.5, condition 2).
 - **Ranking matches on tokens, or escapes any RegExp it builds from an `avoid` item**, so a user's
   text is never a pattern.

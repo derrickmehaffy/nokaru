@@ -286,8 +286,8 @@ it('the formula basis (or any profile field) never reaches the model', async () 
     .set(as(user.token))
     .send({
       data: {
-        heightCm: 170, birthDate: '1990-01-01', formulaBasis: 'average', activityLevel: 'sedentary', goalWeightKg: 70,
-        startWeightKg: 80, startDate: '2026-11-28', units: 'metric', timezone: 'UTC', theme: 'dark',
+        heightCm: 170, birthDate: '1990-01-01', formulaBasis: 'average', activityLevel: 'sedentary', goalWeightKg: 50,
+        startWeightKg: 60, startDate: '2026-11-28', units: 'metric', timezone: 'UTC', theme: 'dark',
       },
     });
   expect(saved.status).toBe(200);
