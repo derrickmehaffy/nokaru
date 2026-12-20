@@ -312,6 +312,11 @@ command, and only a phone that applies it is ever sent one. App 1 agreed the sha
   - **The user's choice is the synced preference `rateSets`** ("Rate each set", preferences.md).
     The server reads it and offers rating only when it's `true`, so `accepts` stays per-build and the
     switch stays the user's.
+  - **`rateSets` exists before `liveRateSet` is announced** (QA 3 on #1030). `Preferences` is
+    strict, so an unknown key is 400. The key lands in `PREFERENCE_VALUES` with whichever PR is
+    first: App 1's app PR (with its settings table), or this server PR. The server PR adds it, with
+    tests, if App 1's hasn't merged yet. `liveRateSet: true` is answered only by a server that has
+    the key.
 - **The tools:**
   - **`log_set`** takes optional `effort` and `tag`. When the phone accepts `rate_set` and
     `rateSets` is on, the server appends `set_done` and then `rate_set` for the same `expectedSet`,
@@ -336,9 +341,15 @@ command, and only a phone that applies it is ever sent one. App 1 agreed the sha
     **`exercises[].sets`**, where done sets live: the entry at `expectedSet`'s exercise and index
     (App 1 on #1030).
   - Those entries gain `effort` and `tag`, optional, absent when unrated, and absent on older apps.
+  - **`LiveSnapshot` is strict down to `sets[]`** (QA 3 on #1030), so the server PR extends the
+    shared schema with them. The app sends them **only with `liveRateSet: true`**, as it does `unit`
+    and `variant` (mcp-live-gym.md §2a). An older server never sees them.
 - **Changes by Claude:** listed as a live command, as `set_done` is (mcp-live-gym.md §8a), with kind
   `rate_set`: ids and the enum only, never a value. Undo: the phone's untick of a rating is its own
-  tap. `undo_last` undoes the newest `set_done` as today, not a rating.
+  tap. `undo_last` undoes the newest `set_done` as today, not a rating. That untick leaves the set not
+  done, so its `effort` goes with it: the phone drops it, and the server's set rule clears effort on a
+  set that isn't done at the next sync (gym.md). A `tag` stays, as on any unticked set (QA 3's nit on
+  #1030).
 - **Drop sets and the hint** (Security on #1027): a set tagged `drop` leaves the working sets
   (gym.md), so a failed set tagged drop can let the next hint rise. The tool descriptions say to tag
   a drop set **only when the user said it was a drop set**. This applies to `rate_set`, `log_set`,
