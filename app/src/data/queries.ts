@@ -168,6 +168,21 @@ export function weighInsRaw(db: Db, from: string, to: string): { localDate: stri
     .map((r) => ({ localDate: r.localDate, weightKg: r.weightKg, measuredAt: r.measuredAt, manual: isManualWeighIn(r.source) }));
 }
 
+/**
+ * The newest date's weigh-in by the shared pick (A2, #1036), or null with none: the Progress hero's
+ * scale line and Profile's "Current weight", so they show the same weigh-in as the trend and chart.
+ */
+export function latestWeighIn(db: Db): { localDate: string; weightKg: number } | null {
+  const newest = db
+    .select({ localDate: weightEntries.localDate })
+    .from(weightEntries)
+    .where(isNull(weightEntries.deletedAt))
+    .orderBy(desc(weightEntries.localDate))
+    .limit(1)
+    .get();
+  return newest ? (weighInsSince(db, newest.localDate, newest.localDate)[0] ?? null) : null;
+}
+
 /** The last `limit` live weigh-ins, newest first, for the Progress list. documentId null = not synced yet. */
 export function lastWeighIns(db: Db, limit = 7) {
   return db

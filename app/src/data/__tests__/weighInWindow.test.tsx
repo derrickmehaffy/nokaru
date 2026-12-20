@@ -85,6 +85,16 @@ describe('weighInWindow', () => {
     ]);
   });
 
+  it('latestWeighIn: the newest date, by the shared pick; null with none (#1036)', () => {
+    expect(queries.latestWeighIn(db)).toBeNull();
+    addWeight('2027-01-02', 63.4);
+    addWeight('2027-01-03', 62.9, '06:00', null, 'health_connect');
+    addWeight('2027-01-03', 63.1, '09:00'); // manual beats the earlier import
+    addWeight('2027-01-03', 62.7, '21:00'); // a later manual doesn't
+    addWeight('2027-01-04', 62.0, '07:00', '2027-01-05T00:00:00.000Z'); // tombstone: skipped
+    expect(queries.latestWeighIn(db)).toEqual({ localDate: '2027-01-03', weightKg: 63.1 });
+  });
+
   it('Progress, Today and the month review pick the same weigh-in for a day (#1036)', () => {
     addWeight('2027-01-02', 63.4, '07:00');
     addWeight('2027-01-02', 63.0, '20:00');

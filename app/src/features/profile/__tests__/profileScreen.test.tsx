@@ -178,6 +178,13 @@ describe('Settings › Profile', () => {
     expect(pending()).toBeNull();
   });
 
+  it('two weigh-ins on the newest day: the current weight is the shared pick, the earlier (#1036)', async () => {
+    await logWeight(db, { weightKg: 70.4, tz: 'UTC', at: Date.parse('2026-12-08T07:00:00Z') });
+    await logWeight(db, { weightKg: 69.8, tz: 'UTC', at: Date.parse('2026-12-08T20:00:00Z') });
+    await open();
+    await waitFor(() => expect(rowValue('profile-current')).toHaveTextContent('70.4 kg', { exact: false }));
+  });
+
   it('has no Save on the starting weight', async () => {
     await open();
     expect(rowValue('profile-start')).not.toHaveProp('accessibilityRole', 'button');
