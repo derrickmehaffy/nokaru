@@ -1,3 +1,4 @@
+import { MAX_OPEN_PAUSES } from '@nokaru/shared';
 import { eq, or } from 'drizzle-orm';
 import { useCallback, useEffect, useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -91,7 +92,8 @@ export const changesCopy = {
   savedMealsFull: 'Your saved meals are full. Remove one, then try again.',
   foodsFull: 'My foods is full. Remove one, then try again.',
   breakOverlap: 'That would overlap another break.',
-  breaksFull: 'You already have 5 breaks planned.',
+  // From the shared limit, so the words follow it (QA 2 on #1113)
+  breaksFull: `You already have ${MAX_OPEN_PAUSES} breaks planned.`,
   breakTooFarBack: 'That break is now too far back to bring back.',
   gone: 'This can’t be undone any more: the entry is gone.',
   failed: 'That didn’t go through. Try again.',
