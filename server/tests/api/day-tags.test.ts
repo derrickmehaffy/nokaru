@@ -12,6 +12,8 @@ import { DayTag } from '../../src/shared/schemas';
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
 import { as, createUser } from '../helpers/users';
 import { dayTagWrites } from '../helpers/day-tag-writes';
+import { ownedWriters } from '../../src/lib/mcp-write';
+import type { AccessGrant } from '../../src/plugins/end-users-mcp/server/services/tokens';
 import { callTool, errorOf, issueGrant, listTools, okOf, q, seedUser, shift, type McpUser } from '../helpers/mcp';
 
 const UID = 'api::day-tag.day-tag';
@@ -272,6 +274,36 @@ describe('the connector', () => {
     const tagItem = (await request().get('/api/me/claude-changes?include=day_tags').set(as(w.token))).body.changes.find((c: { tool: string }) => c.tool === 'tag_day');
     expect((await request().post(`/api/me/claude-changes/${tagItem.id}/undo`).set(as(w.token)).send({})).status).toBe(200);
     expect(await q(UID).findOne({ where: { documentId: made.documentId } })).toMatchObject({ deletedAt: expect.anything() });
+  });
+
+  it('undoing an untag after the user re-tagged that day is refused (409 already_exists), and nothing changes (§4)', async () => {
+    const w = await seedUser('Tag Remy');
+    const { raw } = await issueGrant(w, { day_tags: 'write' });
+    const own = await q(UID).create({ data: { owner: w.id, clientId: randomUUID(), localDate: today(), tag: 'sore' } });
+    okOf(await callTool(raw, 'untag_day', { tag: 'sore', localDate: today() }));
+    // The app tags the day again: a new live row for the same pair
+    const again = await request().post(PATH).set(as(w.token)).send({ data: { clientId: randomUUID(), localDate: today(), tag: 'sore' } });
+    expect(again.status).toBe(201);
+    const item = (await request().get('/api/me/claude-changes?include=day_tags').set(as(w.token))).body.changes.find((c: { tool: string }) => c.tool === 'untag_day');
+    const undo = await request().post(`/api/me/claude-changes/${item.id}/undo`).set(as(w.token)).send({});
+    expect(undo.status).toBe(409);
+    expect(await q(UID).findOne({ where: { id: own.id } })).toMatchObject({ deletedAt: expect.anything() });
+    expect(await q(UID).count({ where: { owner: { id: w.id }, tag: 'sore', deletedAt: null } })).toBe(1);
+    expect(await q(CHANGE).findOne({ where: { id: item.id } })).toMatchObject({ undoneAt: null });
+  });
+
+  it("the writer checks the key itself, not only the tools' enum: a sensitive key or period never writes", async () => {
+    const w = await seedUser('Tag Wren');
+    await q(UID).create({ data: { owner: w.id, clientId: randomUUID(), localDate: today(), tag: 'alcohol' } });
+    const grant = { userId: w.id, userDocumentId: w.documentId, grantId: 1, clientId: 'test-client', clientHost: 'claude.ai', scope: [], includeHealthConnect: false, areas: { day_tags: 'write', sensitive_tags: 'read' } } as AccessGrant;
+    const factory = ownedWriters(getStrapi());
+    for (const tag of ['newMedicine', 'alcohol', 'period', 'Travel']) {
+      await expect(factory(grant, 'tag_day').tagDay!({ clientId: randomUUID(), tag: tag as never })).rejects.toThrow(/tag must be one of/);
+      await expect(factory(grant, 'untag_day').untagDay!({ localDate: today(), tag: tag as never })).rejects.toThrow(/tag must be one of/);
+    }
+    expect(await q(UID).count({ where: { owner: { id: w.id } } })).toBe(1);
+    expect(await q(UID).count({ where: { owner: { id: w.id }, tag: 'alcohol', deletedAt: null } })).toBe(1);
+    expect(await q(CHANGE).count({ where: { owner: { id: w.id } } })).toBe(0);
   });
 
   it('the tools: annotations as the contract says', async () => {

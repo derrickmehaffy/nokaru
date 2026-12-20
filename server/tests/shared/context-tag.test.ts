@@ -27,9 +27,9 @@ const vectors = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'fixtures'
 const rows = <I>(cases: Case<I>[]) => cases.map((c) => [c.name, c] as const);
 
 describe('day tags (day-tags.md §1, §3)', () => {
-  it('are the agreed set of 31 vectors (v1.0), with the contract constants', () => {
-    expect(vectors.version).toBe('1.0');
-    expect([vectors.contextTagFor.length, vectors.checkIn.length]).toEqual([20, 11]);
+  it('are the agreed set of 35 vectors (v1.1), with the contract constants', () => {
+    expect(vectors.version).toBe('1.1');
+    expect([vectors.contextTagFor.length, vectors.checkIn.length]).toEqual([22, 13]);
     expect(vectors.constants).toEqual({ sinceDays: DAY_TAG_SINCE_DAYS, recentDays: DAY_TAG_RECENT_DAYS });
   });
 
