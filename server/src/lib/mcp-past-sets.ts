@@ -6,7 +6,7 @@ import { ToolError } from '../plugins/end-users-mcp/server/services/registry';
 import type { AccessGrant } from '../plugins/end-users-mcp/server/services/tokens';
 import { localDateOf } from '../shared/dates';
 import { implausibleSet } from '../shared/gym/live';
-import { LocalDate, MAX_SETS, WorkoutSet } from '../shared/schemas';
+import { LocalDate, MAX_SETS, WorkoutSet, type SetEffort, type SetTag } from '../shared/schemas';
 import { allows, connectorOf, effectiveAreas, type Areas } from './mcp-areas';
 import { libraryName } from './mcp-live';
 import { MAX_DAYS_BACK, timezoneOf } from './mcp-write';
@@ -78,6 +78,9 @@ export interface AddPastSetInput extends PastSetTarget {
   reps: number;
   weight?: number;
   unit?: Unit;
+  /** #950: how it felt, and a drop or to-failure tag (never on a warm-up). */
+  effort?: SetEffort;
+  tag?: SetTag;
 }
 export interface UpdatePastSetInput extends PastSetTarget {
   set: number;
@@ -85,6 +88,9 @@ export interface UpdatePastSetInput extends PastSetTarget {
   reps?: number;
   weight?: number;
   unit?: Unit;
+  /** #950: null clears it; left out keeps it. Never on a warm-up. */
+  effort?: SetEffort | null;
+  tag?: SetTag | null;
 }
 export interface RemovePastSetInput extends PastSetTarget {
   set: number;
@@ -230,6 +236,9 @@ function planAdd(sets: PastSet[], input: AddPastSetInput, endedAt: string): Plan
     done: true,
     doneAt: endedAt,
     hr: null,
+    // #950: a warm-up carries neither (the server's set rules clear them too)
+    ...(!warmup && input.effort ? { effort: input.effort } : {}),
+    ...(!warmup && input.tag ? { tag: input.tag } : {}),
   } as PastSet;
   // In the array where the app would show it: before the set it goes before, else after the exercise's last
   const anchor = insertBefore ? sets.indexOf(insertBefore) : sets.indexOf(all[all.length - 1]) + 1;
@@ -253,7 +262,8 @@ function pick(sets: PastSet[], input: { exercise: string; set: number; warmup?: 
 }
 
 function planUpdate(sets: PastSet[], input: UpdatePastSetInput, endedAt: string): Plan {
-  if (input.reps === undefined && input.weight === undefined) return { kind: 'refuse', message: 'Send reps, weight or both. Nothing was saved.' };
+  const marks = input.effort !== undefined || input.tag !== undefined;
+  if (input.reps === undefined && input.weight === undefined && !marks) return { kind: 'refuse', message: 'Send reps, weight, effort or a tag. Nothing was saved.' };
   const found = pick(sets, input);
   if ('message' in found) return { kind: 'refuse', message: found.message };
   const { target, kind, at } = found;
@@ -266,11 +276,18 @@ function planUpdate(sets: PastSet[], input: UpdatePastSetInput, endedAt: string)
   if (input.confirm !== true && reps !== null && unlikely(reps, weight, unit, ref)) {
     return { kind: 'ask', say: `Change ${name} of ${objectName(input.exercise)} to ${setPhrase(reps, weight, unit)}? Ask the user, then call again with confirm.` };
   }
+  if (marks && target.warmup) return { kind: 'refuse', message: 'A warm-up has no effort or tag. Nothing was saved.' };
   const changed: PastSet = { ...target, weight: Math.round(weight * 100) / 100, unit };
   if (input.reps !== undefined) {
     changed.reps = input.reps;
     // Reps on a set that wasn't done tick it, as the edit's done toggle does
     if (!target.done) Object.assign(changed, { done: true, doneAt: endedAt });
+  }
+  // #950: null clears; effort needs a done set (the server's rule), so it's refused on one that isn't
+  if (input.effort !== undefined && input.effort !== null && !changed.done) return { kind: 'refuse', message: 'Only a done set has an effort. Send its reps too. Nothing was saved.' };
+  for (const key of ['effort', 'tag'] as const) {
+    if (input[key] === null) delete (changed as Record<string, unknown>)[key];
+    else if (input[key] !== undefined) (changed as Record<string, unknown>)[key] = input[key];
   }
   const out = sets.map((s) => (s === target ? changed : s));
   return {

@@ -120,6 +120,8 @@ export default {
       dayTags: true,
       // export.md §4: POST /api/me/export
       dataExport: true,
+      // #950 (gym.md "Set effort and tags"): sets may carry `effort` and `tag`
+      setEffort: true,
       // gym.md "Setup notes": a gym's per-lift setup notes, on get_gym and set_setup_note
       setupNotes: true,
       ...(offContact() || offFakeOn() ? { barcodeLookup: true as const } : {}),

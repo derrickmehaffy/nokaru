@@ -908,6 +908,13 @@ export const SetHeartRate = z
   .refine((h) => h.avg == null || h.max == null || h.max >= h.avg, { path: ['max'], message: 'max is at least avg' });
 export type SetHeartRate = z.infer<typeof SetHeartRate>;
 
+/** gym.md "Set effort and tags" (#950): how a set felt, in three words (not RIR). */
+export const SET_EFFORTS = ['easy', 'ok', 'hard'] as const;
+export type SetEffort = (typeof SET_EFFORTS)[number];
+/** gym.md "Set effort and tags" (#950): a drop set, or a set taken to failure. A warm-up stays `warmup`. */
+export const SET_TAGS = ['drop', 'failure'] as const;
+export type SetTag = (typeof SET_TAGS)[number];
+
 /** One set as logged. `swapId`: the exercise done instead; `reps` null: not logged yet. */
 export const WorkoutSet = z.object({
   exerciseId: ExerciseId,
@@ -927,6 +934,13 @@ export const WorkoutSet = z.object({
    * time", records and e1RM ignore it. Cleared on a warm-up by the server; omitted on a PUT keeps it.
    */
   eased: z.boolean().optional(),
+  /**
+   * #950, additive (gym.md "Set effort and tags"): how the set felt. Omitted on a PUT keeps it;
+   * cleared by the server on a warm-up and on a set that isn't done. Sent only with `setEffort`.
+   */
+  effort: z.enum(SET_EFFORTS).nullable().optional(),
+  /** #950, additive: a drop set or a set to failure. Omitted on a PUT keeps it; cleared on a warm-up. */
+  tag: z.enum(SET_TAGS).nullable().optional(),
 });
 export type WorkoutSet = z.infer<typeof WorkoutSet>;
 
