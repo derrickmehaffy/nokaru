@@ -82,6 +82,8 @@ export interface CheckInWeekModel {
    * The hero says so calmly.
    */
   edHeld: boolean;
+  /** pauses.md §3a: a planned break is in the 3-week window, so no change is suggested (a calm line). */
+  breakHeld: boolean;
   ifThen: {
     /** The plans after this week's `checkIn` event (before this week's answers). */
     plans: PlanWithWords[];
@@ -177,6 +179,8 @@ export function buildCheckInWeek(db: Db, a: CheckInWeekArgs): CheckInWeekModel |
   const history = checkInHistory(db, a.timeZone ? { timeZone: a.timeZone } : {});
   const week = isCheckInDue({ today: a.today, startDate: profile.startDate, lastCompletedWeekOf: history.lastCompletedWeekOf() });
   if (!week.due) return null;
+  // pauses.md §3a: a week entirely inside a planned break isn't due; nothing asks during the break
+  if (inputsModule.weekInsideBreak(db, profile.startDate, week.completeWeeks)) return null;
   const basis = profile.formulaBasis ?? profile.sex;
   const daily = dailyTargets(profile, a.today);
   if (!basis || !daily) return null;
@@ -247,6 +251,7 @@ export function buildCheckInWeek(db: Db, a: CheckInWeekArgs): CheckInWeekModel |
       decision,
       maintain,
       edHeld,
+      breakHeld: inputsModule.breakHeldOf(input),
       ifThen: {
         plans,
         askDidItStick: result.askDidItStick,
