@@ -1,5 +1,6 @@
 import type { FormulaBasis } from '../targets';
 import { CHECKIN_CONSTANTS as C, roundToStep } from './constants';
+import type { ContextTag } from './context-tag';
 
 /** The rate facts the check-in reads: a `lossRateExact` result, or just its status and rates. */
 export type CheckInRate = {
@@ -48,6 +49,11 @@ export type CheckInDecisionInput = {
    */
   goalWeightKg?: number | null;
   trendKg?: number | null;
+  /**
+   * Day tags (day-tags.md §3): the water-shift tag that holds this check-in's slow offer, from
+   * `contextTagFor`. Optional for older callers: left out or `null`, no tag holds anything.
+   */
+  contextTag?: ContextTag | null;
 };
 
 export type SafetyMessage =
@@ -67,7 +73,8 @@ export type NoOfferReason =
   | 'declinedRecently'
   | 'onTrack'
   | 'atGoal'
-  | 'noOptionLeft';
+  | 'noOptionLeft'
+  | 'contextTag';
 
 export type CheckInDecision = {
   messages: SafetyMessage[];
@@ -148,7 +155,10 @@ function slowOptions(input: CheckInDecisionInput): OfferOption[] {
  * 6. `onTrack`: `lossPctPerWeek ≥ 0.25`;
  * 7. `atGoal` (Research #525, A1): the trend is at or below the goal weight, so a slow or gaining
  *    week never offers eating less or more steps. The safety messages above still run;
- * 8. otherwise slow (gaining included) → `offer.slow`, or `noOptionLeft` when no option remains.
+ * 8. `noOptionLeft`: slow (gaining included), but no option remains;
+ * 9. `contextTag` (day-tags.md §3): a water-shift tag holds the offer that would be made. It only
+ *    ever replaces an offer: the safety messages and every reason above still win;
+ * 10. otherwise → `offer.slow`.
  * Pass the unrounded rate (`lossRateExact`): thresholds compare raw values (A5).
  */
 export function checkInDecision(input: CheckInDecisionInput): CheckInDecision {
@@ -168,6 +178,7 @@ export function checkInDecision(input: CheckInDecisionInput): CheckInDecision {
 
   const options = slowOptions(input);
   if (options.length === 0) return none('noOptionLeft');
+  if (input.contextTag) return none('contextTag');
   return { messages, offer: { key: 'offer.slow', options }, noOfferReason: null };
 }
 

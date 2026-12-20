@@ -46,6 +46,25 @@ node --test .github/scripts/*.test.mjs   # the PR title and label scripts
 - **Checks:** every PR runs `app-checks`, `server-checks` and `pr-title`. All three must pass
   before merging.
 
+## Issues and the roadmap
+
+Every bug, idea and open question is an issue, filed with one of four forms:
+
+- **Bug report:** something doesn't work as it should.
+- **Feature request:** something new.
+- **Enhancement:** a change to something that already exists.
+- **Research:** a question to answer before building, such as how other apps handle something.
+
+Each form sets a `type:` label and `triage`; the maintainer then sets the area, the priority and
+where it sits on the roadmap. Issues are public: use made-up figures, and leave out personal and
+health data.
+
+**A feat or fix PR closes an issue:** write `Closes #N` under "Linked issue" (or `Refs #N` when it's
+only part of the work). docs, test, ci and chore PRs may say "None". The `issue-link` check warns
+when a feat or fix PR has no link; it doesn't block the merge.
+
+Security problems never go in an issue: see [Security](#security).
+
 ## Pull requests
 
 - One change per PR, small enough to review in one sitting.

@@ -1,0 +1,47 @@
+name: Research
+description: A question to answer before building, such as a study of how other apps handle something.
+title: "research: "
+labels: ["type:research", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A research issue ends with a findings comment, and each build it recommends becomes its own Feature or Enhancement issue. Issues are public, so please include no personal or health data, and describe other apps' features in your own words rather than copying their text or images.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Android app
+        - Server
+        - Website
+        - Claude connector (MCP)
+        - Shared code
+        - CI and releases
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: question
+    attributes:
+      label: The question
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why it matters
+    validations:
+      required: true
+  - type: textarea
+    id: sources
+    attributes:
+      label: Sources to look at
+      description: Apps, docs, papers or data sets.
+  - type: textarea
+    id: decides
+    attributes:
+      label: What the answer decides
+      description: The build or the choice that waits on it.
+    validations:
+      required: true
