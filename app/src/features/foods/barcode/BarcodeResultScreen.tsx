@@ -1,10 +1,18 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { defaultSlot } from '@nokaru/shared';
 
+import { eq } from 'drizzle-orm';
+
+import { apiFetch } from '@/api/client';
+import { handleForbidden } from '@/auth/state';
 import { Button } from '@/auth/ui/kit';
+import { useLive } from '@/data/live';
+import { syncAll } from '@/data/sync';
+import { useAppConfig } from '@/features/appConfig/appConfig';
+import { myFoods, type MyFoodRow } from '@/features/foods/schema';
 import { now } from '@/data/clock';
 import { useDb } from '@/data/DbProvider';
 import type { Slot } from '@/data/schema';
@@ -21,6 +29,7 @@ import { ScreenHeader } from '@/ui/ScreenHeader';
 
 import { BARCODE_COPY, ODBL_URL, OFF_URL } from './copy';
 import { lookupBarcode, offProductUrl, type LookupResult, type PartialFood, type ScannedFood } from './lookup';
+import { PackagePhotos } from './PackagePhotos';
 import { setFoodPrefill } from '../prefill';
 import { errorKind } from '@/features/meal/logSafe';
 
@@ -28,13 +37,16 @@ import { errorKind } from '@/features/meal/logSafe';
 export function BarcodeResultScreen({ code }: { code: string }) {
   const { t } = useTheme();
   const router = useRouter();
+  const packagePhoto = useAppConfig((c) => c.packagePhoto);
   const [result, setResult] = useState<LookupResult | null>(null);
   useEffect(() => {
     const controller = new AbortController();
     void lookupBarcode(code, controller.signal).then((r) => {
       if (controller.signal.aborted) return;
       setResult(r);
-      AccessibilityInfo.announceForAccessibility(r.kind === 'found' ? `Found ${r.food.name}` : r.kind === 'partial' ? partialMessage(r.partial) : messageOf(r.kind));
+      AccessibilityInfo.announceForAccessibility(
+        r.kind === 'found' ? `Found ${r.food.name}` : r.kind === 'partial' ? partialMessage(r.partial) : r.kind === 'mine' ? BARCODE_COPY.mine : messageOf(r.kind),
+      );
     });
     return () => controller.abort();
   }, [code]);
@@ -49,6 +61,8 @@ export function BarcodeResultScreen({ code }: { code: string }) {
         </View>
       ) : result.kind === 'found' ? (
         <Found food={result.food} />
+      ) : result.kind === 'mine' ? (
+        <Mine documentId={result.documentId} code={code} />
       ) : result.kind === 'partial' ? (
         <ScrollView contentContainerStyle={styles.content}>
           <View style={[styles.card, { backgroundColor: t.surface }]}>
@@ -70,6 +84,7 @@ export function BarcodeResultScreen({ code }: { code: string }) {
                   protein: p.proteinG != null ? String(p.proteinG) : '',
                   source: 'label',
                   barcode: p.barcode,
+                  dataSource: 'openfoodfacts',
                 });
                 router.replace('/foods/new' as Href);
               }}
@@ -85,7 +100,13 @@ export function BarcodeResultScreen({ code }: { code: string }) {
             <Text testID="barcode-message" accessibilityLiveRegion="polite" style={[body, { color: t.text }]}>
               {messageOf(result.kind)}
             </Text>
-            <Button title={BARCODE_COPY.readLabel} onPress={() => router.replace('/foods/new' as Href)} />
+            {/* package-photos.md: after a miss, read the pack itself into a My food with this barcode */}
+            {result.kind === 'not_found' && packagePhoto ? <PackagePhotos barcode={code} /> : null}
+            <Button
+              variant={result.kind === 'not_found' && packagePhoto ? 'secondary' : undefined}
+              title={BARCODE_COPY.readLabel}
+              onPress={() => router.replace('/foods/new' as Href)}
+            />
             <Button variant="secondary" title={BARCODE_COPY.scanAgain} onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} />
           </View>
           <Attribution />
@@ -98,7 +119,7 @@ export function BarcodeResultScreen({ code }: { code: string }) {
 /** "Open Food Facts only has calories for this one. Add the rest?" (or protein). */
 const partialMessage = (p: PartialFood) => (p.kcal != null ? BARCODE_COPY.onlyCalories : BARCODE_COPY.onlyProtein);
 
-function messageOf(kind: Exclude<LookupResult['kind'], 'found' | 'partial'>): string {
+function messageOf(kind: Exclude<LookupResult['kind'], 'found' | 'partial' | 'mine'>): string {
   switch (kind) {
     case 'not_found':
       return BARCODE_COPY.notFound;
@@ -113,7 +134,60 @@ function messageOf(kind: Exclude<LookupResult['kind'], 'found' | 'partial'>): st
   }
 }
 
-function Found({ food }: { food: ScannedFood }) {
+/**
+ * The user's own My food with this barcode (package-photos.md §3a), from this phone's synced copy.
+ * Not here yet (saved on another device, not pulled): one sync, then a calm line, never a second
+ * lookup or a new food.
+ */
+function Mine({ documentId }: { documentId: string; code: string }) {
+  const { t } = useTheme();
+  const db = useDb();
+  const own = useLive(
+    () => db.select().from(myFoods).where(eq(myFoods.documentId, documentId)).get() ?? null,
+    [db, documentId],
+    ['my_foods'],
+  );
+  const [synced, setSynced] = useState(false);
+  const asked = useRef(false);
+  useEffect(() => {
+    if (own || asked.current) return;
+    asked.current = true;
+    syncAll(db, apiFetch, { onForbidden: () => handleForbidden() })
+      .catch((e: unknown) => console.warn('barcode: sync for an own food failed', errorKind(e)))
+      .finally(() => setSynced(true));
+  }, [own, db]);
+  if (own && !own.deletedAt) return <Found food={ownAsScanned(own)} own={own} />;
+  return (
+    <ScrollView contentContainerStyle={styles.content}>
+      <View style={[styles.card, { backgroundColor: t.surface }]}>
+        {synced ? (
+          <Text testID="barcode-mine-later" accessibilityLiveRegion="polite" style={[body, { color: t.text }]}>
+            {BARCODE_COPY.mineLater}
+          </Text>
+        ) : (
+          <View style={styles.reading}>
+            <ActivityIndicator color={t.accent} />
+            <Text style={[body, { color: t.text, flex: 1 }]}>{BARCODE_COPY.reading}</Text>
+          </View>
+        )}
+      </View>
+    </ScrollView>
+  );
+}
+
+const ownAsScanned = (f: MyFoodRow): ScannedFood => ({
+  barcode: '',
+  name: f.name,
+  brand: f.brand,
+  servingSize: f.servingSize,
+  kcalPerServing: f.kcalPerServing,
+  proteinPerServing: f.proteinPerServing,
+  nutrients: f.nutrients,
+  complete: true,
+  sourceUrl: '',
+});
+
+function Found({ food, own = null }: { food: ScannedFood; own?: MyFoodRow | null }) {
   const { t } = useTheme();
   const db = useDb();
   const router = useRouter();
@@ -124,7 +198,7 @@ function Found({ food }: { food: ScannedFood }) {
   const [busy, setBusy] = useState<'log' | 'save' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
-  const asFood = { documentId: null, name: food.name, servingSize: food.servingSize, kcalPerServing: food.kcalPerServing, proteinPerServing: food.proteinPerServing, nutrients: food.nutrients, source: 'label' as const };
+  const asFood = { documentId: own?.documentId ?? null, name: food.name, servingSize: food.servingSize, kcalPerServing: food.kcalPerServing, proteinPerServing: food.proteinPerServing, nutrients: food.nutrients, source: 'label' as const };
   const item = foodItem(asFood, servings);
   const leave = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
@@ -215,7 +289,7 @@ function Found({ food }: { food: ScannedFood }) {
           </View>
         </View>
 
-        <Attribution url={food.sourceUrl} />
+        {own ? null : <Attribution url={food.sourceUrl} />}
       </ScrollView>
 
       <View style={[styles.footer, { borderTopColor: t.border, paddingBottom: 12 + insets.bottom }]}>
@@ -252,13 +326,16 @@ function Found({ food }: { food: ScannedFood }) {
           </Text>
         ) : null}
         <Button title={BARCODE_COPY.logNow} busy={busy === 'log'} disabled={busy != null} onPress={() => void log()} />
-        <Button
-          variant="secondary"
-          title={saved ? BARCODE_COPY.saved : BARCODE_COPY.saveFood}
-          busy={busy === 'save'}
-          disabled={busy != null || saved}
-          onPress={() => void save()}
-        />
+        {/* Already one of the user's own foods: nothing to save */}
+        {own ? null : (
+          <Button
+            variant="secondary"
+            title={saved ? BARCODE_COPY.saved : BARCODE_COPY.saveFood}
+            busy={busy === 'save'}
+            disabled={busy != null || saved}
+            onPress={() => void save()}
+          />
+        )}
       </View>
     </View>
   );
