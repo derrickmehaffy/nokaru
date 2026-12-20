@@ -1,6 +1,7 @@
 // Run with: node --test scripts/release-workflow.test.mjs
 // The shape of .github/workflows/release-apk.yml that security depends on (SEC-039, SEC-077): sign
 // signs only after verify-manifest, which checks the manifest on its own runner with no secret.
+// And android-ci.yml's PR-time check of the release manifest (#1024).
 // Read as text, no YAML library (as elsewhere in this repo): jobs are the 2-space keys under `jobs:`.
 // Kept in scripts/ so CI runs it with the full checkout (repo-hygiene: scripts/*.test.mjs).
 import { describe, it } from 'node:test';
@@ -103,6 +104,40 @@ describe('release-apk.yml (SEC-039, SEC-077)', () => {
       assert.doesNotMatch(job, /^ {4}environment:/m, name);
     }
     assert.match(J.sign, /^ {4}environment: release$/m);
+  });
+});
+
+describe('android-ci.yml: the release manifest is checked on PRs (#1024)', () => {
+  const job = jobs(readFileSync(new URL('../.github/workflows/android-ci.yml', import.meta.url), 'utf8'))['app-native-tests'];
+  const at = (text) => job.indexOf(text);
+
+  it('app-native-tests runs the check after the prebuild and the Gradle wrapper check', () => {
+    assert.ok(job, 'app-native-tests');
+    assert.ok(at('name: Prebuild') >= 0 && at('wrapper-validation') > at('name: Prebuild'));
+    assert.ok(at('name: Release manifest matches the allow-list') > at('wrapper-validation'));
+  });
+
+  it('it reads the packaged RELEASE manifest and checks it against the allow-list, failing the job', () => {
+    const step = job.slice(at('name: Release manifest matches the allow-list'), at('name: Native module unit tests'));
+    assert.match(step, /\.\/gradlew --no-daemon --no-configuration-cache :app:processReleaseManifestForPackage/);
+    // The release guard checks this graph too (#1026's first run): the step needs the release URL
+    assert.match(step, /env:\n\s+EXPO_PUBLIC_SERVER_URL: https:\/\/api\.nokaru\.app\n\s+run: \|/);
+    assert.match(step, /packaged_manifests\/release/);
+    assert.match(step, /node \.\.\/\.\.\/scripts\/release\/manifest-check\.mjs "\$manifest" --allowlist \.\.\/\.\.\/scripts\/release\/manifest-allowlist\.json/);
+    assert.match(step, /if \[ -z "\$manifest" \]; then[\s\S]*?exit 1/);
+    assert.match(step, /if ! node [^\n]*\n[\s\S]*?exit 1/);
+    assert.match(step, /if: steps\.changed\.outputs\.run == 'true'|run == 'true'/);
+  });
+
+  it('a change to the allow-list or the checker triggers it', () => {
+    const filter = /git diff --name-only "\$BASE" HEAD -- ([^|]*)\|/.exec(job)?.[1] ?? '';
+    for (const path of ['app/modules', 'app/plugins', 'app/package-lock.json', 'app/app.config.ts', 'scripts/release/manifest-allowlist.json', 'scripts/release/manifest-check.mjs']) {
+      assert.ok(filter.split(/\s+/).includes(path), path);
+    }
+  });
+
+  it('the prebuild uses the release server URL', () => {
+    assert.match(job, /name: Prebuild\n\s+# [^\n]*\n\s+# [^\n]*\n\s+env:\n\s+EXPO_PUBLIC_SERVER_URL: https:\/\/api\.nokaru\.app/);
   });
 });
 

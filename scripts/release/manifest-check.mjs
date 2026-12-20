@@ -6,6 +6,11 @@
 //   node scripts/release/manifest-check.mjs <app.apk> --print    # print the APK's entries as allow-list JSON
 //   node scripts/release/manifest-check.mjs <app.apk> --allowlist <file>
 //   node scripts/release/manifest-check.mjs <app.apk> --allowlist <release's file> --within <trusted file>
+//   node scripts/release/manifest-check.mjs <AndroidManifest.xml> [--allowlist <file>]
+//
+// A path ending in .xml is read as a merged manifest (plain XML, as Gradle writes it: android-ci
+// checks the release variant's packaged manifest on PRs, without building an APK), so it needs
+// neither aapt2 nor apkanalyzer.
 //
 // --within: the allow-list itself must not go beyond a trusted one (every entry must also be in
 // it). The release workflow passes the release ref's list as --allowlist and the workflow
@@ -252,12 +257,13 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     console.error(`manifest-check: ${msg}`);
     process.exit(code);
   };
-  if (!apk || !existsSync(apk)) fail(`usage: manifest-check.mjs <app.apk> [--print] [--allowlist <file>]${apk ? ` (no such file: ${apk})` : ''}`);
-  const tool = findTool();
+  if (!apk || !existsSync(apk)) fail(`usage: manifest-check.mjs <app.apk | AndroidManifest.xml> [--print] [--allowlist <file>]${apk ? ` (no such file: ${apk})` : ''}`);
+  const xml = apk.endsWith('.xml');
+  const tool = xml ? { kind: 'merged manifest' } : findTool();
   if (!tool) fail('NOT RUN: neither aapt2 nor apkanalyzer was found (set AAPT2 or ANDROID_HOME); the manifest was NOT checked');
   let actual;
   try {
-    actual = readApk(apk, tool);
+    actual = xml ? extract(parseXml(readFileSync(apk, 'utf8'))) : readApk(apk, tool);
   } catch (e) {
     fail(`could not read the manifest with ${tool.kind}: ${String(e.message ?? e).split('\n')[0]}`);
   }
