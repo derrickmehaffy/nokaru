@@ -462,6 +462,66 @@ describe('usuals and My foods (mcp-food-tools.md §5)', () => {
   });
 });
 
+describe('food preferences (mcp-food-profile.md §4, §5)', () => {
+  afterEach(() => useAppConfig.setState({ foodProfileConnector: false, claudeFoodChanges: false }));
+
+  it('asks for them only while the server offers the area', async () => {
+    await renderIt();
+    await waitFor(() => expect(calls[0]).toBe('GET /api/me/claude-changes?limit=50'));
+    calls.length = 0;
+    useAppConfig.setState({ foodProfileConnector: true, claudeFoodChanges: true });
+    await renderIt();
+    await waitFor(() => expect(calls[0]).toBe('GET /api/me/claude-changes?limit=50&include=saved_meals%2Cmy_foods%2Cfood_profile'));
+  });
+
+  it('names the question, never the answer, and Undo asks in its own words', async () => {
+    useAppConfig.setState({ foodProfileConnector: true });
+    list = [
+      change('p1', { tool: 'update_food_profile', type: 'food_profile', documentId: null, clientId: null, foodProfile: { question: 'spice' } } as never),
+      change('p2', { tool: 'update_food_profile', type: 'food_profile', documentId: null, clientId: null, foodProfile: { question: 'someLaterQuestion' } } as never),
+      change('p3', { tool: 'update_food_profile', type: 'food_profile', documentId: null, clientId: null, foodProfile: { question: 'toString' } } as never),
+    ];
+    await renderIt();
+    expect(await screen.findByTestId('claude-change-p1')).toHaveTextContent(/^Changed a food preferences answer/);
+    expect(screen.getByTestId('claude-change-p1')).toHaveTextContent(/Spice/);
+    // A question the app doesn't know names nothing, never its key
+    expect(screen.getByTestId('claude-change-p2')).toHaveTextContent(/^Changed a food preferences answer/);
+    expect(screen.getByTestId('claude-change-p2')).not.toHaveTextContent(/someLaterQuestion/);
+    // An inherited name is never read as a question (QA 2)
+    expect(screen.getByTestId('claude-change-p3')).not.toHaveTextContent(/function|native code/);
+    await fireEvent.press(screen.getByTestId('claude-change-undo-p1'));
+    expect(screen.getByTestId('claude-undo-confirm')).toHaveTextContent(/Put your answer back as it was\?Spice/);
+  });
+});
+
+describe('the weight goal (mcp-set-goal.md §4)', () => {
+  beforeEach(() => mockRefreshAuth.mockClear());
+  afterEach(() => useAppConfig.setState({ goalConnector: false, foodProfileConnector: false }));
+
+  it('asks for goal changes only while the server offers the area', async () => {
+    await renderIt();
+    await waitFor(() => expect(calls[0]).toBe('GET /api/me/claude-changes?limit=50'));
+    calls.length = 0;
+    useAppConfig.setState({ goalConnector: true, foodProfileConnector: true });
+    await renderIt();
+    await waitFor(() => expect(calls[0]).toBe('GET /api/me/claude-changes?limit=50&include=food_profile%2Cgoal'));
+  });
+
+  it('reads "Changed your weight goal", asks in its own words, and reads the profile again after Undo', async () => {
+    useAppConfig.setState({ goalConnector: true });
+    list = [change('g1', { tool: 'set_goal', type: 'goal', documentId: null, clientId: null } as never)];
+    await renderIt();
+    expect(await screen.findByTestId('claude-change-g1')).toHaveTextContent(/^Changed your weight goal/);
+    await fireEvent.press(screen.getByTestId('claude-change-undo-g1'));
+    expect(screen.getByTestId('claude-undo-confirm')).toHaveTextContent(/Put your weight goal back as it was\?/);
+    await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+    await undoIt('g1');
+    expect(await screen.findByTestId('claude-change-note-g1')).toHaveTextContent('Undone');
+    await waitFor(() => expect(mockRefreshAuth).toHaveBeenCalled());
+    expect(mockSyncAll).not.toHaveBeenCalled();
+  });
+});
+
 describe('the push-up surface (profile.md, pushupRung)', () => {
   beforeEach(() => {
     mockRefreshAuth.mockClear();

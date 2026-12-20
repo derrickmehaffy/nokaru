@@ -52,7 +52,8 @@
         "day_tag",
         "setup_note",
         "recipe_list",
-        "food_profile"
+        "food_profile",
+        "goal"
       ],
       "required": true
     },
