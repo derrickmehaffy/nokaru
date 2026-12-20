@@ -5,6 +5,7 @@ import createError from 'http-errors';
 import { createAttemptLimiter } from '../../../lib/attempt-limiter';
 import { createSharedLimiter } from '../../../lib/shared-attempts';
 import { acquireLocalLock, sharedLockInTransaction } from '../../../lib/owner-lock';
+import { withRecipeListLock } from '../../../lib/mcp-recipe-lists';
 import { PROFILE_FIELDS, PROFILE_READ_FIELDS, mergePreferences, stepsChangeOf, toProfile } from '../../../lib/profile';
 import { ProfileInput, ProfilePatchInput, formulaBasisOfInput, type MeResponse } from '../../../shared/schemas';
 import { CALORIE_FLOOR } from '../../../shared/targets';
@@ -142,8 +143,11 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       Object.assign(data, stepsChangeOf(current, patch));
       // The app's write of the rung is now the latest: Claude's marker goes
       if ('pushupRung' in patch) data.pushupRungBy = null;
+      // #960: a PATCH of either recipe list takes the lists' lock, as Claude's changes and their undo do
+      const lists = 'favoriteRecipes' in patch || 'hiddenRecipes' in patch;
+      const listLocked = <T>(work: () => Promise<T>): Promise<T> => (lists ? withRecipeListLock(strapi, user.documentId, work) : work());
       if (!('preferences' in patch)) {
-        const row = await profiles().updateForUser(user.documentId, { data, fields: PROFILE_READ_FIELDS });
+        const row = (await listLocked(() => profiles().updateForUser(user.documentId, { data, fields: PROFILE_READ_FIELDS }))) as Parameters<typeof toProfile>[0];
         ctx.body = toProfile(row, { complete: true });
         return;
       }
@@ -154,7 +158,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       const key = `profile-preferences:${user.documentId}`;
       const release = await acquireLocalLock(key);
       try {
-        ctx.body = await strapi.db.transaction(async ({ trx, onCommit, onRollback }: { trx: never; onCommit(cb: () => void): void; onRollback(cb: () => void): void }) => {
+        ctx.body = await listLocked(() => strapi.db.transaction(async ({ trx, onCommit, onRollback }: { trx: never; onCommit(cb: () => void): void; onRollback(cb: () => void): void }) => {
           await sharedLockInTransaction(strapi, trx, key);
           onCommit(release);
           onRollback(release);
@@ -162,7 +166,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
           Object.assign(data, mergePreferences(stored?.preferences, stored?.preferencesUpdatedAt, patch.preferences as Record<string, unknown>));
           const row = await profiles().updateForUser(user.documentId, { data, fields: PROFILE_READ_FIELDS });
           return toProfile(row, { complete: true });
-        });
+        }));
       } catch (error) {
         release();
         throw error;
@@ -216,7 +220,9 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       } | null;
       Object.assign(data, stepsChangeOf(stored, { stepsTarget: parsed.data.stepsTarget ?? null, timezone: parsed.data.timezone }));
 
-      const row = await profiles().updateForUser(user.documentId, { data, fields: PROFILE_READ_FIELDS });
+      // #960: a PUT writes the favourites (and "Not for me" when sent), so it takes the lists' lock,
+      // as Claude's one-recipe changes and their undo do
+      const row = (await withRecipeListLock(strapi, user.documentId, () => profiles().updateForUser(user.documentId, { data, fields: PROFILE_READ_FIELDS }))) as Parameters<typeof toProfile>[0];
       ctx.body = toProfile(row, { complete: true });
     },
   };

@@ -112,4 +112,38 @@ export const recipeWriteTools = () => [
     outputSchema: Out,
     handler: async (args: Record<string, unknown>, ctx: Ctx) => (await must(ctx.write?.deleteRecipe)(args)) as unknown as Record<string, unknown>,
   },
+  {
+    // #960: the app's star, through the connector (MCP parity)
+    name: 'set_recipe_favorite',
+    title: 'Favourite a recipe',
+    description:
+      'Stars a recipe (`favorite`: true) or takes the star off (false): a library recipe or one of the user’s own, by the `documentId` that `find_recipes` or `get_recipe` gave. Only when the user asks for it. The same state again changes nothing. The app shows it was changed by Claude, and the user can undo it there.',
+    scope: WRITE_SCOPE,
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    inputSchema: z.object({ documentId: z.string().max(64), favorite: z.boolean() }),
+    outputSchema: z.object({ documentId: z.string(), favorite: z.boolean(), status: z.enum(['updated', 'unchanged']) }),
+    handler: async (args: { documentId: string; favorite: boolean }, ctx: Ctx) => {
+      const write = ctx.write?.setRecipeFavorite;
+      if (!write) throw new ToolError('Not allowed.', 'not_allowed');
+      const done = await write({ recipeId: args.documentId, favorite: args.favorite });
+      return { documentId: done.recipeId, favorite: done.on, status: done.status };
+    },
+  },
+  {
+    // #960: the app's "Not for me": find_recipes leaves a hidden recipe out
+    name: 'set_recipe_hidden',
+    title: 'Hide a recipe',
+    description:
+      'Marks a recipe "Not for me" (`hidden`: true), so `find_recipes` leaves it out, or brings it back (false): a library recipe or one of the user’s own, by its `documentId`. Only when the user asks for it. The same state again changes nothing. The app shows it was changed by Claude, and the user can undo it there.',
+    scope: WRITE_SCOPE,
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    inputSchema: z.object({ documentId: z.string().max(64), hidden: z.boolean() }),
+    outputSchema: z.object({ documentId: z.string(), hidden: z.boolean(), status: z.enum(['updated', 'unchanged']) }),
+    handler: async (args: { documentId: string; hidden: boolean }, ctx: Ctx) => {
+      const write = ctx.write?.setRecipeHidden;
+      if (!write) throw new ToolError('Not allowed.', 'not_allowed');
+      const done = await write({ recipeId: args.documentId, hidden: args.hidden });
+      return { documentId: done.recipeId, hidden: done.on, status: done.status };
+    },
+  },
 ];
