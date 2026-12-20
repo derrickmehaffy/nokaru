@@ -95,7 +95,13 @@ describe('the day-tags type (§2)', () => {
 });
 
 describe('the two areas (§4)', () => {
-  afterEach(() => dayTagWrites(false));
+  afterEach(() => dayTagWrites(DAY_TAG_WRITES_LIVE));
+
+  it('condition 5 is met: writes are on in the shipped code, so day_tags offers write', () => {
+    expect(DAY_TAG_WRITES_LIVE).toBe(true);
+    expect(areaTableOn('main').find((r) => r.id === 'day_tags')).toMatchObject({ highest: 'write', writeLine: expect.any(String) });
+    expect(effectiveAreas({ day_tags: 'write' }, false).day_tags).toBe('write');
+  });
 
   it('both are health areas; sensitive_tags is read only; neither is legacy', () => {
     expect(AREA_TABLE.find((r) => r.id === 'day_tags')).toMatchObject({ health: true, label: 'Day tags' });
@@ -123,7 +129,8 @@ describe('the two areas (§4)', () => {
     }
   });
 
-  it('condition 5: with writes off (the shipped default) day_tags tops out at read everywhere', () => {
+  it('condition 5: with the switch off, day_tags tops out at read everywhere', () => {
+    dayTagWrites(false);
     expect(planAreaChange({ current: {}, requested: { day_tags: 'write' } })).toEqual({ ok: false, code: 'invalid_areas' });
     expect(effectiveAreas({ day_tags: 'write' }, false).day_tags).toBe('read');
     expect(areaTableOn('main').find((r) => r.id === 'day_tags')).toMatchObject({ highest: 'read', writeLine: null });
@@ -136,10 +143,10 @@ describe('the connector', () => {
   let u: McpUser;
   const date = () => today();
   afterEach(() => dayTagWrites(true));
-  afterAll(() => dayTagWrites(false));
+  afterAll(() => dayTagWrites(DAY_TAG_WRITES_LIVE));
   beforeAll(async () => {
-    // Condition 5: off in the shipped code; these tests switch it on (both module copies)
-    expect(DAY_TAG_WRITES_LIVE).toBe(false);
+    // Condition 5: on in the shipped code; a test that needs it off switches it (both module copies)
+    expect(DAY_TAG_WRITES_LIVE).toBe(true);
     dayTagWrites(true);
     u = await seedUser('Tag Uma');
     for (const tag of ['travel', 'newMedicine', 'alcohol', 'shortNight']) await q(UID).create({ data: { owner: u.id, clientId: randomUUID(), localDate: date(), tag } });

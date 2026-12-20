@@ -163,7 +163,8 @@ screen grants no areas, mcp-one-connector.md §2).
 4. **Stored keys only:** answers carry the stored keys, never an inferred label; no tag value in
    logs, crash reports, audit rows (ids only) or change snapshots (`deletedAt` and markers only).
 5. **Writes stay off until Site's reworded privacy line is live.** A code switch, not an env
-   flag: `DAY_TAG_WRITES_LIVE` in `lib/mcp-areas.ts`, `false` in the server PR. While off,
+   flag: `DAY_TAG_WRITES_LIVE` in `lib/mcp-areas.ts`, `false` in the server PR (#941) and `true`
+   since Site's line went live (#938, 2026-12-19). While off,
    `day_tags`' highest level is `read` (a stored `write` reads as `read`, the app shows no write
    option, and `tag_day`/`untag_day` answer `area_off`). A one-line follow-up PR turns it on once
    Site's line is live; tests switch it on in both module copies, as `inProcessLocks` does.
