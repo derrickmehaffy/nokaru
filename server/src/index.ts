@@ -9,7 +9,7 @@ import { approvedEmailMiddleware } from './emails/senders/approved';
 import { seedDevAdmin } from './bootstrap/dev-admin';
 import { ensureRoles } from './bootstrap/roles';
 import { publicUrlSourceMessage } from './lib/public-url';
-import { applyIngredientRenames, seedRecipes } from './bootstrap/seed-recipes';
+import { applyIngredientRenames, applyRecipeStepEdits, backfillRecipeKeeping, seedRecipes } from './bootstrap/seed-recipes';
 import { appLinksWarning } from './lib/boot-warnings';
 import { ownedReaders } from './lib/owned';
 import { ownedWriters } from './lib/mcp-write';
@@ -147,6 +147,8 @@ export default {
     await halveTwoDumbbellWeights(strapi);
     await seedRecipes(strapi);
     await applyIngredientRenames(strapi);
+    await backfillRecipeKeeping(strapi);
+    await applyRecipeStepEdits(strapi);
     // Local development only (NODE_ENV, SEED_DEV_ADMIN and a local database all required)
     await seedDevAdmin(strapi);
 
