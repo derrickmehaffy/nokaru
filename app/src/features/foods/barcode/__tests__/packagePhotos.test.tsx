@@ -18,6 +18,7 @@ import { createMemoryDb, memoryChangeSource } from '@/data/db.memory';
 import { DbProvider } from '@/data/DbProvider';
 import { setDbChangeSource } from '@/data/live';
 import { outbox } from '@/data/schema';
+import * as syncModule from '@/data/sync';
 import { resetSyncRuntime } from '@/data/sync';
 import { resetAppConfig, useAppConfig } from '@/features/appConfig/appConfig';
 import { BARCODE_COPY } from '@/features/foods/barcode/copy';
@@ -204,5 +205,30 @@ describe('from a miss to a My food with the barcode', () => {
     expect(screen.getByRole('button', { name: BARCODE_COPY.logNow })).toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: BARCODE_COPY.saveFood })).toBeNull();
     expect(screen.queryByText(BARCODE_COPY.dataFrom, { exact: false })).toBeNull();
+  });
+});
+
+describe('an own-food hit this phone only has deleted (QA 2 on #1078)', () => {
+  it('syncs once, then says it shows once foods sync; never spins for good', async () => {
+    useAppConfig.setState({ packagePhoto: true });
+    db.insert(myFoods)
+      .values({
+        clientId: 'c0000000-0000-4000-8000-000000000002',
+        documentId: 'doc-gone',
+        updatedAt: '2026-12-19T10:00:00.000Z',
+        deletedAt: '2026-12-19T11:00:00.000Z',
+        name: 'Oat bar, cocoa',
+        servingSize: '1 bar (40 g)',
+        kcalPerServing: 190,
+        proteinPerServing: 20,
+        source: 'label',
+      } as never)
+      .run();
+    const sync = jest.spyOn(syncModule, 'syncAll').mockResolvedValue(undefined as never);
+    api.mockResolvedValueOnce({ data: { found: true, barcode: CODE, myFood: { documentId: 'doc-gone' } } });
+    await renderRouter(routes, { initialUrl: `/foods/barcode/${CODE}` });
+    expect(await screen.findByTestId('barcode-mine-later')).toHaveTextContent(BARCODE_COPY.mineLater);
+    expect(sync).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: BARCODE_COPY.logNow })).toBeNull();
   });
 });

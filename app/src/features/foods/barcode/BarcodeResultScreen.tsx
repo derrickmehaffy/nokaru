@@ -142,8 +142,12 @@ function messageOf(kind: Exclude<LookupResult['kind'], 'found' | 'partial' | 'mi
 function Mine({ documentId }: { documentId: string; code: string }) {
   const { t } = useTheme();
   const db = useDb();
+  // A deleted row (a tombstone here) counts as missing: it gets the sync and the calm line too (QA 2)
   const own = useLive(
-    () => db.select().from(myFoods).where(eq(myFoods.documentId, documentId)).get() ?? null,
+    () => {
+      const row = db.select().from(myFoods).where(eq(myFoods.documentId, documentId)).get();
+      return row && !row.deletedAt ? row : null;
+    },
     [db, documentId],
     ['my_foods'],
   );
@@ -156,7 +160,7 @@ function Mine({ documentId }: { documentId: string; code: string }) {
       .catch((e: unknown) => console.warn('barcode: sync for an own food failed', errorKind(e)))
       .finally(() => setSynced(true));
   }, [own, db]);
-  if (own && !own.deletedAt) return <Found food={ownAsScanned(own)} own={own} />;
+  if (own) return <Found food={ownAsScanned(own)} own={own} />;
   return (
     <ScrollView contentContainerStyle={styles.content}>
       <View style={[styles.card, { backgroundColor: t.surface }]}>
