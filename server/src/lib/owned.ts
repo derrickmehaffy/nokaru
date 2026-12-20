@@ -227,7 +227,7 @@ const areaOfProfileField = (field: string): Area | null => {
 };
 
 /** The shared library's fields the connector may read (mcp-recipes.md §2): all of a recipe, nothing private. */
-export const LIBRARY_RECIPE_FIELDS: readonly string[] = ['documentId', 'title', 'summary', 'ingredients', 'steps', 'prepMinutes', 'servings', 'caloriesPerServing', 'proteinPerServing', 'tags'];
+export const LIBRARY_RECIPE_FIELDS: readonly string[] = ['documentId', 'title', 'summary', 'ingredients', 'steps', 'prepMinutes', 'servings', 'caloriesPerServing', 'proteinPerServing', 'tags', 'equipment', 'keepsDays', 'freezes'];
 /** At most this many library recipes per read: a guard, well above the library's size. */
 export const MAX_LIBRARY_READ = 2000;
 

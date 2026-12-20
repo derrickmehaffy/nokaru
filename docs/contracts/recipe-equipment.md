@@ -66,8 +66,9 @@ twice.
 - **The review:** the PR lists every recipe's derived values (`data/recipes.keeping.md`) for a
   human read before merge. `recipes.sources.md` stays the attribution record; no source text is
   copied.
-- **Seeding:** `seed-recipes.ts` writes the fields with the rest of the row, so a deploy updates
-  existing library rows.
+- **Seeding:** a new recipe is created with the fields. Rows seeded before them are filled once
+  by `backfillRecipeKeeping`, by title and only while all three are still null, so an
+  administrator's own values are never overwritten.
 
 ## 4. Gating and the app
 

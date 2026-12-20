@@ -34,7 +34,12 @@
       "breakfast",
       "dinner",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Vanilla Greek yogurt protein bowl",
@@ -70,7 +75,10 @@
       "snack",
       "quick",
       "protein-powder"
-    ]
+    ],
+    "equipment": [],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Banana peanut butter protein shake",
@@ -110,7 +118,12 @@
       "snack",
       "quick",
       "protein-powder"
-    ]
+    ],
+    "equipment": [
+      "blender"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Overnight protein oats",
@@ -150,7 +163,10 @@
       "breakfast",
       "meal-prep",
       "protein-powder"
-    ]
+    ],
+    "equipment": [],
+    "keepsDays": 4,
+    "freezes": null
   },
   {
     "title": "Garlic beef and broccoli rice bowl",
@@ -199,7 +215,12 @@
       "dinner",
       "lunch",
       "meal-prep"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": 4,
+    "freezes": null
   },
   {
     "title": "Egg and cheese breakfast burrito",
@@ -238,7 +259,12 @@
     "tags": [
       "breakfast",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Lemon garlic chicken thighs with rice",
@@ -280,7 +306,12 @@
     "proteinPerServing": 50,
     "tags": [
       "dinner"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Chili-lime chicken tacos",
@@ -328,7 +359,12 @@
       "dinner",
       "lunch",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Ground beef taco rice bowl",
@@ -376,7 +412,12 @@
       "lunch",
       "dinner",
       "meal-prep"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": 4,
+    "freezes": null
   },
   {
     "title": "Steak salad with feta",
@@ -415,7 +456,12 @@
     "tags": [
       "lunch",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Banana protein pancakes",
@@ -453,7 +499,12 @@
     "tags": [
       "breakfast",
       "protein-powder"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Beef and egg fried rice",
@@ -501,7 +552,12 @@
     "tags": [
       "dinner",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Steak fajita bowl",
@@ -551,7 +607,12 @@
     "proteinPerServing": 44,
     "tags": [
       "dinner"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Shakshuka for one",
@@ -598,7 +659,12 @@
     "tags": [
       "breakfast",
       "dinner"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Peanut butter protein bites",
@@ -634,7 +700,10 @@
       "snack",
       "meal-prep",
       "protein-powder"
-    ]
+    ],
+    "equipment": [],
+    "keepsDays": 4,
+    "freezes": null
   },
   {
     "title": "Cheeseburger lettuce wraps with grapes",
@@ -673,7 +742,10 @@
     "tags": [
       "lunch",
       "quick"
-    ]
+    ],
+    "equipment": null,
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Greek yogurt parfait with walnuts",
@@ -712,7 +784,10 @@
       "breakfast",
       "snack",
       "quick"
-    ]
+    ],
+    "equipment": [],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Veggie egg muffin cups",
@@ -748,7 +823,12 @@
     "tags": [
       "breakfast",
       "meal-prep"
-    ]
+    ],
+    "equipment": [
+      "oven"
+    ],
+    "keepsDays": 4,
+    "freezes": true
   },
   {
     "title": "Sirloin steak and rice bowl",
@@ -789,7 +869,12 @@
       "dinner",
       "lunch",
       "meal-prep"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": 4,
+    "freezes": null
   },
   {
     "title": "Cottage cheese egg scramble on toast",
@@ -834,7 +919,12 @@
       "breakfast",
       "lunch",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Protein fruit smoothie",
@@ -869,7 +959,12 @@
       "snack",
       "protein-powder",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "blender"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Sirloin with air-fryer potatoes and garlic-butter green beans",
@@ -916,7 +1011,10 @@
     "proteinPerServing": 49,
     "tags": [
       "dinner"
-    ]
+    ],
+    "equipment": null,
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Turkey bolognese spaghetti",
@@ -963,7 +1061,12 @@
     "proteinPerServing": 49,
     "tags": [
       "dinner"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Turkey and mozzarella tortilla pizza",
@@ -1007,7 +1110,10 @@
     "tags": [
       "dinner",
       "quick"
-    ]
+    ],
+    "equipment": null,
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Spicy salmon rice bowl",
@@ -1055,7 +1161,10 @@
       "dinner",
       "lunch",
       "quick"
-    ]
+    ],
+    "equipment": null,
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Filet with garlic mashed potatoes and asparagus",
@@ -1107,7 +1216,12 @@
     "proteinPerServing": 47,
     "tags": [
       "dinner"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Sweet soy beef bowl with cucumber",
@@ -1164,7 +1278,12 @@
       "lunch",
       "quick",
       "meal-prep"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": 4,
+    "freezes": null
   },
   {
     "title": "Cheeseburger skillet macaroni",
@@ -1221,7 +1340,12 @@
     "tags": [
       "dinner",
       "meal-prep"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": 4,
+    "freezes": null
   },
   {
     "title": "Ribeye with sweet potato wedges and broccoli",
@@ -1260,7 +1384,10 @@
     "proteinPerServing": 40,
     "tags": [
       "dinner"
-    ]
+    ],
+    "equipment": null,
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Chimichurri flank steak with rice and green beans",
@@ -1312,7 +1439,12 @@
     "tags": [
       "dinner",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Teriyaki sirloin and green bean stir-fry",
@@ -1368,7 +1500,12 @@
     "tags": [
       "dinner",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Turkey meatballs in marinara with zucchini",
@@ -1421,7 +1558,13 @@
     "tags": [
       "dinner",
       "meal-prep"
-    ]
+    ],
+    "equipment": [
+      "oven",
+      "stovetop"
+    ],
+    "keepsDays": 4,
+    "freezes": true
   },
   {
     "title": "Turkey burrito bowl with black beans and corn",
@@ -1482,7 +1625,12 @@
       "dinner",
       "quick",
       "meal-prep"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": 4,
+    "freezes": true
   },
   {
     "title": "Beef enchilada skillet",
@@ -1534,7 +1682,13 @@
     "tags": [
       "dinner",
       "meal-prep"
-    ]
+    ],
+    "equipment": [
+      "oven",
+      "stovetop"
+    ],
+    "keepsDays": 4,
+    "freezes": true
   },
   {
     "title": "Steak and pepper quesadilla",
@@ -1583,7 +1737,12 @@
       "dinner",
       "lunch",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Beef and potato hash with fried eggs",
@@ -1631,7 +1790,13 @@
     "tags": [
       "dinner",
       "breakfast"
-    ]
+    ],
+    "equipment": [
+      "microwave",
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Sirloin cheesesteak with peppers",
@@ -1676,7 +1841,12 @@
       "dinner",
       "lunch",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Turkey patty, egg and cheese muffins",
@@ -1729,7 +1899,13 @@
     "tags": [
       "breakfast",
       "meal-prep"
-    ]
+    ],
+    "equipment": [
+      "microwave",
+      "stovetop"
+    ],
+    "keepsDays": 4,
+    "freezes": true
   },
   {
     "title": "Steak and egg breakfast tacos",
@@ -1773,7 +1949,10 @@
     "tags": [
       "breakfast",
       "quick"
-    ]
+    ],
+    "equipment": null,
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Egg white, spinach and feta wrap",
@@ -1821,7 +2000,12 @@
       "breakfast",
       "lunch",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Cottage cheese oat pancakes",
@@ -1871,7 +2055,14 @@
     "proteinPerServing": 36,
     "tags": [
       "breakfast"
-    ]
+    ],
+    "equipment": [
+      "blender",
+      "oven",
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Vanilla protein French toast",
@@ -1920,7 +2111,12 @@
       "breakfast",
       "quick",
       "protein-powder"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Egg and potato breakfast bake",
@@ -1980,7 +2176,13 @@
     "tags": [
       "breakfast",
       "meal-prep"
-    ]
+    ],
+    "equipment": [
+      "blender",
+      "oven"
+    ],
+    "keepsDays": 4,
+    "freezes": null
   },
   {
     "title": "Turkey and pepper scramble with toast",
@@ -2023,7 +2225,12 @@
     "tags": [
       "breakfast",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Peanut butter protein waffles",
@@ -2071,7 +2278,13 @@
       "breakfast",
       "quick",
       "protein-powder"
-    ]
+    ],
+    "equipment": [
+      "blender",
+      "oven"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Black bean and egg breakfast quesadilla",
@@ -2118,7 +2331,12 @@
     "tags": [
       "breakfast",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Chocolate peanut butter protein shake",
@@ -2161,7 +2379,12 @@
       "snack",
       "quick",
       "protein-powder"
-    ]
+    ],
+    "equipment": [
+      "blender"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Turkey, egg and cheese bagel",
@@ -2201,7 +2424,10 @@
       "breakfast",
       "lunch",
       "quick"
-    ]
+    ],
+    "equipment": null,
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Cottage cheese with pineapple and almonds",
@@ -2235,7 +2461,10 @@
       "breakfast",
       "snack",
       "quick"
-    ]
+    ],
+    "equipment": [],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Breakfast fried rice with turkey and peas",
@@ -2283,7 +2512,12 @@
       "breakfast",
       "lunch",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Tuna melt on whole wheat",
@@ -2330,7 +2564,12 @@
     "tags": [
       "lunch",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Crispy salmon patties with side salad",
@@ -2390,7 +2629,12 @@
       "lunch",
       "dinner",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Turkey club wrap",
@@ -2437,7 +2681,10 @@
     "tags": [
       "lunch",
       "quick"
-    ]
+    ],
+    "equipment": [],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Roast beef and cheddar sandwich",
@@ -2479,7 +2726,12 @@
     "tags": [
       "lunch",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "oven"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Steak cobb-style salad with ranch",
@@ -2535,7 +2787,12 @@
       "lunch",
       "dinner",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Greek beef rice bowl with tzatziki",
@@ -2596,7 +2853,12 @@
       "dinner",
       "quick",
       "meal-prep"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": 4,
+    "freezes": null
   },
   {
     "title": "Tuna pasta salad with peas",
@@ -2651,7 +2913,10 @@
     "tags": [
       "lunch",
       "meal-prep"
-    ]
+    ],
+    "equipment": null,
+    "keepsDays": 3,
+    "freezes": null
   },
   {
     "title": "Tuna and white bean salad",
@@ -2701,7 +2966,10 @@
     "tags": [
       "lunch",
       "quick"
-    ]
+    ],
+    "equipment": [],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "BBQ turkey burger with crunchy slaw",
@@ -2750,7 +3018,12 @@
       "lunch",
       "dinner",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Turkey and provolone hoagie",
@@ -2792,7 +3065,10 @@
     "tags": [
       "lunch",
       "quick"
-    ]
+    ],
+    "equipment": [],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Sriracha ranch chicken wrap",
@@ -2844,7 +3120,12 @@
       "lunch",
       "dinner",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Extra-protein egg salad sandwich",
@@ -2895,7 +3176,10 @@
     "tags": [
       "lunch",
       "quick"
-    ]
+    ],
+    "equipment": [],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Beef and cheddar loaded baked potato",
@@ -2947,7 +3231,13 @@
       "lunch",
       "dinner",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "microwave",
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Savory cottage cheese bowl with cucumber and tomato",
@@ -2982,7 +3272,10 @@
       "snack",
       "lunch",
       "quick"
-    ]
+    ],
+    "equipment": [],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Eggs and string cheese snack plate",
@@ -3013,7 +3306,12 @@
       "snack",
       "breakfast",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Spicy tuna cucumber bites",
@@ -3047,7 +3345,10 @@
     "tags": [
       "snack",
       "quick"
-    ]
+    ],
+    "equipment": [],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Turkey and provolone roll-ups",
@@ -3081,7 +3382,10 @@
     "tags": [
       "snack",
       "quick"
-    ]
+    ],
+    "equipment": [],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Chocolate protein pudding",
@@ -3120,7 +3424,12 @@
       "snack",
       "quick",
       "protein-powder"
-    ]
+    ],
+    "equipment": [
+      "blender"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Roast beef and cheddar lettuce wraps",
@@ -3155,7 +3464,12 @@
       "snack",
       "lunch",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "oven"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Egg white mug omelet with cheddar",
@@ -3195,7 +3509,12 @@
       "snack",
       "breakfast",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "microwave"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Cottage cheese with strawberries and honey",
@@ -3225,7 +3544,10 @@
       "snack",
       "breakfast",
       "quick"
-    ]
+    ],
+    "equipment": [],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Turkey, cheddar and pineapple snack box",
@@ -3260,7 +3582,10 @@
       "lunch",
       "quick",
       "meal-prep"
-    ]
+    ],
+    "equipment": [],
+    "keepsDays": 4,
+    "freezes": null
   },
   {
     "title": "No-bake chocolate peanut protein bars",
@@ -3305,7 +3630,10 @@
       "snack",
       "meal-prep",
       "protein-powder"
-    ]
+    ],
+    "equipment": null,
+    "keepsDays": 4,
+    "freezes": null
   },
   {
     "title": "Lemon salmon salad on cucumber rounds",
@@ -3348,7 +3676,10 @@
       "snack",
       "lunch",
       "quick"
-    ]
+    ],
+    "equipment": [],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Spinach and cheese egg white bites",
@@ -3397,7 +3728,13 @@
       "snack",
       "breakfast",
       "meal-prep"
-    ]
+    ],
+    "equipment": [
+      "blender",
+      "oven"
+    ],
+    "keepsDays": 4,
+    "freezes": null
   },
   {
     "title": "Vanilla protein hot cocoa",
@@ -3432,7 +3769,12 @@
       "snack",
       "quick",
       "protein-powder"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Salmon fried rice with peas and egg",
@@ -3480,7 +3822,12 @@
       "dinner",
       "lunch",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Lemon pepper chicken with orzo and spinach",
@@ -3535,7 +3882,12 @@
     "proteinPerServing": 43,
     "tags": [
       "dinner"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Honey sriracha chicken with broccoli",
@@ -3587,7 +3939,12 @@
     "tags": [
       "dinner",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Crispy turkey smash tacos",
@@ -3636,7 +3993,12 @@
       "dinner",
       "lunch",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Sirloin lo mein-style noodles",
@@ -3692,7 +4054,12 @@
     "tags": [
       "dinner",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Sheet-pan garlic steak bites and potatoes",
@@ -3738,7 +4105,12 @@
     "proteinPerServing": 42,
     "tags": [
       "dinner"
-    ]
+    ],
+    "equipment": [
+      "oven"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Turkey sloppy joes",
@@ -3790,7 +4162,12 @@
       "dinner",
       "lunch",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Flank steak tacos with lime crema",
@@ -3837,7 +4214,12 @@
     "tags": [
       "dinner",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Turkey and rice stuffed peppers",
@@ -3885,7 +4267,14 @@
     "tags": [
       "dinner",
       "meal-prep"
-    ]
+    ],
+    "equipment": [
+      "microwave",
+      "oven",
+      "stovetop"
+    ],
+    "keepsDays": 4,
+    "freezes": null
   },
   {
     "title": "Pepper steak with rice",
@@ -3937,7 +4326,12 @@
     "tags": [
       "dinner",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Turkey egg roll bowl",
@@ -3985,7 +4379,12 @@
       "dinner",
       "lunch",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Lemon salmon spaghetti with peas",
@@ -4036,7 +4435,10 @@
     "tags": [
       "dinner",
       "quick"
-    ]
+    ],
+    "equipment": null,
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Big-batch beef and bean chili",
@@ -4097,7 +4499,12 @@
       "dinner",
       "lunch",
       "meal-prep"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": 4,
+    "freezes": true
   },
   {
     "title": "White bean turkey chili",
@@ -4162,7 +4569,12 @@
       "dinner",
       "lunch",
       "meal-prep"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": 4,
+    "freezes": true
   },
   {
     "title": "Slow-cooker salsa shredded beef",
@@ -4215,7 +4627,12 @@
       "dinner",
       "lunch",
       "meal-prep"
-    ]
+    ],
+    "equipment": [
+      "slowCooker"
+    ],
+    "keepsDays": 4,
+    "freezes": null
   },
   {
     "title": "Beef, bean and cheese freezer burritos",
@@ -4268,7 +4685,13 @@
       "lunch",
       "dinner",
       "meal-prep"
-    ]
+    ],
+    "equipment": [
+      "microwave",
+      "stovetop"
+    ],
+    "keepsDays": 4,
+    "freezes": true
   },
   {
     "title": "BBQ turkey meatloaf muffins with mashed potatoes",
@@ -4324,7 +4747,13 @@
     "tags": [
       "dinner",
       "meal-prep"
-    ]
+    ],
+    "equipment": [
+      "oven",
+      "stovetop"
+    ],
+    "keepsDays": 4,
+    "freezes": true
   },
   {
     "title": "Sesame ginger beef with sweet potato and green beans",
@@ -4377,7 +4806,13 @@
       "dinner",
       "lunch",
       "meal-prep"
-    ]
+    ],
+    "equipment": [
+      "oven",
+      "stovetop"
+    ],
+    "keepsDays": 4,
+    "freezes": null
   },
   {
     "title": "Turkey baked ziti with ricotta",
@@ -4425,7 +4860,13 @@
     "tags": [
       "dinner",
       "meal-prep"
-    ]
+    ],
+    "equipment": [
+      "oven",
+      "stovetop"
+    ],
+    "keepsDays": 4,
+    "freezes": null
   },
   {
     "title": "Freezer breakfast burritos with turkey and potato",
@@ -4477,7 +4918,13 @@
     "tags": [
       "breakfast",
       "meal-prep"
-    ]
+    ],
+    "equipment": [
+      "microwave",
+      "stovetop"
+    ],
+    "keepsDays": 4,
+    "freezes": true
   },
   {
     "title": "Beef and potato stew",
@@ -4537,7 +4984,12 @@
     "tags": [
       "dinner",
       "meal-prep"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": 4,
+    "freezes": true
   },
   {
     "title": "Salmon cakes with lemon dill sauce",
@@ -4594,7 +5046,12 @@
       "lunch",
       "dinner",
       "meal-prep"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": 4,
+    "freezes": null
   },
   {
     "title": "Turkey and sweet potato hash",
@@ -4643,7 +5100,13 @@
       "lunch",
       "dinner",
       "meal-prep"
-    ]
+    ],
+    "equipment": [
+      "microwave",
+      "stovetop"
+    ],
+    "keepsDays": 4,
+    "freezes": null
   },
   {
     "title": "Flank steak, black bean and pepper burrito bowls",
@@ -4700,7 +5163,12 @@
       "lunch",
       "dinner",
       "meal-prep"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": 4,
+    "freezes": true
   },
   {
     "title": "Beef jerky, cheddar and apple snack plate",
@@ -4730,7 +5198,10 @@
     "tags": [
       "snack",
       "quick"
-    ]
+    ],
+    "equipment": [],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Tuna-stuffed mini sweet peppers",
@@ -4769,7 +5240,10 @@
       "snack",
       "lunch",
       "quick"
-    ]
+    ],
+    "equipment": [],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Salted edamame with a cheese stick",
@@ -4799,7 +5273,12 @@
     "tags": [
       "snack",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "microwave"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Cottage cheese ranch dip with crunchy vegetables",
@@ -4841,7 +5320,12 @@
     "tags": [
       "snack",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "blender"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Strawberry banana protein smoothie",
@@ -4880,7 +5364,12 @@
       "breakfast",
       "quick",
       "protein-powder"
-    ]
+    ],
+    "equipment": [
+      "blender"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Greek yogurt deviled eggs",
@@ -4915,7 +5404,10 @@
     "tags": [
       "snack",
       "quick"
-    ]
+    ],
+    "equipment": [],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Chocolate protein mug cake",
@@ -4959,7 +5451,12 @@
       "snack",
       "quick",
       "protein-powder"
-    ]
+    ],
+    "equipment": [
+      "microwave"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Turkey and cheese snack quesadilla",
@@ -4995,7 +5492,10 @@
       "snack",
       "lunch",
       "quick"
-    ]
+    ],
+    "equipment": null,
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Sage turkey breakfast patties with eggs and toast",
@@ -5043,7 +5543,12 @@
     "tags": [
       "breakfast",
       "meal-prep"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": 4,
+    "freezes": true
   },
   {
     "title": "Blueberry protein muffins",
@@ -5097,7 +5602,12 @@
       "snack",
       "meal-prep",
       "protein-powder"
-    ]
+    ],
+    "equipment": [
+      "oven"
+    ],
+    "keepsDays": 4,
+    "freezes": true
   },
   {
     "title": "Turkey and pepper jack omelet with toast",
@@ -5145,7 +5655,10 @@
     "tags": [
       "breakfast",
       "quick"
-    ]
+    ],
+    "equipment": null,
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Egg white and turkey English muffin sandwich",
@@ -5185,7 +5698,12 @@
     "tags": [
       "breakfast",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "microwave"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Black bean and egg breakfast tostadas",
@@ -5228,7 +5746,10 @@
     "tags": [
       "breakfast",
       "quick"
-    ]
+    ],
+    "equipment": null,
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Beef stroganoff skillet with egg noodles",
@@ -5284,7 +5805,12 @@
     "tags": [
       "dinner",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "One-pot turkey chili mac",
@@ -5340,7 +5866,12 @@
       "dinner",
       "quick",
       "meal-prep"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": 4,
+    "freezes": true
   },
   {
     "title": "Black pepper beef with snap peas",
@@ -5396,7 +5927,12 @@
     "tags": [
       "dinner",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Cajun turkey and rice skillet",
@@ -5451,7 +5987,12 @@
     "tags": [
       "dinner",
       "meal-prep"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": 4,
+    "freezes": null
   },
   {
     "title": "Italian beef, white bean and spinach skillet",
@@ -5502,7 +6043,12 @@
     "tags": [
       "dinner",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Cheesy beef and potato tacos",
@@ -5557,7 +6103,12 @@
     "tags": [
       "dinner",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "microwave"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Tuna and pea skillet pasta",
@@ -5609,7 +6160,10 @@
       "dinner",
       "lunch",
       "quick"
-    ]
+    ],
+    "equipment": null,
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Turkey shepherd's pie skillet",
@@ -5673,7 +6227,13 @@
     "tags": [
       "dinner",
       "meal-prep"
-    ]
+    ],
+    "equipment": [
+      "oven",
+      "stovetop"
+    ],
+    "keepsDays": 4,
+    "freezes": null
   },
   {
     "title": "Turkey pesto panini",
@@ -5713,7 +6273,10 @@
       "dinner",
       "lunch",
       "quick"
-    ]
+    ],
+    "equipment": null,
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Steak gyro plates with tzatziki",
@@ -5768,7 +6331,12 @@
     "tags": [
       "dinner",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Cajun chicken and pepper pasta",
@@ -5824,7 +6392,12 @@
     "tags": [
       "dinner",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Garlic butter steak and broccoli bites",
@@ -5872,7 +6445,12 @@
     "tags": [
       "dinner",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Banana bread protein loaf",
@@ -5926,7 +6504,12 @@
       "snack",
       "meal-prep",
       "protein-powder"
-    ]
+    ],
+    "equipment": [
+      "oven"
+    ],
+    "keepsDays": 4,
+    "freezes": null
   },
   {
     "title": "Tortilla breakfast pizza",
@@ -5970,7 +6553,13 @@
     "tags": [
       "breakfast",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "oven",
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Peanut butter toast with an iced protein latte",
@@ -6017,7 +6606,12 @@
       "breakfast",
       "quick",
       "protein-powder"
-    ]
+    ],
+    "equipment": [
+      "blender"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Spinach and feta cottage cheese egg bake",
@@ -6069,7 +6663,12 @@
     "tags": [
       "breakfast",
       "meal-prep"
-    ]
+    ],
+    "equipment": [
+      "oven"
+    ],
+    "keepsDays": 4,
+    "freezes": null
   },
   {
     "title": "Tuna salad on whole-wheat crackers",
@@ -6112,7 +6711,10 @@
       "snack",
       "lunch",
       "quick"
-    ]
+    ],
+    "equipment": [],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Warm cottage cheese queso with tortilla chips",
@@ -6151,7 +6753,13 @@
     "tags": [
       "snack",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "blender",
+      "microwave"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Turkey and pepper jack pinwheels",
@@ -6190,7 +6798,10 @@
       "snack",
       "lunch",
       "quick"
-    ]
+    ],
+    "equipment": [],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Spicy tuna rice cakes",
@@ -6228,7 +6839,10 @@
     "tags": [
       "snack",
       "quick"
-    ]
+    ],
+    "equipment": [],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Teriyaki turkey meatballs with rice and broccoli",
@@ -6289,7 +6903,13 @@
       "dinner",
       "lunch",
       "meal-prep"
-    ]
+    ],
+    "equipment": [
+      "oven",
+      "stovetop"
+    ],
+    "keepsDays": 4,
+    "freezes": true
   },
   {
     "title": "Greek turkey meatball orzo bowls",
@@ -6346,7 +6966,12 @@
       "dinner",
       "lunch",
       "meal-prep"
-    ]
+    ],
+    "equipment": [
+      "oven"
+    ],
+    "keepsDays": 4,
+    "freezes": true
   },
   {
     "title": "Steak and potato meal-prep boxes",
@@ -6395,7 +7020,13 @@
       "dinner",
       "lunch",
       "meal-prep"
-    ]
+    ],
+    "equipment": [
+      "oven",
+      "stovetop"
+    ],
+    "keepsDays": 4,
+    "freezes": null
   },
   {
     "title": "Italian turkey pasta salad",
@@ -6442,7 +7073,10 @@
     "tags": [
       "lunch",
       "meal-prep"
-    ]
+    ],
+    "equipment": null,
+    "keepsDays": 3,
+    "freezes": null
   },
   {
     "title": "Taco beef stuffed sweet potatoes",
@@ -6490,7 +7124,14 @@
       "dinner",
       "lunch",
       "meal-prep"
-    ]
+    ],
+    "equipment": [
+      "microwave",
+      "oven",
+      "stovetop"
+    ],
+    "keepsDays": 4,
+    "freezes": null
   },
   {
     "title": "Turkey breakfast burrito bowl",
@@ -6542,7 +7183,13 @@
     "tags": [
       "breakfast",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "microwave",
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Steak and egg English muffin sandwich",
@@ -6581,7 +7228,12 @@
     "tags": [
       "breakfast",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Chocolate protein milk",
@@ -6615,7 +7267,12 @@
       "snack",
       "quick",
       "protein-powder"
-    ]
+    ],
+    "equipment": [
+      "blender"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Roast beef pickle roll-ups",
@@ -6649,7 +7306,12 @@
     "tags": [
       "snack",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "oven"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Peanut butter protein dip with apple slices",
@@ -6692,7 +7354,10 @@
       "snack",
       "quick",
       "protein-powder"
-    ]
+    ],
+    "equipment": [],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Cottage cheese stuffed mini peppers",
@@ -6722,7 +7387,10 @@
     "tags": [
       "snack",
       "quick"
-    ]
+    ],
+    "equipment": [],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Turkey taco pasta skillet",
@@ -6778,7 +7446,12 @@
       "dinner",
       "quick",
       "meal-prep"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": 4,
+    "freezes": null
   },
   {
     "title": "Turkey meatballs in creamy gravy with egg noodles",
@@ -6841,7 +7514,12 @@
     "proteinPerServing": 40,
     "tags": [
       "dinner"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Beef and broccoli noodles",
@@ -6897,7 +7575,12 @@
     "tags": [
       "dinner",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Beef burrito skillet with rice",
@@ -6952,7 +7635,12 @@
     "tags": [
       "dinner",
       "meal-prep"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": 4,
+    "freezes": true
   },
   {
     "title": "Tuna, egg and potato salad plate",
@@ -7007,7 +7695,12 @@
     "tags": [
       "lunch",
       "dinner"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "BBQ beef sliders with crunchy slaw",
@@ -7058,7 +7751,10 @@
     "tags": [
       "dinner",
       "quick"
-    ]
+    ],
+    "equipment": null,
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Pumpkin spice protein muffins",
@@ -7112,7 +7808,12 @@
       "snack",
       "meal-prep",
       "protein-powder"
-    ]
+    ],
+    "equipment": [
+      "oven"
+    ],
+    "keepsDays": 4,
+    "freezes": true
   },
   {
     "title": "Egg migas with salsa and cheddar",
@@ -7159,7 +7860,12 @@
     "tags": [
       "breakfast",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Turkey, pepper and cheddar egg bites",
@@ -7207,7 +7913,13 @@
     "tags": [
       "breakfast",
       "meal-prep"
-    ]
+    ],
+    "equipment": [
+      "oven",
+      "stovetop"
+    ],
+    "keepsDays": 4,
+    "freezes": null
   },
   {
     "title": "Maple turkey waffle breakfast sandwich",
@@ -7250,7 +7962,10 @@
     "tags": [
       "breakfast",
       "quick"
-    ]
+    ],
+    "equipment": null,
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Cottage cheese toast with cinnamon apples",
@@ -7290,7 +8005,12 @@
       "breakfast",
       "snack",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "microwave"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Buffalo chicken dip with celery and carrots",
@@ -7342,7 +8062,13 @@
     "tags": [
       "snack",
       "meal-prep"
-    ]
+    ],
+    "equipment": [
+      "oven",
+      "stovetop"
+    ],
+    "keepsDays": 4,
+    "freezes": null
   },
   {
     "title": "Turkey caprese skewers",
@@ -7381,7 +8107,10 @@
       "snack",
       "lunch",
       "quick"
-    ]
+    ],
+    "equipment": [],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Cottage cheese pizza bowl",
@@ -7420,7 +8149,12 @@
     "tags": [
       "snack",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "microwave"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Honey mustard turkey and pretzel snack box",
@@ -7458,7 +8192,12 @@
     "tags": [
       "snack",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Peanut turkey noodles with crunchy vegetables",
@@ -7519,7 +8258,12 @@
       "dinner",
       "lunch",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Beef kofta with couscous and cucumber salad",
@@ -7589,7 +8333,10 @@
       "dinner",
       "lunch",
       "meal-prep"
-    ]
+    ],
+    "equipment": null,
+    "keepsDays": 3,
+    "freezes": null
   },
   {
     "title": "Turkey lasagna soup",
@@ -7645,7 +8392,12 @@
     "tags": [
       "dinner",
       "meal-prep"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": 4,
+    "freezes": true
   },
   {
     "title": "Beef picadillo with rice",
@@ -7701,7 +8453,12 @@
     "tags": [
       "dinner",
       "meal-prep"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": 4,
+    "freezes": null
   },
   {
     "title": "Sheet-pan beef nachos",
@@ -7757,7 +8514,14 @@
     "tags": [
       "dinner",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "oven",
+      "sheetPan",
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Greek turkey burgers with cucumber salad",
@@ -7817,7 +8581,10 @@
     "tags": [
       "dinner",
       "quick"
-    ]
+    ],
+    "equipment": null,
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Beef keema with peas and rice",
@@ -7877,7 +8644,12 @@
     "tags": [
       "dinner",
       "meal-prep"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": 4,
+    "freezes": null
   },
   {
     "title": "Turkey tikka masala with rice",
@@ -7937,7 +8709,12 @@
     "tags": [
       "dinner",
       "meal-prep"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": 4,
+    "freezes": null
   },
   {
     "title": "Masala omelet with toast",
@@ -7992,7 +8769,10 @@
     "tags": [
       "breakfast",
       "quick"
-    ]
+    ],
+    "equipment": null,
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Protein chai latte",
@@ -8033,7 +8813,12 @@
       "snack",
       "quick",
       "protein-powder"
-    ]
+    ],
+    "equipment": [
+      "blender"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Korean-style beef bulgogi bowls",
@@ -8093,7 +8878,12 @@
     "tags": [
       "dinner",
       "lunch"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Crispy sesame tofu and edamame rice bowls",
@@ -8161,7 +8951,12 @@
     "tags": [
       "dinner",
       "lunch"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Turkey shawarma pitas with hummus",
@@ -8217,7 +9012,12 @@
       "lunch",
       "dinner",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "stovetop"
+    ],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Lentil, tuna and feta salad",
@@ -8272,7 +9072,10 @@
       "lunch",
       "quick",
       "meal-prep"
-    ]
+    ],
+    "equipment": [],
+    "keepsDays": 3,
+    "freezes": null
   },
   {
     "title": "Lemon salmon and chickpea salad",
@@ -8326,7 +9129,10 @@
     "tags": [
       "lunch",
       "quick"
-    ]
+    ],
+    "equipment": [],
+    "keepsDays": null,
+    "freezes": null
   },
   {
     "title": "Whipped cottage cheese hummus with pita and peppers",
@@ -8368,6 +9174,11 @@
     "tags": [
       "snack",
       "quick"
-    ]
+    ],
+    "equipment": [
+      "blender"
+    ],
+    "keepsDays": null,
+    "freezes": null
   }
 ]

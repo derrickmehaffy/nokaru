@@ -150,3 +150,24 @@ export async function applyIngredientRenames(
   if (changed > 0) strapi.log.info(`[seed] updated ${changed} recipe ingredient names`);
   return changed;
 }
+
+/**
+ * recipe-equipment.md §3 (#959): the seed never updates a recipe it already created, so the three
+ * keeping fields reach existing library rows once, here. A row gets the file's values only while all
+ * three are still null (an administrator's own values are never overwritten). Idempotent: a row
+ * already filled is skipped, so it costs one read per title on later boots. Returns how many it filled.
+ */
+export async function backfillRecipeKeeping(strapi: Core.Strapi, data: readonly SeedRecipe[] = readSeedFile(strapi)): Promise<number> {
+  let filled = 0;
+  for (const recipe of data) {
+    const values = { equipment: recipe.equipment ?? null, keepsDays: recipe.keepsDays ?? null, freezes: recipe.freezes ?? null };
+    if (values.equipment === null && values.keepsDays === null && values.freezes === null) continue;
+    const { count } = (await strapi.db.query('api::recipe.recipe').updateMany({
+      where: { title: recipe.title, equipment: null, keepsDays: null, freezes: null },
+      data: values,
+    })) as { count: number };
+    filled += count;
+  }
+  if (filled > 0) strapi.log.info(`[seed] filled equipment and keeping on ${filled} recipes`);
+  return filled;
+}

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
-import { RecipeTag } from './schemas';
+import { EQUIPMENT } from './kitchen';
+import { RECIPE_KEEPS_MAX_DAYS, RecipeTag } from './schemas';
 
 /**
  * Recipe search and filters, shared by the app's Recipes screen and the connector's `find_recipes`
@@ -48,6 +49,12 @@ export const RecipeFilter = z
     /** No ingredient name may contain any of these. */
     leaveOut: z.array(Term).min(1).max(MAX_INGREDIENT_TERMS).optional(),
     sort: z.enum(RECIPE_SORTS).optional(),
+    /** recipe-equipment.md §2: what the user has; only recipes needing a subset pass. Empty: the filter is off. */
+    equipment: z.array(z.enum(EQUIPMENT)).max(EQUIPMENT.length).optional(),
+    /** Only recipes known to keep at least this many days. */
+    minKeepsDays: z.number().int().min(0).max(RECIPE_KEEPS_MAX_DAYS).optional(),
+    /** `true`: only recipes known to freeze well. */
+    freezes: z.literal(true).optional(),
   })
   .strict();
 export type RecipeFilter = z.infer<typeof RecipeFilter>;
@@ -60,7 +67,26 @@ export interface FilterableRecipe {
   caloriesPerServing?: number | null;
   proteinPerServing?: number | null;
   ingredients?: ReadonlyArray<{ name?: unknown }> | null;
+  equipment?: readonly string[] | null;
+  keepsDays?: number | null;
+  freezes?: boolean | null;
 }
+
+/**
+ * recipe-equipment.md §2 (App 2 on #1046): the one rule the app's browse filters and `RecipeFilter`
+ * both call. Needs not known (null) never fit; `[]` (no cooking) always fits; strings compare as
+ * they are, so a need the app can't name fits only when `have` holds the same string. An empty
+ * `have` is the filter off: everything fits.
+ */
+export function equipmentFits(needs: readonly string[] | null | undefined, have: readonly string[]): boolean {
+  if (have.length === 0) return true;
+  if (!Array.isArray(needs)) return false;
+  return needs.every((n) => have.includes(n));
+}
+/** Known to keep at least `days` days in the fridge. */
+export const keepsAtLeast = (r: { keepsDays?: number | null }, days: number): boolean => typeof r.keepsDays === 'number' && r.keepsDays >= days;
+/** Known to freeze well. */
+export const freezesWell = (r: { freezes?: boolean | null }): boolean => r.freezes === true;
 
 const lower = (s: string) => s.toLocaleLowerCase('en-US');
 const namesOf = (r: FilterableRecipe): string[] =>
@@ -76,6 +102,9 @@ export function recipeMatches(r: FilterableRecipe, f: RecipeFilter): boolean {
   if (f.minKcal !== undefined && !(has(r.caloriesPerServing) && r.caloriesPerServing >= f.minKcal)) return false;
   if (f.maxKcal !== undefined && !(has(r.caloriesPerServing) && r.caloriesPerServing <= f.maxKcal)) return false;
   if (f.minProteinG !== undefined && !(has(r.proteinPerServing) && r.proteinPerServing >= f.minProteinG)) return false;
+  if (f.equipment && !equipmentFits(r.equipment, f.equipment)) return false;
+  if (f.minKeepsDays !== undefined && !keepsAtLeast(r, f.minKeepsDays)) return false;
+  if (f.freezes && !freezesWell(r)) return false;
   if (f.highProtein) {
     const density = proteinPer100Kcal(r);
     if (density === null || density < HIGH_PROTEIN_PER_100_KCAL) return false;
