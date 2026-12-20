@@ -184,6 +184,28 @@ describe('runSafe', () => {
     assert.deepEqual(calls.sleeps, []);
   });
 
+  it('logs a write when gh finishes, so the next gap counts from the end of the call (#1070)', async () => {
+    const { deps, calls } = fakeDeps();
+    let t = NOW;
+    deps.now = () => t;
+    deps.exec = () => {
+      t += 5000; // a slow gh: spawn plus the request
+      return { code: 0 };
+    };
+    assert.equal(await runSafe({ lane: 'normal', args: ['x'], deps }), 0);
+    assert.deepEqual(calls.appended, [`${NOW + 5000} normal`]);
+  });
+
+  it('a gh call that throws is still logged, and the error goes on', async () => {
+    const { deps, calls } = fakeDeps();
+    deps.exec = () => {
+      throw new Error('spawn failed');
+    };
+    await assert.rejects(runSafe({ lane: 'bulk', args: ['x'], deps }), /spawn failed/);
+    assert.equal(calls.appended.length, 1);
+    assert.equal(calls.bumps, 1, 'a bulk write counts against the run before it goes');
+  });
+
   it('sleeps a normal gap under the lock', async () => {
     const { deps, calls } = fakeDeps({ log: `${NOW - 1000} normal` });
     assert.equal(await runSafe({ lane: 'normal', args: ['x'], deps }), 0);
