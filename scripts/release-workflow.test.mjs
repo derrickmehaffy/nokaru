@@ -112,6 +112,8 @@ describe('android-ci.yml: the release manifest is checked on PRs (#1024)', () =>
   it('it reads the packaged RELEASE manifest and checks it against the allow-list, failing the job', () => {
     const step = job.slice(at('name: Release manifest matches the allow-list'), at('name: Native module unit tests'));
     assert.match(step, /\.\/gradlew --no-daemon --no-configuration-cache :app:processReleaseManifestForPackage/);
+    // The release guard checks this graph too (#1026's first run): the step needs the release URL
+    assert.match(step, /env:\n\s+EXPO_PUBLIC_SERVER_URL: https:\/\/api\.nokaru\.app\n\s+run: \|/);
     assert.match(step, /packaged_manifests\/release/);
     assert.match(step, /node \.\.\/\.\.\/scripts\/release\/manifest-check\.mjs "\$manifest" --allowlist \.\.\/\.\.\/scripts\/release\/manifest-allowlist\.json/);
     assert.match(step, /if \[ -z "\$manifest" \]; then[\s\S]*?exit 1/);

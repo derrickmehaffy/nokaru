@@ -116,8 +116,8 @@ jobs:
   # It also checks the RELEASE manifest against scripts/release/manifest-allowlist.json (#1024): a
   # PR that adds a permission, a declared permission, an exported component or a foreground-service
   # type without its allow-list entry (or drops one and leaves the entry) fails here, not at release
-  # time (#943). Gradle writes the packaged release manifest without building an APK; the release
-  # guard only acts on assemble/bundle/package tasks, so this needs no signing setup.
+  # time (#943). Gradle writes the packaged release manifest without building an APK, so this needs
+  # no signing setup; the release guard still checks the graph, so the step has the release URL.
   app-native-tests:
     if: github.event_name != 'merge_group'
     runs-on: ubuntu-latest
@@ -166,6 +166,10 @@ jobs:
       - if: steps.changed.outputs.run == 'true'
         name: Release manifest matches the allow-list
         working-directory: app/android
+        # The release guard (withReleaseGuard.js) checks this graph too: its package…Release tasks
+        # count as a release build, which must have exactly the release server URL
+        env:
+          EXPO_PUBLIC_SERVER_URL: https://api.nokaru.app
         run: |
           ./gradlew --no-daemon --no-configuration-cache :app:processReleaseManifestForPackage
           manifest=$(find app/build/intermediates/packaged_manifests/release -name AndroidManifest.xml -print -quit 2>/dev/null)
