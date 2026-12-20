@@ -148,8 +148,16 @@ const ofKind = (sets: readonly PastSet[], exercise: string, warmup: boolean) =>
   sets.filter((s) => doneIdOf(s) === exercise && s.warmup === warmup).sort((a, b) => a.setIndex - b.setIndex);
 const exerciseSets = (sets: readonly PastSet[], exercise: string) => sets.filter((s) => doneIdOf(s) === exercise).sort((a, b) => a.setIndex - b.setIndex);
 
-/** The nearest other set of the same kind (above, else below): the weight an entry is checked against. */
-const referenceOf = (kind: readonly PastSet[], at: number): PastSet | null => kind[at - 1] ?? kind[at] ?? null;
+/**
+ * The nearest other set of the same kind (above, else below): the weight an entry is checked
+ * against. A drop-tagged set is never the reference (QA 3 on #1045, as rules.ts `working()` leaves
+ * it out), so the sets after a drop set are still checked against the working weight.
+ */
+const referenceOf = (kind: readonly PastSet[], at: number): PastSet | null => {
+  for (let i = at - 1; i >= 0; i--) if (kind[i]?.tag !== 'drop') return kind[i];
+  for (let i = at; i < kind.length; i++) if (kind[i]?.tag !== 'drop') return kind[i];
+  return null;
+};
 
 /** `log_set`'s check (mcp-past-sets.md §3), against `ref` converted to `unit`; reps only without one. */
 const unlikely = (reps: number, weight: number, unit: Unit, ref: PastSet | null, drop = false) =>

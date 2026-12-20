@@ -100,7 +100,8 @@ describe('the connector', () => {
     expect(okOf(await callTool(raw, 'add_past_set', { ...drop, clientId: randomUUID() })).status).not.toBe('needs_confirmation');
     const added = (await storedSets(row.documentId)).find((s) => s.weight === 60);
     expect(added).toMatchObject({ effort: 'hard', tag: 'drop', done: true });
-    // …but the same weight untagged still asks, and so does a tenfold slip on a drop set
+    // …but the same weight untagged still asks (the stored drop set is never the reference: QA 3 on
+    // #1045), and so does a tenfold slip on a drop set
     expect(okOf(await callTool(raw, 'add_past_set', { ...drop, tag: undefined, weight: 55, clientId: randomUUID() })).status).toBe('needs_confirmation');
     expect(okOf(await callTool(raw, 'add_past_set', { ...drop, weight: 10, clientId: randomUUID() })).status).toBe('needs_confirmation');
   });
