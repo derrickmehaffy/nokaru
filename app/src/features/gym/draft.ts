@@ -21,6 +21,7 @@ import {
   type SlotOutcome,
   type WeightUnit,
   canDo,
+  hasFamily,
 } from '@nokaru/shared';
 
 import type { EquipmentProfileValue, GymRow } from '@/features/gyms/schema';
@@ -371,6 +372,12 @@ export interface GymDraft {
   repeatOf?: string;
   /** How the repeat was built (set with repeatOf): the header, and the re-picks after a gym change. */
   repeat?: RepeatPlan;
+  /**
+   * #1004: a repeat's slots kept as their library swap pending the rack question (the gym's rack
+   * isn't known to catch the bar). The gym day asks at the start; Yes marks the rack, No or Not sure
+   * goes back to the slot's own lift (repeatRack.ts). Device-only: never saved on the session.
+   */
+  rackAsk?: SlotId[];
   /**
    * A custom training plan's day (training-plans.md §5, §7; planDraft.ts): copied from the active
    * plan at Start and never re-read, so an edit or a switch applies from the next Start. With it,
@@ -1174,14 +1181,17 @@ export function createRepeatDraft(args: {
   const { plan, order } = repeatPlanOf(args.source, args.fill);
   const equipment = clone(args.gym ? args.gym.equipment : PRESETS[NO_GYM_EQUIPMENT]);
   const ex = {} as Record<SlotId, SlotDraft>;
+  const rackAsk: SlotId[] = [];
   for (const slot of SLOTS as readonly SlotId[]) {
     const pick = plan.picks[slot];
     if (pick === undefined) {
       ex[slot] = { exercise: null, status: 'allBusy', weightText: '', unit: 'lb', sets: [], skippedForSession: true };
       continue;
     }
-    // A lift-library swap (barbell bench for chest press; QA 2 on 1.9.2) comes back while today's gym can do it
-    const sel = pickFor(equipment, slot, [], pick);
+    // A lift-library swap (barbell bench for chest press; QA 2 on 1.9.2) comes back while today's gym
+    // can do it, or once the rack question says its rack catches the bar (#1004)
+    const { askRack, ...sel } = pickFor(equipment, slot, [], pick, { askRack: true });
+    if (askRack) rackAsk.push(slot);
     ex[slot] = slotFor(slot, sel, planWeek, args.last, hold, plan);
   }
   // The slots it did, in program order relative to each other: no order of its own (as a plan
@@ -1206,6 +1216,7 @@ export function createRepeatDraft(args: {
     ...(hold ? { holdIncrease: true as const } : {}),
     repeatOf: args.source.clientId,
     repeat: plan,
+    ...(rackAsk.length > 0 ? { rackAsk } : {}),
   };
   const mixed = withRepeatVariants(draft, plan, args.last, hold);
   if (!args.withAdded) return mixed;
@@ -1281,15 +1292,26 @@ function withRepeatVariants(d: GymDraft, plan: RepeatPlan, last: Record<string, 
  * needs the rack marked as catching the bar (the rack question's Yes is kept on the gym). Anything
  * else: selectExercise, as before.
  */
-function pickFor(equipment: EquipmentProfileValue, slot: SlotId, busy: readonly string[], lastUsed: string | null): Selection {
+function pickFor(equipment: EquipmentProfileValue, slot: SlotId, busy: readonly string[], lastUsed: string | null, opts: { askRack?: boolean } = {}): Selection & { askRack?: true } {
   const library =
     lastUsed !== null &&
     lastUsed !== slot &&
     isCatalogLift(lastUsed) &&
     !candidatesFor(slot).some((c) => c.id === lastUsed) &&
-    !busy.includes(lastUsed) &&
-    canDo(equipment, lastUsed);
-  return library ? { exercise: lastUsed, status: 'swap' } : selectExercise({ equipment, slot, busy: [...busy], lastUsed });
+    !busy.includes(lastUsed);
+  if (library && canDo(equipment, lastUsed)) return { exercise: lastUsed, status: 'swap' };
+  // #1004: a repeat keeps a swap whose only gap is safeties on a rack this gym has (the rack question
+  // at the repeat's start decides, as the swap sheet asks); no rack or no barbell still falls back.
+  if (library && opts.askRack && rackSafetiesOnly(equipment, lastUsed)) return { exercise: lastUsed, status: 'swap', askRack: true };
+  return selectExercise({ equipment, slot, busy: [...busy], lastUsed });
+}
+
+/** `id` needs only the rack's safeties at this gym: it has a rack, and with safeties on it could do `id`. */
+export function rackSafetiesOnly(equipment: EquipmentProfileValue, id: string): boolean {
+  if (canDo(equipment, id) || !hasFamily(equipment, 'rack', {})) return false;
+  const rack = (equipment as Record<string, unknown>).rack;
+  const withSafeties = { ...equipment, rack: { ...(typeof rack === 'object' && rack !== null ? rack : {}), safeties: true } } as EquipmentProfileValue;
+  return canDo(withSafeties, id);
 }
 
 /** Whether a slot has a set ticked done: it then never changes exercise, loses sets or re-picks. */
@@ -1906,7 +1928,7 @@ export function upgradeDraft(raw: unknown): GymDraft | null {
       if (!e) return null;
       exercises[slot] = e;
     }
-    const { startNow: storedChoice, putOff, repeatOf, repeat, lighter, live, notif, added: storedAdded, tierNoted: _tierNoted, plan: _plan, ...v2 } = raw;
+    const { startNow: storedChoice, putOff, repeatOf, repeat, lighter, live, notif, added: storedAdded, tierNoted: _tierNoted, plan: _plan, rackAsk: storedRackAsk, ...v2 } = raw;
     const added = addedOf(storedAdded);
     const liveState = liveDraftOf(live);
     const notifState = notifDraftOf(notif, keys);
@@ -1921,6 +1943,11 @@ export function upgradeDraft(raw: unknown): GymDraft | null {
       ...(isPutOff(putOff, keys) ? { putOff: { slot: putOff.slot, at: putOff.at } } : {}),
       // Both or neither: a repeat without its plan (or the reverse) resumes as the plain session it is.
       ...(typeof repeatOf === 'string' && repeatOf && isRepeatPlan(repeat) ? { repeatOf, repeat } : {}),
+      // #1004: only on a repeat, only slots it has
+      ...(() => {
+        const ask = Array.isArray(storedRackAsk) && typeof repeatOf === 'string' ? storedRackAsk.filter((s): s is SlotId => typeof s === 'string' && keys.includes(s)) : [];
+        return ask.length > 0 ? { rackAsk: ask } : {};
+      })(),
       busy: Array.isArray(raw.busy) ? raw.busy.filter((b): b is string => typeof b === 'string') : [],
       exercises,
       ...(added.length > 0 ? { added } : {}),
