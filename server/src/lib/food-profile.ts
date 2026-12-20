@@ -84,7 +84,8 @@ export type PatchOutcome = { ok: true; profile: FoodProfile | null } | { ok: fal
  * to write nothing); `after` runs once the row is written.
  */
 export interface PatchHooks {
-  guard?(held: FoodProfile | null): Promise<'skip' | void> | 'skip' | void;
+  /** `skip`: write nothing (the same value). `preview`: write nothing, the caller asks first (a sentinel, never a throw across the transaction). */
+  guard?(held: FoodProfile | null): Promise<'skip' | 'preview' | void> | 'skip' | 'preview' | void;
   after?(before: FoodProfile | null, saved: FoodProfile | null): Promise<void>;
 }
 
@@ -92,7 +93,8 @@ async function applyOnce(strapi: Core.Strapi, userId: number, patch: FoodProfile
   return withProfileLock(strapi, userId, async () => {
     const held = await read(strapi, userId);
     const before = held ? profileOf(held) : null;
-    if (hooks.guard && (await hooks.guard(before)) === 'skip') return { ok: true, profile: before };
+    const verdict = hooks.guard ? await hooks.guard(before) : undefined;
+    if (verdict === 'skip' || verdict === 'preview') return { ok: true, profile: before };
     const { finished, ...fields } = patch;
     const changed = Object.keys(fields).length > 0 || finished === true;
     if (!changed) return { ok: true, profile: held ? profileOf(held) : null };

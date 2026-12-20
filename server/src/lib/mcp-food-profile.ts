@@ -54,12 +54,16 @@ function spoken(key: FoodProfileField, value: unknown): string {
   return choicesOf(key).choices?.find((c) => c.value === value)?.label ?? String(value);
 }
 
-/** Thrown inside the lock when an overwrite needs the confirm round: nothing was written. */
-class NeedsPreview extends Error {
-  constructor(readonly before: unknown) {
-    super('needs preview');
-  }
-}
+/**
+ * The confirm token's entry for a question (§4 (b)): `food-profile:<key>` binds the question, and the
+ * stamp is 48 bits of the field's value fingerprint as a millisecond count (mcp-confirm compares
+ * stamps as numbers), so a changed field is `changed_since` at the confirm. #1077: a hex fingerprint
+ * as the stamp wasn't a date and threw.
+ */
+export const confirmEntryOf = (key: string, value: unknown): { documentId: string; updatedAt: number } => ({
+  documentId: `${FOOD_PROFILE_ENTRY}:${key}`,
+  updatedAt: parseInt(fieldFingerprint(value).slice(0, 12), 16),
+});
 
 const notAllowed = () => new ToolError('Food preferences changes are off. Turn them on in Nokaru › Settings › Claude access.', 'not_allowed');
 
@@ -92,7 +96,9 @@ export const foodProfileWriters =
         const claim: Claim | null = token ? await claimConfirm(strapi, scope, token, hashed) : null;
 
         let changed = false;
-        try {
+        // An overwrite needing the confirm round: the guard answers 'preview' and nothing is written
+        let previewOf: { before: unknown } | null = null;
+        {
           const outcome = await patchFoodProfile(strapi, grant.userId, { ...(key ? { [key]: answer } : {}), ...(finished ? { finished: true } : {}) } as never, new Date(), {
             guard: (held) => {
               if (!key) return;
@@ -102,8 +108,11 @@ export const foodProfileWriters =
               if (!changed && !finished) return 'skip';
               if (changed && before !== null) {
                 // §4 (a): an overwrite of a stored non-null value, `[]` included
-                if (!claim) throw new NeedsPreview(before);
-                assertUnchanged(claim, { documentId: `${FOOD_PROFILE_ENTRY}:${key}`, updatedAt: fieldFingerprint(before) });
+                if (!claim) {
+                  previewOf = { before };
+                  return 'preview';
+                }
+                assertUnchanged(claim, confirmEntryOf(key, before));
               }
             },
             after: async (before) => {
@@ -125,13 +134,15 @@ export const foodProfileWriters =
             },
           });
           if (!outcome.ok) throw new ToolError('That answer doesn’t fit with the rest of the profile. Nothing was saved.');
-        } catch (error) {
-          if (!(error instanceof NeedsPreview) || !key) throw error;
-          const issued = await issueConfirm(strapi, scope, hashed, { documentId: `${FOOD_PROFILE_ENTRY}:${key}`, updatedAt: fieldFingerprint(error.before) });
+        }
+        const pending = previewOf as { before: unknown } | null;
+        if (pending && key) {
+          // Outside the profile's transaction: the token row is written on its own
+          const issued = await issueConfirm(strapi, scope, hashed, confirmEntryOf(key, pending.before));
           return {
             status: 'needs_confirmation',
             question: key,
-            say: `Change the answer to “${askOf(key)}” from ${spoken(key, error.before)} to ${spoken(key, answer)}? Ask the user, then call again with the same question and answer and this confirmToken.`,
+            say: `Change the answer to “${askOf(key)}” from ${spoken(key, pending.before)} to ${spoken(key, answer)}? Ask the user, then call again with the same question and answer and this confirmToken.`,
             ...issued,
           };
         }
