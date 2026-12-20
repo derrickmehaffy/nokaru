@@ -256,3 +256,100 @@ describe('the limits and credentials (export.md §1)', () => {
     expect(status).toBe('too_large');
   });
 });
+
+describe('GET /api/me/export (export.md §1, #1039)', () => {
+  const getExport = (u: McpUser, query = '') => request().get(`/api/me/export${query}`).set(as(u.token)).buffer(true).parse(binary as never);
+  const rowsOf = (u: McpUser) => q(UID).count({ where: { owner: { id: u.id } } });
+
+  it('the same zip and headers as the POST, plus Vary: Authorization; app-config says exportStream', async () => {
+    const u = await seedUser('Get Gwen');
+    await meal(u);
+    const res = await getExport(u, '?photos=1');
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toMatch(/application\/zip/);
+    expect(res.headers['cache-control']).toBe('private, no-store');
+    expect(res.headers.vary).toMatch(/Authorization/);
+    expect(res.headers['content-disposition']).toMatch(/^attachment; filename="nokaru-export-/);
+    expect(json(readZip(res.body as Buffer), 'manifest.json').exportVersion).toBe(1);
+    expect((await exportOf(u)).headers.vary).toMatch(/Authorization/);
+    expect((await request().get('/api/app-config')).body.exportStream).toBe(true);
+  });
+
+  it('the limits are shared: 2 POSTs and 1 GET are the 3, then either is 429; the 409 holds across methods', async () => {
+    const u = await seedUser('Get Gus');
+    expect((await exportOf(u)).status).toBe(200);
+    expect((await exportOf(u)).status).toBe(200);
+    expect((await getExport(u)).status).toBe(200);
+    const get = await request().get('/api/me/export').set(as(u.token));
+    expect([get.status, get.body.error?.details?.code]).toEqual([429, 'export_rate_limited']);
+    expect((await request().post('/api/me/export').set(as(u.token))).status).toBe(429);
+    const v = await seedUser('Get Vic');
+    await q(UID).create({ data: { owner: v.id, status: 'running', photos: false } });
+    const busyGet = await request().get('/api/me/export').set(as(v.token));
+    expect([busyGet.status, busyGet.body.error?.details?.code]).toEqual([409, 'export_in_progress']);
+    await q(UID).deleteMany({ where: { owner: { id: v.id } } });
+    const w = await seedUser('Get Wyn');
+    await q(UID).create({ data: { owner: w.id, status: 'running', photos: false } });
+    const busyPost = await request().post('/api/me/export').set(as(w.token));
+    expect([busyPost.status, busyPost.body.error?.details?.code]).toEqual([409, 'export_in_progress']);
+  });
+
+  it('HEAD never runs it: 404 or 405, no row and no limit used', async () => {
+    const u = await seedUser('Get Hedda');
+    const res = await request().head('/api/me/export').set(as(u.token));
+    expect([404, 405]).toContain(res.status);
+    expect(await rowsOf(u)).toBe(0);
+    for (let i = 0; i < 3; i++) expect((await getExport(u)).status).toBe(200);
+  });
+
+  it('a credential in the query never authenticates and is refused; a cookie alone is 401; an MCP token is refused', async () => {
+    const u = await seedUser('Get Quinn');
+    for (const key of ['access_token', 'token', 'jwt']) {
+      const withHeader = await request().get(`/api/me/export?${key}=${encodeURIComponent(u.token)}`).set(as(u.token));
+      expect([key, withHeader.status, withHeader.body.error?.details?.code]).toEqual([key, 400, 'invalid_query']);
+      const alone = await request().get(`/api/me/export?${key}=${encodeURIComponent(u.token)}`);
+      expect([key, alone.status]).toEqual([key, 401]);
+    }
+    expect((await request().get('/api/me/export').set('Cookie', `jwt=${u.token}`)).status).toBe(401);
+    const { raw } = await issueGrant(u, { meals: 'read' });
+    expect([401, 403]).toContain((await request().get('/api/me/export').set({ Authorization: `Bearer ${raw}` })).status);
+    expect(await rowsOf(u)).toBe(0);
+    expect((await request().get('/api/me/export?photos=yes').set(as(u.token))).body.error?.details?.code).toBe('invalid_query');
+  });
+
+  it('an aborted GET is counted as an aborted POST: failed (or done), never left running', async () => {
+    const u = await seedUser('Get Abby');
+    for (let i = 0; i < 40; i++) await meal(u, { description: `Meal ${i} ${'z'.repeat(2000)}` });
+    await new Promise<void>((resolve) => {
+      const req = request().get('/api/me/export').set(as(u.token));
+      req.on('response', (res: { destroy?: () => void }) => {
+        req.abort();
+        res.destroy?.();
+        resolve();
+      });
+      req.on('error', () => resolve());
+      req.end(() => resolve());
+    });
+    let status = 'running';
+    for (let i = 0; i < 60 && status === 'running'; i++) {
+      await new Promise((r) => setTimeout(r, 50));
+      status = (await q(UID).findMany({ where: { owner: { id: u.id } }, orderBy: { id: 'desc' }, limit: 1 }))[0]?.status ?? 'running';
+    }
+    expect(['failed', 'done']).toContain(status);
+  });
+
+  it('CORS is unchanged: an unknown origin gets no allow-origin, for the GET or its preflight', async () => {
+    const u = await seedUser('Get Cora');
+    const get = await request().get('/api/me/export?x=1').set(as(u.token)).set('Origin', 'https://elsewhere.example');
+    expect(get.headers['access-control-allow-origin']).toBeUndefined();
+    const preflight = await request().options('/api/me/export').set('Origin', 'https://elsewhere.example').set('Access-Control-Request-Method', 'GET');
+    expect(preflight.headers['access-control-allow-origin']).toBeUndefined();
+    expect(await rowsOf(u)).toBe(0);
+  });
+
+  it('another method is still refused', async () => {
+    const u = await seedUser('Get Pia');
+    for (const m of ['put', 'delete'] as const) expect([m, [404, 405].includes((await request()[m]('/api/me/export').set(as(u.token))).status)]).toEqual([m, true]);
+    expect(await rowsOf(u)).toBe(0);
+  });
+});

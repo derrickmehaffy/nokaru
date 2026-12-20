@@ -25,6 +25,8 @@ type Ctx = {
   status: number;
   body: unknown;
   set(name: string, value: string): void;
+  /** Koa's: appends to Vary, so the CORS middleware's `Origin` stays. */
+  vary(field: string): void;
 };
 
 const refuse = (Err: new (m: string, d?: object) => Error, message: string, details: Record<string, unknown>) => new Err(message, details);
@@ -96,8 +98,9 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     ctx.set('Content-Type', 'application/zip');
     ctx.set('Content-Disposition', `attachment; filename="nokaru-export-${now.toISOString().slice(0, 10)}.zip"`);
     ctx.set('Cache-Control', 'private, no-store');
-    // #1039: a GET is now possible; no shared cache may store or serve it
-    ctx.set('Vary', 'Authorization');
+    // #1039: a GET is now possible; no shared cache may store or serve it. Appended, never set, so
+    // the CORS middleware's Vary: Origin stays
+    ctx.vary('Authorization');
     ctx.body = out;
 
     // A client that goes away must stop the build (no hung task holding rows): a write settles on
