@@ -59,6 +59,19 @@ describe('the gyms field', () => {
     expect((await putGym(u, gym.documentId, { setupNotes: null })).status).toBe(200);
     expect((await q(GYM).findOne({ where: { documentId: gym.documentId } })).setupNotes).toBeNull();
   });
+
+  it('an older app (1.9.4 and before) syncs the whole gym without setupNotes: the notes stay as they are', async () => {
+    const u = await seedUser('Notes Ollie');
+    const gym = await makeGym(u, { setupNotes: { 'leg-press': 'Seat 4', 'goblet-squat': 'Use the 20s' } });
+    // Its outbox replays every field it knows (the fixture's, with plates), never setupNotes
+    const { clientId: _c, ...older } = gymCase.input();
+    const res = await putGym(u, gym.documentId, { ...older, name: 'Downtown Gym (renamed)', plates: { unit: 'lb', available: [45, 25], machines: {} } });
+    expect(res.status).toBe(200);
+    const row = await q(GYM).findOne({ where: { documentId: gym.documentId } });
+    expect(row).toMatchObject({ name: 'Downtown Gym (renamed)', setupNotes: { 'leg-press': 'Seat 4', 'goblet-squat': 'Use the 20s' } });
+    // And its create (a new gym) simply has none
+    expect((await makeGym(u, { isDefault: false })).setupNotes ?? null).toBeNull();
+  });
 });
 
 describe('the connector', () => {
