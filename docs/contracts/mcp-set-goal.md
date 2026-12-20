@@ -29,7 +29,7 @@ asks the user first, and records each change in "Changes by Claude", with Undo.
   env flag. The build ships it **off**. While it's off, `goal` tops out at `none`: a stored level
   reads as `none`, the app offers no row, and app-config doesn't announce `goalConnector`. It goes
   on in its own PR, with Security's stamp, only after **Site's privacy line** for the Weight goal
-  area is live.
+  area is live. On since 2026-12-20: the line is live (#1093), and the build was reviewed (#1091).
 - **Announced:** with the switch on, app-config answers `goalConnector: true`, so the app offers
   the row only then. The app asks for the row with `?include=goal`.
 
