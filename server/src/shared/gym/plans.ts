@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { ClientId, MAX_SETS, UNSAFE_TEXT } from '../schemas';
-import { EXERCISE_LIBRARY, isCatalogLift } from './library';
+import { EXERCISE_LIBRARY, exerciseLoad, isCatalogLift } from './library';
 import { PLAN_TEMPLATE_IDS } from './plan-templates';
 import { MAX_SETS_PER_LIFT, type SetsPrescription } from './rules';
 
@@ -75,6 +75,13 @@ const uniqueBy =
     });
   };
 
+/** plan-week-values.md §1 (#1003): a lift's rep range from a week on. */
+export const PlanLiftReps = z
+  .object({ fromWeek: Week, repMin: z.int().min(1).max(50), repMax: z.int().min(1).max(50) })
+  .refine((r) => r.repMax >= r.repMin, { path: ['repMax'], message: 'At least repMin' });
+/** plan-week-values.md §2: a scheduled lighter week's load, as a whole percent of the working weight. */
+export const LighterLoadPct = z.int().min(50).max(95);
+
 export const PlanLift = z
   .object({
     key: PlanKey,
@@ -89,6 +96,10 @@ export const PlanLift = z
     progression: z.enum(['double', 'reps', 'none']),
     startWeight: z.object({ weight: z.number().min(0).max(2000), unit: z.enum(['lb', 'kg']) }).nullable().optional(),
     note: planText(PLAN_NOTE_MAX).nullable().optional(),
+    /** plan-week-values.md §1, additive: reps per week; the lift's own range before the first entry. */
+    repsByWeek: z.array(PlanLiftReps).max(MAX_PLAN_WEEKS).superRefine(uniqueBy((w) => w.fromWeek, 'Each fromWeek once')).optional(),
+    /** plan-week-values.md §2, additive: this lift's lighter-week load, overriding the plan's. */
+    lighterLoadPct: LighterLoadPct.nullable().optional(),
   })
   .superRefine((lift, ctx) => {
     if (lift.sets + lift.optionalSets > MAX_SETS_PER_LIFT) ctx.addIssue({ code: 'custom', path: ['optionalSets'], message: `At most ${MAX_SETS_PER_LIFT} sets together` });
@@ -152,7 +163,7 @@ export type PlanDay = z.infer<typeof PlanDay>;
 export const WeekSets = z.object({ fromWeek: Week, setsDelta: z.int().min(-3).max(3) });
 
 /** What makes the plan's content (§3 `revision`): every field but the name, weekdays and the flags. */
-export const PLAN_CONTENT_FIELDS = ['weeks', 'days', 'lighterWeeks', 'weekSets'] as const;
+export const PLAN_CONTENT_FIELDS = ['weeks', 'days', 'lighterWeeks', 'weekSets', 'lighterLoadPct'] as const;
 
 const PlanFields = z.object({
   clientId: ClientId,
@@ -164,6 +175,8 @@ const PlanFields = z.object({
   weekdays: z.array(z.int().min(0).max(6)).max(MAX_PLAN_DAYS).nullable().optional(),
   lighterWeeks: z.array(Week).max(MAX_PLAN_WEEKS).superRefine(uniqueBy((w) => w, 'Each week once')),
   weekSets: z.array(WeekSets).max(MAX_PLAN_WEEKS).superRefine(uniqueBy((w) => w.fromWeek, 'Each fromWeek once')),
+  /** plan-week-values.md §2, additive: the plan's lighter-week load; null or absent is sets-only. */
+  lighterLoadPct: LighterLoadPct.nullable().optional(),
   active: z.boolean(),
 });
 /**
@@ -179,7 +192,7 @@ const PlanCreateFields = PlanFields.extend({
   active: PlanFields.shape.active.default(false),
 });
 
-type PlanShape = Pick<z.infer<typeof PlanCreateFields>, 'weeks' | 'days' | 'lighterWeeks' | 'weekSets'> & { source: string; templateId: string | null; weekdays?: number[] | null };
+type PlanShape = Pick<z.infer<typeof PlanCreateFields>, 'weeks' | 'days' | 'lighterWeeks' | 'weekSets' | 'lighterLoadPct'> & { source: string; templateId: string | null; weekdays?: number[] | null };
 
 /**
  * The rules across fields (§2), for a whole plan: a create, or a PUT merged with the stored row.
@@ -196,6 +209,10 @@ export function planIssues(plan: PlanShape, templateIds: ReadonlySet<string> = P
     day.lifts.forEach((lift, l) => {
       if (liftKeys.has(lift.key)) out.push({ path: ['days', d, 'lifts', l, 'key'], message: 'Each lift key once in the plan' });
       liftKeys.add(lift.key);
+      // plan-week-values.md §1: a rep range from a week the plan has
+      (lift.repsByWeek ?? []).forEach((r, k) => {
+        if (r.fromWeek > plan.weeks) out.push({ path: ['days', d, 'lifts', l, 'repsByWeek', k, 'fromWeek'], message: 'Within the plan’s weeks' });
+      });
     });
   });
   // supersets.md §1: each group's keys distinct, the day's own, one group per lift, adjacent and in order
@@ -325,3 +342,26 @@ export function nextPlanDay(plan: Pick<PlanShape, 'days' | 'weeks'>, n: number):
   const raw = Math.floor(done / plan.days.length) + 1;
   return { day: plan.days[dayIndex], dayIndex, week: Math.min(raw, plan.weeks), beyondPlan: raw > plan.weeks };
 }
+
+/**
+ * plan-week-values.md §1 (#1003): a lift's rep range in a week: its latest `repsByWeek` entry with
+ * `fromWeek ≤ week`, else its own `repMin`/`repMax`. A week past the plan's end reads as its last.
+ */
+export function repsInWeek(plan: Pick<PlanShape, 'weeks'>, lift: Pick<PlanLift, 'repMin' | 'repMax' | 'repsByWeek'>, week: number): { repMin: number; repMax: number } {
+  const w = Math.min(Math.max(1, week), plan.weeks);
+  const entry = [...(lift.repsByWeek ?? [])].filter((r) => r.fromWeek <= w).sort((a, b) => b.fromWeek - a.fromWeek)[0];
+  return entry ? { repMin: entry.repMin, repMax: entry.repMax } : { repMin: lift.repMin, repMax: lift.repMax };
+}
+
+/** plan-week-values.md §2: the lighter-week load for a lift: its own, else the plan's, else null. */
+export const lighterLoadOf = (plan: { lighterLoadPct?: number | null }, lift: { lighterLoadPct?: number | null }): number | null =>
+  lift.lighterLoadPct ?? plan.lighterLoadPct ?? null;
+
+/**
+ * plan-week-values.md §2 (App 1): whether a lift's weight drops on a scheduled lighter week: an
+ * external-load lift on double progression. Assisted lifts (their weight is help), `reps` and
+ * `none` keep the sets-only lighter week.
+ */
+export const dropsOnLighterWeek = (lift: Pick<PlanLift, 'exerciseId' | 'progression'>): boolean =>
+  lift.progression === 'double' && exerciseLoad(lift.exerciseId) === 'external';
+

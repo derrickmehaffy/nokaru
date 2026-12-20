@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { EXERCISE_LIBRARY, EquipmentProfile, SLOTS, canDo, exerciseLoad, isCatalogLift, normalSessions, progressionHint, planGroupOf, selectExercise, sessionKind, setsFor, setsInWeek, slotOf, topWorkingWeight, weekOf, type LoggedSet, type WeightUnit } from '../shared/gym';
+import { EXERCISE_LIBRARY, EquipmentProfile, SLOTS, canDo, exerciseLoad, isCatalogLift, dropsOnLighterWeek, lighterLoadOf, normalSessions, progressionHint, progressionHintFor, planGroupOf, repsInWeek, selectExercise, sessionKind, setsFor, setsInWeek, slotOf, topWorkingWeight, weekOf, type LoggedSet, type WeightUnit } from '../shared/gym';
 import { activePlanOf, planPositionOf } from './plans';
 import { kgToLb, lbToKg } from '../shared/units';
 
@@ -139,7 +139,7 @@ export const ExerciseSummary = z.object({
   /** SEC-036: an id that isn't in the library, returned only as user data. */
   userExercise: z.string().nullable(),
   slot: z.string().nullable(),
-  sets: z.array(z.object({ weight: z.number(), unit: z.string(), reps: z.number().nullable(), done: z.boolean(), warmup: z.boolean(), eased: z.boolean().describe('A lighter set the user chose; not a drop in strength.'), effort: z.enum(SET_EFFORTS).nullable().describe('How the set felt, when the user rated it (#950).'), tag: z.enum(SET_TAGS).nullable().describe('A drop set, or a set taken to failure (#950).'), hr: SetHrSummary })),
+  sets: z.array(z.object({ weight: z.number(), unit: z.string(), reps: z.number().nullable(), done: z.boolean(), warmup: z.boolean(), eased: z.boolean().describe('A lighter set (the user’s choice, or a scheduled lighter week); not a drop in strength.'), effort: z.enum(SET_EFFORTS).nullable().describe('How the set felt, when the user rated it (#950).'), tag: z.enum(SET_TAGS).nullable().describe('A drop set, or a set taken to failure (#950).'), hr: SetHrSummary })),
   /** supersets.md §5: the same number for lifts done as a superset in this session; null when not grouped. */
   group: z.int().min(1).max(SESSION_SUPERSETS_MAX).nullable(),
 });
@@ -290,6 +290,8 @@ export const workoutTools = () => [
           hint: z.object({ type: z.string(), nextWeight: z.number().optional(), unit: z.string().optional(), targetReps: z.number().optional() }).nullable(),
           /** supersets.md §5: the same number for lifts done as a superset; null when not grouped. */
           group: z.int().min(1).max(7).nullable(),
+          /** plan-week-values.md §4: a scheduled lighter week (fewer sets, and for some lifts less weight). */
+          lighter: z.literal(true).optional(),
         })
       ),
     }),
@@ -297,7 +299,7 @@ export const workoutTools = () => [
       const setup = await userPrefs(ctx);
       // gym.md "Imported sessions": "last time" is the latest Nokaru session with the lift, falling back to
       // the latest import only when none has it, so the imports are read on their own, newest first
-      const own = await ctx.read.listAll(SESSION, { fields: ['sequenceNo', 'startedAt', 'sets', 'importedFrom'], where: { importedFrom: null }, orderBy: 'sequenceNo', direction: 'desc', max: 60 });
+      const own = await ctx.read.listAll(SESSION, { fields: ['sequenceNo', 'startedAt', 'sets', 'importedFrom', 'planId', 'planWeekNo'], where: { importedFrom: null }, orderBy: 'sequenceNo', direction: 'desc', max: 60 });
       const imported = await ctx.read.listAll(SESSION, { fields: ['sequenceNo', 'startedAt', 'sets', 'importedFrom'], where: { importedFrom: { $notNull: true } }, orderBy: 'startedAt', direction: 'desc', max: 60 });
       const sessions = [...own, ...imported].sort(latestSessionFirst);
       const gyms = await ctx.read.list(GYM, { fields: ['name', 'equipment'], where: { isDefault: true }, limit: 1 });
@@ -320,6 +322,14 @@ export const workoutTools = () => [
       if (custom) {
         const at = await planPositionOf(ctx, custom);
         const groups = planGroupOf(at.day);
+        // plan-week-values.md §2: a scheduled lighter week (the week past the plan's end reads as its last)
+        const lighterWeek = custom.lighterWeeks.includes(Math.min(at.week, custom.weeks));
+        // §2a: the plan week of the last full session on this plan with the lift (none: today's rule)
+        const lastFullWeekOf = (exercise: string): number | null => {
+          const row = sessions.find((s) => s.planId === custom.documentId && setsOf(s).some((x) => doneId(x) === exercise && x.done && !x.warmup && x.eased !== true));
+          const week = Number(row?.planWeekNo);
+          return Number.isInteger(week) && week >= 1 ? week : null;
+        };
         const exercises = at.day.lifts.map((lift) => {
           const status = equipment?.success ? (canDo(equipment.data, lift.exerciseId) ? 'main' : 'missing') : 'noDefaultGym';
           const sets = setsInWeek(custom, lift, at.week);
@@ -327,21 +337,28 @@ export const workoutTools = () => [
           const last = history[0] ?? null;
           const unit = last?.[0]?.unit ?? defaultUnit;
           let hint: Record<string, unknown> | null = null;
+          // plan-week-values.md §1: this week's reps; §2: the drop only on a scheduled lighter week, for a lift that drops
+          const reps = repsInWeek(custom, lift, at.week);
+          const pct = lighterWeek && dropsOnLighterWeek(lift) ? lighterLoadOf(custom, lift) : null;
+          const fullWeek = lastFullWeekOf(lift.exerciseId);
+          const previous = fullWeek !== null ? repsInWeek(custom, lift, fullWeek) : null;
           if (lift.progression !== 'none') {
             // §6: the plan lift's rep range; `reps` never suggests weight (the body-weight rule)
-            const raw = progressionHint({
+            const raw = progressionHintFor({
               lastSessionSets: last,
               increment: increment(unit),
               previousTopWeight: history[1] ? topWorkingWeight(history[1]) : null,
               load: lift.progression === 'reps' ? 'bodyweight' : exerciseLoad(lift.exerciseId),
-              repRange: { min: lift.repMin, max: lift.repMax },
+              repRange: { min: reps.repMin, max: reps.repMax },
+              ...(previous ? { previousRange: { min: previous.repMin, max: previous.repMax } } : {}),
+              ...(pct !== null ? { lighterPct: pct } : {}),
             });
             const { copyKey: _copyKey, ...hintData } = raw as Record<string, unknown> & { copyKey: string };
             hint = hintData;
             // §6: the plan's start weight, only with no history, in the user's unit
             if (!last && lift.startWeight) hint = { ...hint, nextWeight: Math.round(convertWeight(lift.startWeight.weight, lift.startWeight.unit, defaultUnit) * 10) / 10, unit: defaultUnit };
           }
-          return { slot: null, exercise: lift.exerciseId, status, requiredSets: sets.requiredSets, optionalSets: sets.optionalSets, hint: hint as { type: string } | null, group: groups.get(lift.key) ?? null };
+          return { slot: null, exercise: lift.exerciseId, status, requiredSets: sets.requiredSets, optionalSets: sets.optionalSets, hint: hint as { type: string } | null, group: groups.get(lift.key) ?? null, ...(lighterWeek ? { lighter: true } : {}) };
         });
         // §5: a custom-plan session takes the highest built-in number (1 before any), as a repeat does
         const taken = weekOf(Math.max(1, highest));

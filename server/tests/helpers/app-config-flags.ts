@@ -33,6 +33,7 @@ export const SHIPPED_FLAGS = [
   'myFoods',
   'packagePhoto',
   'pastSetChanges',
+  'planWeekReps',
   'preferences',
   'pushupRung',
   'receiptPhoto',
