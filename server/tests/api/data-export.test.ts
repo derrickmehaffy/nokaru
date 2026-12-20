@@ -152,6 +152,16 @@ describe('POST /api/me/export', () => {
 });
 
 describe('the limits and credentials (export.md §1)', () => {
+  it('#1079: when the response ends the row is already done, so the next export straight after is 200, not 409', async () => {
+    const u = await seedUser('Export Back');
+    expect((await exportOf(u)).status).toBe(200);
+    // No wait: the row must have left running before the last byte reached the client
+    const row = (await q(UID).findOne({ where: { owner: { id: u.id } }, orderBy: { id: 'desc' } })) as { status: string; bytes: number | null };
+    expect(row.status).toBe('done');
+    expect(row.bytes).toBeGreaterThan(0);
+    expect((await exportOf(u)).status).toBe(200);
+  });
+
   it('3 a day, then 429 with retryAfter and Retry-After; one at a time is 409; other query forms are 400', async () => {
     const u = await seedUser('Export Lim');
     for (const query of ['?photos=0', '?photos=true', '?x=1', '?photos=1&x=1']) {

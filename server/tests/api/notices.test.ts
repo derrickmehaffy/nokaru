@@ -1,6 +1,7 @@
 /** GET /api/notices and GET /api/app-config (docs/contracts/notices.md). */
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
 import { as, createUser } from '../helpers/users';
+import { appConfigAnswer } from '../helpers/app-config-flags';
 
 const NOTICE = 'api::notice.notice';
 const HOUR = 60 * 60 * 1000;
@@ -105,14 +106,14 @@ describe('GET /api/app-config', () => {
     const anon = await request().get('/api/app-config');
     expect(anon.status).toBe(200);
     // No public URL in tests: the connector address is null
-    expect(anon.body).toEqual({ minVersionCode: null, myFoods: true, activities: true, gymHrPatch: true, userRecipes: true, recipeImportPhoto: true, recipeImportUrl: true, gymPlates: true, receiptPhoto: true, gpsDistance: true, sessionEffort: true, sleepNights: true, bodyMeasurements: true, gymRepeats: true, easedSets: true, targetsVersion: true, liveCommands: true, amountQuestions: true, stepRampCap: true, eatingDisorderSafe: true, mcpRecipesArea: true, mcpWater: true, mcpRecipes: true, pushupRung: true, liftLibrary: true, voiceControl: true, liveVariant: true, pastSetChanges: true, setsPrecondition: true, trainingPlans: true, claudeFoodChanges: true, preferences: true, liveLiftUnit: true, maintenanceGoal: true, recipeEquipment: true, liftImport: true, dayTags: true, dataExport: true, setupNotes: true, foodProfile: true, supersets: true, packagePhoto: true, setEffort: true, connectorUrl: null });
+    expect(anon.body).toEqual(appConfigAnswer(null));
     expect(anon.headers['cache-control']).toBe('public, max-age=300');
     expect(anon.headers['set-cookie']).toBeUndefined();
     await getStrapi().documents('api::app-config.app-config' as never).create({ data: { minVersionCode: 10200 } } as never);
     for (const token of [member.token, pending.token]) {
       const res = await request().get('/api/app-config').set(as(token));
       expect(res.status).toBe(200);
-      expect(res.body).toEqual({ minVersionCode: 10200, myFoods: true, activities: true, gymHrPatch: true, userRecipes: true, recipeImportPhoto: true, recipeImportUrl: true, gymPlates: true, receiptPhoto: true, gpsDistance: true, sessionEffort: true, sleepNights: true, bodyMeasurements: true, gymRepeats: true, easedSets: true, targetsVersion: true, liveCommands: true, amountQuestions: true, stepRampCap: true, eatingDisorderSafe: true, mcpRecipesArea: true, mcpWater: true, mcpRecipes: true, pushupRung: true, liftLibrary: true, voiceControl: true, liveVariant: true, pastSetChanges: true, setsPrecondition: true, trainingPlans: true, claudeFoodChanges: true, preferences: true, liveLiftUnit: true, maintenanceGoal: true, recipeEquipment: true, liftImport: true, dayTags: true, dataExport: true, setupNotes: true, foodProfile: true, supersets: true, packagePhoto: true, setEffort: true, connectorUrl: null });
+      expect(res.body).toEqual(appConfigAnswer(10200));
       expect(res.headers['cache-control']).toBe('public, max-age=300');
     }
   });
