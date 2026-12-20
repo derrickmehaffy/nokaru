@@ -22,7 +22,7 @@ export const effortCopy = {
   group: (set: string) => `How ${set} felt`,
   tag: { drop: 'Drop set', failure: 'To failure' } as Record<SetTag, string>,
   /** In the review and history: "· hard", "· drop". */
-  short: { easy: 'easy', ok: 'ok', hard: 'hard', drop: 'drop', failure: 'to failure' } as Record<SetEffort | SetTag, string>,
+  short: { easy: 'easy', ok: 'OK', hard: 'hard', drop: 'drop', failure: 'to failure' } as Record<SetEffort | SetTag, string>,
 } as const;
 
 /**
