@@ -17,6 +17,7 @@
  */
 import { and, between, isNull } from 'drizzle-orm';
 import {
+  goalCheckInDecision,
   completeWeeksAt,
   dateOfTrackingDay,
   emaTrend,
@@ -510,4 +511,14 @@ export function assembleInputs(db: Db, a: AssembleArgs): CheckInInputs {
  */
 export function decisionInput(inputs: CheckInInputs): CheckInDecisionInput {
   return { ...inputs.decision, rate: lossRateExact(inputs.lossRate) };
+}
+
+/**
+ * #1049: whether the eating-disorder setting held back the week's offer. `checkInDecision`'s older
+ * types report it as `noOptionLeft`; the goal check-in in lose mode (no `prevTrendKg`, so it decides
+ * exactly as `checkInDecision` does) gives the real reason. The setting's name stays in this file
+ * (foodIdeasGuard.test.ts): it's read from the profile here and passed only to the shared rules.
+ */
+export function edHeldOf(input: CheckInDecisionInput): boolean {
+  return input.eatingDisorderSafe === true && goalCheckInDecision({ ...input, goal: null }).noOfferReason === 'eatingDisorderSafe';
 }

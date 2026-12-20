@@ -14,7 +14,6 @@ import { and, eq, isNull, sql } from 'drizzle-orm';
 import Storage from 'expo-sqlite/kv-store';
 import {
   checkInDecision,
-  goalCheckInDecision,
   computeTargets,
   ifThenReduce,
   lossRate,
@@ -70,8 +69,8 @@ export interface CheckInWeekModel {
   rateShown: LossRateResult;
   decision: CheckInDecision;
   /**
-   * #1049: the eating-disorder setting held back this week's offer (the shared reason
-   * `eatingDisorderSafe`; `checkInDecision`'s older types say `noOptionLeft`). The hero says so calmly.
+   * #1049: the eating-disorder setting held back this week's offer ({@link inputsModule.edHeldOf}).
+   * The hero says so calmly.
    */
   edHeld: boolean;
   ifThen: {
@@ -197,9 +196,7 @@ export function buildCheckInWeek(db: Db, a: CheckInWeekArgs): CheckInWeekModel |
     });
     const input = inputsModule.decisionInput(inputs);
     const decision = checkInDecision(input);
-    // The real reason, from the goal check-in in lose mode (no prevTrendKg, so it decides exactly as
-    // checkInDecision does): only it can say `eatingDisorderSafe`
-    const edHeld = input.eatingDisorderSafe === true && goalCheckInDecision({ ...input, goal: null }).noOfferReason === 'eatingDisorderSafe';
+    const edHeld = inputsModule.edHeldOf(input);
     const n = inputs.week.weekNo;
     const safetyMessage = decision.messages.length > 0;
     const checkInEvent: IfThenEventRecord = safetyMessage ? { week: n, type: 'checkIn', safetyMessage: true } : { week: n, type: 'checkIn' };
