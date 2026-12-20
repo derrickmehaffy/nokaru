@@ -130,6 +130,8 @@ export default {
       setEffort: true,
       // gym.md "Setup notes": a gym's per-lift setup notes, on get_gym and set_setup_note
       setupNotes: true,
+      // plan-week-values.md (#1003): repsByWeek and lighterLoadPct on plans
+      planWeekReps: true,
       // supersets.md (#956): plan and session groups, and the live snapshot's exercises[].group
       supersets: true,
       ...(offContact() || offFakeOn() ? { barcodeLookup: true as const } : {}),
