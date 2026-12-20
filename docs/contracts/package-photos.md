@@ -111,9 +111,15 @@ The figures above are a made-up example.
 - **Cost:** one image costs about $0.0042 a call today (estimator-notes.md). Two images and a
   two-column answer is about **$0.008–0.010** a call, estimated from the image token sizes (each up
   to about 1,600 tokens at the app's 1568 px edge).
-  - **A measured figure** needs a golden-set run against the real model. That spends money and needs
-    the API key, so it waits for an owner-approved run. The server PR adds package cases to the
-    photo golden set, so that run measures it.
+  - **No golden-set run** (the PM, 2026-12-20): it spends money and needs the owner's OK. The
+    server PR adds package cases to the photo golden set **unrun**, ready for an approved run.
+  - **Measured from real use instead, at no extra spend:**
+    - **The ledger:** each package call's usage row gets `kind: "package"`, a new optional
+      `ai-usage` field (null for every other call). Its existing `inputTokens`, `outputTokens` and
+      `costUsd` then give the real cost per call.
+    - **The log:** one info line a call, counts only:
+      `[estimator] package call: model=<model> input=<n> output=<n>`. Never an image, its bytes,
+      the answer or anything read from the photos.
 
 ## 5. Privacy and security
 
