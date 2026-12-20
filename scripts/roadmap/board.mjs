@@ -19,7 +19,7 @@
  *
  * Every write goes through scripts/gh-safe.sh --lane normal; reads call gh directly.
  * NOKARU_REPO overrides the repository (default derrickmehaffy/nokaru).
- * Tested by scripts/roadmap/board.test.mjs.
+ * Tested by scripts/roadmap-board.test.mjs.
  */
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
