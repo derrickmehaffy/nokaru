@@ -149,6 +149,7 @@ describe('app-config and the export (§1, §5)', () => {
     const files = readZip(res.body as Buffer);
     const rows = JSON.parse(files.get('json/pauses.json')!.toString('utf8')) as Array<Record<string, unknown>>;
     expect(rows.map((r) => [r.fromDate, r.toDate])).toEqual([[day(u, 1), day(u, 2)]]);
-    expect(Object.keys(rows[0]).sort()).toEqual(['clientId', 'createdAt', 'documentId', 'fromDate', 'toDate', 'updatedAt']);
+    // The fields every per-user type exports (export/build.ts fieldsOf): no owner, no internal id, no deletedAt
+    expect(Object.keys(rows[0]).sort()).toEqual(['clientId', 'createdAt', 'documentId', 'fromDate', 'publishedAt', 'toDate', 'updatedAt']);
   });
 });
