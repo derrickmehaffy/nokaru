@@ -128,7 +128,7 @@ describe('the screen', () => {
     await waitFor(() => expect(livePauses(db)[0]!.toDate).toBe(TODAY));
     await fireEvent.press(screen.getByRole('button', { name: 'Remove' }));
     await waitFor(() => expect(livePauses(db)).toEqual([]));
-    expect(screen.getByText('No breaks planned.')).toBeOnTheScreen();
+    expect(await screen.findByText('No breaks planned.')).toBeOnTheScreen();
   });
 
   it('says what stops a break and keeps Plan off until it fits', async () => {
