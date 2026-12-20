@@ -1,5 +1,5 @@
 import { Stack, useLocalSearchParams } from 'expo-router';
-import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
+import { act, fireEvent, renderRouter, screen, waitFor, within } from 'expo-router/testing-library';
 import { Text } from 'react-native';
 import type { Profile } from '@nokaru/shared';
 
@@ -9,6 +9,7 @@ import { createMemoryDb, memoryChangeSource } from '@/data/db.memory';
 import { DbProvider } from '@/data/DbProvider';
 import { setDbChangeSource } from '@/data/live';
 import { logWeight } from '@/features/progress/logic';
+import { useAppConfig } from '@/features/appConfig/appConfig';
 import { useNetwork } from '@/state/network';
 import { useProfile } from '@/state/profile';
 import { clearProfilePatch, queueProfilePatch, useProfilePatch } from '@/state/profilePatch';
@@ -183,6 +184,35 @@ describe('Settings › Profile', () => {
     await logWeight(db, { weightKg: 69.8, tz: 'UTC', at: Date.parse('2026-12-08T20:00:00Z') });
     await open();
     await waitFor(() => expect(rowValue('profile-current')).toHaveTextContent('70.4 kg', { exact: false }));
+  });
+
+  it('no goal choice without app-config maintenanceGoal (#958)', async () => {
+    await open();
+    expect(screen.queryByTestId('profile-goal-choice')).toBeNull();
+  });
+
+  it('keep my weight steady: asks first, then sets the centre (the latest weigh-in here) and the goal weight (#958)', async () => {
+    useAppConfig.setState({ maintenanceGoal: true });
+    await logWeight(db, { weightKg: 69.8, tz: 'UTC', at: Date.parse('2026-12-08T08:00:00Z') });
+    await open();
+    await fireEvent.press(screen.getByRole('radio', { name: /^Keep my weight steady/ }));
+    expect(await screen.findByText('Keep your weight steady?')).toBeOnTheScreen();
+    expect(pending()).toBeNull();
+    await fireEvent.press(screen.getByText('Keep it steady'));
+    await waitFor(() => expect(pending()).toMatchObject({ goal: 'maintain', goalWeightKg: 69.8, maintainWeightKg: 69.8 }));
+    useAppConfig.setState({ maintenanceGoal: false });
+  });
+
+  it('in maintain the goal weight row gives way to "Steady around", and losing again asks first (#958)', async () => {
+    useAppConfig.setState({ maintenanceGoal: true });
+    await open({ goal: 'maintain', maintainWeightKg: 61.2, goalWeightKg: 61.2 });
+    expect(screen.queryByTestId('profile-goal')).toBeNull();
+    expect(rowValue('profile-steady-centre')).toHaveTextContent('61.2 kg', { exact: false });
+    await fireEvent.press(screen.getByRole('radio', { name: /^Lose weight/ }));
+    expect(await screen.findByText('Go back to losing weight?')).toBeOnTheScreen();
+    await fireEvent.press(within(screen.getByTestId('profile-to-lose')).getByText('Lose weight'));
+    await waitFor(() => expect(pending()).toMatchObject({ goal: 'lose' }));
+    useAppConfig.setState({ maintenanceGoal: false });
   });
 
   it('has no Save on the starting weight', async () => {

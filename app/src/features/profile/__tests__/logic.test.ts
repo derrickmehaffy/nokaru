@@ -1,4 +1,4 @@
-import { basisChange, heightText, parseGoal, parseHeight, weightText, joinNote } from '../logic';
+import { basisChange, goalSwitchPatch, heightText, parseGoal, parseHeight, steadyCentreKg, weightText, joinNote } from '../logic';
 
 describe('profile logic', () => {
   it('shows a height in the chosen units', () => {
@@ -52,5 +52,18 @@ describe('joinNote', () => {
     expect(joinNote('Saved on this phone.', 'Your calorie target went up.')).toBe('Saved on this phone. Your calorie target went up.');
     expect(joinNote('Saved', null)).toBe('Saved');
     expect(joinNote('Saved')).toBe('Saved');
+  });
+});
+
+describe('goal switch (maintenance.md §1, #958)', () => {
+  it('the centre is the trend, else the latest weigh-in, else the start weight', () => {
+    expect(steadyCentreKg(61.2, 61.9, 64)).toBe(61.2);
+    expect(steadyCentreKg(null, 61.9, 64)).toBe(61.9);
+    expect(steadyCentreKg(null, null, 64)).toBe(64);
+  });
+
+  it('keep steady sets the centre and mirrors it into the goal weight; losing again only switches the goal', () => {
+    expect(goalSwitchPatch('maintain', 61.2)).toEqual({ goal: 'maintain', maintainWeightKg: 61.2, goalWeightKg: 61.2 });
+    expect(goalSwitchPatch('lose', 61.2)).toEqual({ goal: 'lose' });
   });
 });

@@ -30,6 +30,8 @@ export interface RevealInput {
   asOf: string;
   /** 2 when the server stores the version (new users start on it); else 1 (targets-v2.md §5). */
   targetsVersion?: TargetsVersion | null;
+  /** Keep my weight steady (maintenance.md §2): no deficit, and steady wording. */
+  goal?: 'lose' | 'maintain';
 }
 
 export function revealTargets(p: RevealInput): RevealTarget[] {
@@ -43,10 +45,12 @@ export function revealTargets(p: RevealInput): RevealTarget[] {
       activityLevel: 'sedentary',
       goalWeightKg: p.goalWeightKg,
       targetsVersion: p.targetsVersion,
+      goal: p.goal ?? null,
     },
     p.asOf,
   );
-  const floored = targets.tdee - 500 < CALORIE_FLOOR[p.formulaBasis];
+  const steady = p.goal === 'maintain';
+  const floored = (steady ? targets.tdee : targets.tdee - 500) < CALORIE_FLOOR[p.formulaBasis];
   const perWeek = p.units === 'imperial' ? '1 lb' : '0.5 kg';
   return [
     {
@@ -57,7 +61,9 @@ export function revealTargets(p: RevealInput): RevealTarget[] {
       unit: 'kcal a day',
       why: floored
         ? 'The lowest target the app sets. Your trend guides any change from here.'
-        : p.targetsVersion === 2
+        : steady
+          ? 'About what a typical day uses, to keep your weight where it is. From week 4 it follows your real results.'
+          : p.targetsVersion === 2
           ? `An estimated moderate deficit below a typical day, so roughly ${perWeek} a week. The app tunes it after 4 weeks.`
           : `A moderate deficit below a mostly sitting day, so roughly ${perWeek} a week. From week 4 it follows your real results.`,
     },
@@ -67,7 +73,9 @@ export function revealTargets(p: RevealInput): RevealTarget[] {
       label: 'Protein',
       value: String(targets.proteinG),
       unit: 'g protein',
-      why: `Keeps muscle while you lose fat. ${targets.proteinDayG} g counts as a protein day.`,
+      why: steady
+        ? `Helps you keep muscle. ${targets.proteinDayG} g counts as a protein day.`
+        : `Keeps muscle while you lose fat. ${targets.proteinDayG} g counts as a protein day.`,
     },
     {
       key: 'steps',
