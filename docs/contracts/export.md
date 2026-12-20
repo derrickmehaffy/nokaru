@@ -10,26 +10,40 @@ food-profile.md §8.5, both rewritten in this PR).
 
 ## 1. The endpoint
 
-`POST /api/me/export[?photos=1]` (role **Member**).
+`POST /api/me/export` or `POST /api/me/export?photos=1` (role **Member**). These are the only two
+forms: POST only, and `photos` is either absent or `1`. Any other value, or any other query key, is
+400 `ValidationError` with `error.details.code: "invalid_query"`.
 
 - **The app's end-user JWT only.** Every other credential is refused, each with a test:
   - an MCP access token: 401;
   - any later token kind (a home-screen widget's, if one is added): 401;
   - a web session (web-session.md already lists "Data export, once it exists" as refused).
 - **Limits:**
-  - 3 exports a day per user (UTC). Over the limit it's 429 `export_rate_limited` with `retryAfter`
-    in seconds.
-  - One at a time per user (a per-user lock). A second export while one is running is 409
-    `export_in_progress`.
+  - 3 exports a day per user (UTC). Over the limit it's 429 with `error.details.code:
+    "export_rate_limited"` and `error.details.retryAfter` in seconds (also the `Retry-After`
+    header).
+  - One at a time per user (a per-user lock). A second export while one is running is 409 with
+    `error.details.code: "export_in_progress"`.
+  - Every refusal uses the usual error body (`error.status`, `error.name`, `error.message`,
+    `error.details.code`), as the other `/api/me` answers do.
 - **The answer:** `200 application/zip`.
   - Headers: `Content-Disposition: attachment; filename="nokaru-export-YYYY-MM-DD.zip"` (the
     server's UTC date) and `Cache-Control: private, no-store`.
   - It's built in one pass, streamed, reading 500 rows at a time. The server writes it to no disk
     and keeps no copy.
-- **Size limit:** 100 MB uncompressed. Past it the stream stops with a 413 `export_too_large`, sent
-  before any byte when the counts already show the export would be over.
-  - Real accounts are far below this: several years of meals with items is about 10–30 MB before
-    compression.
+- **Size limit:** 100 MB uncompressed.
+  - **Before the first byte:** the server counts each type's rows and estimates the size. An export
+    already over the limit is 413 with `error.details.code: "export_too_large"`.
+  - **While streaming:** no status can follow bytes already sent. A write that would pass the limit,
+    or any failure partway through (a database error, the lock lost), **aborts the connection**
+    without the zip's central directory.
+  - **The app treats a body with no valid end-of-central-directory record as failed** (App 2 checks
+    it before sharing), and says "The export didn't finish. Try again."
+  - Real accounts are far below the limit: several years of meals with items is about 10–30 MB
+    before compression.
+- **How long it takes:** a typical account is under 10 s. The worst case allowed (100 MB, photos
+  on) should be under 120 s. The app sets its own timeout for this call to 180 s, not its 20 s
+  default, and shows progress as an indeterminate spinner.
 - **The audit row:** one per export, holding the user, the time, the row count of each file, the
   total bytes and the status. It never holds contents, and nothing about an export is logged
   besides counts.
@@ -45,11 +59,11 @@ food-profile.md §8.5, both rewritten in this PR).
 | `manifest.json` | `exportVersion`, `createdAt`, the server version, each file with its row count, and `excluded` (§3) |
 | `README.txt` | Plain words: what each file is, the units, what's left out and where it lives, and that **the file holds your health data, so share it with care** |
 | `json/<type>.json` | One per per-user type (`PER_USER_UIDS`): every **live** row (no tombstones), in the sync API's shape (the shared entity schemas, `documentId`, timestamps, Claude's markers) |
-| `json/profile.json` | Every profile field the app reads (`PROFILE_READ_FIELDS`), described below |
+| `json/profile.json` | Exactly `PROFILE_READ_FIELDS` (lib/profile.ts), described below; a test pins the key list |
 | `json/food-profile.json` | Exactly what `GET /api/me/food-profile` answers, or `null` when there's none |
 | `json/claude.json` | The connections and Claude's changes, described below |
 | `csv/*.csv` | For spreadsheets, described below |
-| `photos/meals/<documentId>.jpg` | Only with `?photos=1`: the owner's own 512 px meal thumbnails |
+| `photos/meals/<documentId>.jpg` | Only with `?photos=1`: the owner's own 512 px meal thumbnails (`meal-photo`, the only photos the server keeps) |
 
 ### `json/profile.json`
 It holds:
@@ -57,8 +71,9 @@ It holds:
 - favourite and hidden recipes;
 - the start and goal weights;
 - the eating-disorder setting (Security: it's the user's own data, even though it's never on the
-  connector). The README labels it neutrally, as the privacy page does: "the setting that hides
-  some food features".
+  connector). In the file its key is the neutral **`hideSomeFoodFeatures`**, and the README labels
+  it as the privacy page does ("the setting that hides some food features") and says it's the
+  API's `eatingDisorderSafe` (Security's nit on #1029). It's the only renamed key.
 
 ### `json/claude.json`
 - **Connections:** client host, connector, areas and levels, created and revoked.
@@ -89,9 +104,14 @@ Each entry has a key and a plain reason:
   - the phone's own settings.
 
   The reason says "kept only on your phone". An app-side extras file is the follow-up #1028.
+- **`meal_photos`:** the meal thumbnails (`meal-photo`), when the export wasn't asked for with
+  `?photos=1`. The reason says "only when you ask for them".
 - **`not_yours`:** the shared recipe library and the food cache. These aren't the user's records.
-- **`service_records`:** the AI usage ledger, the sign-in and session rows, rate limits and audit
-  rows. These are records of the service, not of what the user logged.
+- **`service_records`:** records of the service, not of what the user logged:
+  - the AI usage ledger;
+  - the sign-in and session rows;
+  - rate limits and audit rows;
+  - Claude's two-minute confirm tokens (`mcp-confirm`, hashes only).
 
 ## 4. Gating, the app and privacy
 
@@ -112,9 +132,13 @@ Each entry has a key and a plain reason:
 
 ## 5. Tests (the server PR)
 
-1. **Coverage:** every `PER_USER_UIDS` type is in the export list or in §3's exclusion list, so a new
-   type fails the test until it's placed. The same holds for `OWNED_UIDS` beyond the per-user
-   types.
+1. **Coverage:** every `OWNED_UIDS` type is placed, so a new one fails the test until it is:
+   - the per-user types, in `json/`;
+   - `food-profile`, in `json/food-profile.json`;
+   - `mcp-change`, in `json/claude.json`;
+   - `meal-photo`, in `photos/` with `?photos=1` and `excluded.meal_photos` without;
+   - the live types, in `excluded.live_gym`;
+   - `mcp-confirm`, in `excluded.service_records`.
 2. **The right rows:**
    - another user's rows are never present;
    - tombstones are left out;
@@ -130,7 +154,9 @@ Each entry has a key and a plain reason:
 4. **Limits:**
    - the end-user JWT only (an MCP token and a web session each refused, and any other token kind);
    - 3 a day, one at a time;
-   - 413 past the cap;
+   - 413 before the first byte past the cap, and **a mid-stream overrun aborts with no central
+     directory** (a test forces a small cap and checks the body has no valid end record);
+   - `?photos=` with any value but `1`, or another query key, is 400 `invalid_query`;
    - `no-store`;
    - an audit row with counts only.
 5. **The zip:**
@@ -160,6 +186,7 @@ Each of these contracts says its data is "in the export". This contract is that 
 - [gym-repeats.md](gym-repeats.md) (repeat fields);
 - [eased-sets.md](eased-sets.md) (`eased`, `sore` skips);
 - [mcp-live-gym.md](mcp-live-gym.md) §9 (**not** exported: transient, §3 above);
+- [training-plans.md](training-plans.md) §2 (the "app-export contract list" there is this contract);
 - [my-foods.md](my-foods.md) §4 (rewritten: server-built);
 - [food-profile.md](food-profile.md) §8.5 (rewritten: included, from `GET`).
 
