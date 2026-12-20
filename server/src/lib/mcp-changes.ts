@@ -5,7 +5,7 @@ import { MARKED_UIDS, type MarkedUid } from './mcp-marker';
 import { PUSHUP_RUNG_CHANGE, SETUP_NOTE_CHANGE, pushupRungLock } from './mcp-write';
 import { isLiftId } from '../shared/gym/lift-ids';
 import { RECIPE_LIST_CHANGE, recipeListItem, recipeListState, recipeListUndoable, undoRecipeListed, withRecipeListLock } from './mcp-recipe-lists';
-import { PUSHUP_RUNGS } from '../shared/schemas';
+import { PUSHUP_RUNGS, pruneSupersets } from '../shared/schemas';
 import { GYM_ROW_LOCK, acquireLocalLock, rowLockKey, sharedLockInTransaction } from './owner-lock';
 import { pastSetUserLock, setsFingerprint, type PastSetTouched } from './mcp-past-sets';
 
@@ -540,7 +540,9 @@ async function undoPastSet(strapi: Core.Strapi, userId: number, where: Record<st
       const current = (Array.isArray(session.sets) ? session.sets : []) as Array<Record<string, unknown> | null>;
       const restored = keepHeartRates(before, current, touchedOf(row.snapshot));
       // gym.md `setsRev`: the undo changes the sets, so it moves the revision too
-      const updated = await strapi.documents(SESSION as never).update({ documentId: session.documentId, data: { sets: restored, setsRev: (Number(session.setsRev) || 0) + 1 } as never });
+      // supersets.md §3: the groups from before the edit come back with its sets (an edit that pruned one restores it)
+      const groups = row.snapshot && 'supersets' in row.snapshot ? { supersets: pruneSupersets(row.snapshot.supersets, restored as Array<Record<string, unknown>>) } : {};
+      const updated = await strapi.documents(SESSION as never).update({ documentId: session.documentId, data: { sets: restored, setsRev: (Number(session.setsRev) || 0) + 1, ...groups } as never });
       if (!updated) throw new UndoRefused('not_found');
       await strapi.db.query(CHANGE).update({ where: { id: row.id }, data: { undoneAt: now } });
       await strapi

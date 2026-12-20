@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { PlanLift, isPlanLift, nextPlanDay, setsInWeek, type PlanDay, type PlanPosition } from '../shared/gym';
+import { PLAN_SUPERSETS_MAX, PlanLift, PlanSuperset, isPlanLift, nextPlanDay, planGroupOf, setsInWeek, type PlanDay, type PlanPosition } from '../shared/gym';
 import { WorkoutSet } from '../shared/schemas';
 import { userText, type Ctx } from './common';
 
@@ -39,7 +39,9 @@ function daysOf(raw: unknown): PlanDay[] {
       return lift.success && isPlanLift(lift.data.exerciseId) ? [lift.data] : [];
     });
     if (lifts.length === 0) return [];
-    return [{ key: day.key, name: userText(day.name, 40) ?? '', lifts, warmupMin: Number(day.warmupMin) || 0, finisherMin: Number(day.finisherMin) || 0 }];
+    // supersets.md §5: groups re-parsed too; planGroupOf keeps only those valid on the lifts kept
+    const groups = z.array(PlanSuperset).max(PLAN_SUPERSETS_MAX).safeParse(day.supersets ?? []);
+    return [{ key: day.key, name: userText(day.name, 40) ?? '', lifts, warmupMin: Number(day.warmupMin) || 0, finisherMin: Number(day.finisherMin) || 0, supersets: groups.success ? groups.data : [] }];
   });
 }
 
@@ -72,8 +74,11 @@ export async function planPositionOf(ctx: Ctx, plan: ReadPlan): Promise<PlanPosi
 }
 
 /** A plan day's lifts for a week, as the connector shows them: library ids, sets and the rep range. */
-export const dayLifts = (plan: ReadPlan, day: PlanDay, week: number) =>
-  day.lifts.map((l) => {
+export const dayLifts = (plan: ReadPlan, day: PlanDay, week: number) => {
+  const groups = planGroupOf(day);
+  return day.lifts.map((l) => {
     const sets = setsInWeek(plan, l, week);
-    return { exercise: l.exerciseId, sets: sets.requiredSets, optionalSets: sets.optionalSets, repMin: l.repMin, repMax: l.repMax };
+    // supersets.md §5 (Security on #1056): a number the server builds, 1–7, or null
+    return { exercise: l.exerciseId, sets: sets.requiredSets, optionalSets: sets.optionalSets, repMin: l.repMin, repMax: l.repMax, group: groups.get(l.key) ?? null };
   });
+};

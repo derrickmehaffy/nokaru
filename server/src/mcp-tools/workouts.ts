@@ -1,11 +1,11 @@
 import { z } from 'zod';
 
-import { EXERCISE_LIBRARY, EquipmentProfile, SLOTS, canDo, exerciseLoad, isCatalogLift, normalSessions, progressionHint, selectExercise, sessionKind, setsFor, setsInWeek, slotOf, topWorkingWeight, weekOf, type LoggedSet, type WeightUnit } from '../shared/gym';
+import { EXERCISE_LIBRARY, EquipmentProfile, SLOTS, canDo, exerciseLoad, isCatalogLift, normalSessions, progressionHint, planGroupOf, selectExercise, sessionKind, setsFor, setsInWeek, slotOf, topWorkingWeight, weekOf, type LoggedSet, type WeightUnit } from '../shared/gym';
 import { activePlanOf, planPositionOf } from './plans';
 import { kgToLb, lbToKg } from '../shared/units';
 
 const convertWeight = (weight: number, from: WeightUnit, to: WeightUnit): number => (from === to ? weight : to === 'lb' ? kgToLb(weight) : lbToKg(weight));
-import { ActivityEnrichment, ActivityType, CardioBlock, DistanceSource, ROUTINE_NAME_MAX, SET_EFFORTS, SET_TAGS, SessionEffort, WorkoutSet } from '../shared/schemas';
+import { ActivityEnrichment, ActivityType, CardioBlock, DistanceSource, ROUTINE_NAME_MAX, SESSION_SUPERSETS_MAX, SET_EFFORTS, SET_TAGS, SessionEffort, WorkoutSet, pruneSupersets, supersetGroupOf } from '../shared/schemas';
 import { LocalDateArg, NO_DIAGNOSIS, READ_SCOPE, TEXT_NOTE, daysBetween, granted, isExerciseSlug, userPrefs, userText, type Ctx } from './common';
 
 const SESSION = 'api::workout-session.workout-session';
@@ -16,7 +16,7 @@ export const ACTIVITY_FIELDS = ['localDate', 'type', 'startedAt', 'endedAt', 'mo
 /** At most this many activities on a `list_workouts` answer (its first page). */
 export const MAX_LISTED_ACTIVITIES = 100;
 /** The session fields the connector reads (`startedAt` only to order sessions that share a sequenceNo; never in a tool's output). Never `slots` or `somethingHurt` (health data, not on the connector until M7). */
-export const SESSION_FIELDS = ['documentId', 'planId', 'localDate', 'sequenceNo', 'startedAt', 'planWeek', 'sets', 'cardio', 'effort', 'notes', 'enrichment', 'repeatOf', 'routineId', 'routineName', 'importedFrom'];
+export const SESSION_FIELDS = ['documentId', 'planId', 'localDate', 'sequenceNo', 'startedAt', 'planWeek', 'sets', 'cardio', 'effort', 'notes', 'enrichment', 'repeatOf', 'routineId', 'routineName', 'importedFrom', 'supersets'];
 
 /**
  * Latest session first: the highest sequenceNo, and among sessions that share one (a repeat of the
@@ -140,19 +140,23 @@ export const ExerciseSummary = z.object({
   userExercise: z.string().nullable(),
   slot: z.string().nullable(),
   sets: z.array(z.object({ weight: z.number(), unit: z.string(), reps: z.number().nullable(), done: z.boolean(), warmup: z.boolean(), eased: z.boolean().describe('A lighter set the user chose; not a drop in strength.'), effort: z.enum(SET_EFFORTS).nullable().describe('How the set felt, when the user rated it (#950).'), tag: z.enum(SET_TAGS).nullable().describe('A drop set, or a set taken to failure (#950).'), hr: SetHrSummary })),
+  /** supersets.md §5: the same number for lifts done as a superset in this session; null when not grouped. */
+  group: z.int().min(1).max(SESSION_SUPERSETS_MAX).nullable(),
 });
 
 /**
  * An exercise's summary from its sets (in order): `id` is the lift done. SEC-035: the sets are
  * re-parsed, and one that isn't valid is left out.
  */
-export function exerciseSummary(id: string, sets: unknown[]): z.infer<typeof ExerciseSummary> {
+export function exerciseSummary(id: string, sets: unknown[], groups: ReadonlyMap<string, number> = new Map()): z.infer<typeof ExerciseSummary> {
   const parsed = setsOf({ sets });
   return {
     exercise: inLibrary(id) ? id : null,
     userExercise: inLibrary(id) ? null : id,
     slot: parsed[0] ? slotOfSet(parsed[0]) : null,
     sets: parsed.map((s) => ({ weight: s.weight, unit: s.unit, reps: s.reps, done: s.done, warmup: s.warmup, eased: s.eased === true, effort: setEffortOf(s.effort), tag: tagOf(s.tag), hr: s.hr ? { avg: s.hr.avg ?? null, max: s.hr.max ?? null, recoveryDrop: s.hr.recoveryDrop ?? null } : null })),
+    // supersets.md §5 (Security on #1056): built here from the pruned groups by the set's exerciseId, never echoed
+    group: (parsed[0] && groups.get(parsed[0].exerciseId)) ?? null,
   };
 }
 
@@ -199,12 +203,14 @@ export function sessionSummary(row: Record<string, unknown>, sources: ReadonlyMa
     byExercise.set(id, [...(byExercise.get(id) ?? []), s]);
   }
   const cardio = cardioOf(row);
+  // supersets.md §5: the stored groups, pruned against the sets (SEC-035: anything invalid is dropped)
+  const groups = supersetGroupOf(pruneSupersets(row.supersets, setsOf(row)));
   return {
     sessionId: String(row.documentId),
     date: row.localDate as string,
     sequenceNo: Number(row.sequenceNo),
     planWeek: Number(row.planWeek),
-    exercises: [...byExercise].map(([id, sets]) => exerciseSummary(id, sets)),
+    exercises: [...byExercise].map(([id, sets]) => exerciseSummary(id, sets, groups)),
     cardio: cardio.map((c) => ({ kind: c.kind, minutes: c.minutes, inclinePct: c.inclinePct ?? null, speed: c.speed ?? null, enrichment: enrichmentOf(c.enrichment) })),
     effort: effortOf(row.effort),
     userNote: userText(row.notes),
@@ -282,6 +288,8 @@ export const workoutTools = () => [
           requiredSets: z.number().nullable(),
           optionalSets: z.number().nullable(),
           hint: z.object({ type: z.string(), nextWeight: z.number().optional(), unit: z.string().optional(), targetReps: z.number().optional() }).nullable(),
+          /** supersets.md §5: the same number for lifts done as a superset; null when not grouped. */
+          group: z.int().min(1).max(7).nullable(),
         })
       ),
     }),
@@ -311,6 +319,7 @@ export const workoutTools = () => [
       const custom = await activePlanOf(ctx);
       if (custom) {
         const at = await planPositionOf(ctx, custom);
+        const groups = planGroupOf(at.day);
         const exercises = at.day.lifts.map((lift) => {
           const status = equipment?.success ? (canDo(equipment.data, lift.exerciseId) ? 'main' : 'missing') : 'noDefaultGym';
           const sets = setsInWeek(custom, lift, at.week);
@@ -332,7 +341,7 @@ export const workoutTools = () => [
             // §6: the plan's start weight, only with no history, in the user's unit
             if (!last && lift.startWeight) hint = { ...hint, nextWeight: Math.round(convertWeight(lift.startWeight.weight, lift.startWeight.unit, defaultUnit) * 10) / 10, unit: defaultUnit };
           }
-          return { slot: null, exercise: lift.exerciseId, status, requiredSets: sets.requiredSets, optionalSets: sets.optionalSets, hint: hint as { type: string } | null };
+          return { slot: null, exercise: lift.exerciseId, status, requiredSets: sets.requiredSets, optionalSets: sets.optionalSets, hint: hint as { type: string } | null, group: groups.get(lift.key) ?? null };
         });
         // §5: a custom-plan session takes the highest built-in number (1 before any), as a repeat does
         const taken = weekOf(Math.max(1, highest));
@@ -353,7 +362,7 @@ export const workoutTools = () => [
         // SEC-036: only a library lift; a swap outside it reads as none (the slot itself without a gym)
         const lastUsed = usedHere && inLibrary(doneId(usedHere)) ? doneId(usedHere) : null;
         const selection = equipment?.success ? selectExercise({ equipment: equipment.data, slot, lastUsed }) : { exercise: lastUsed ?? slot, status: 'noDefaultGym' as const };
-        if (!selection.exercise) return { slot, exercise: null, status: selection.status, requiredSets: null, optionalSets: null, hint: null };
+        if (!selection.exercise) return { slot, exercise: null, status: selection.status, requiredSets: null, optionalSets: null, hint: null, group: null };
         const exercise = selection.exercise;
         const sets = setsFor({ planWeek: week.planWeek, exercise, lighterWeek: false });
         // eased-sets.md §3: "last time" is the last session with a completed working set that isn't
@@ -367,7 +376,8 @@ export const workoutTools = () => [
           previousTopWeight: history[1] ? topWorkingWeight(history[1]) : null,
         });
         const { copyKey: _copyKey, ...hintData } = hint as Record<string, unknown> & { copyKey: string };
-        return { slot, exercise, status: selection.status, requiredSets: sets.requiredSets, optionalSets: sets.optionalSets, hint: hintData as { type: string } };
+        // supersets.md §3: the built-in plan is never grouped
+        return { slot, exercise, status: selection.status, requiredSets: sets.requiredSets, optionalSets: sets.optionalSets, hint: hintData as { type: string }, group: null };
       });
       return { sequenceNo: next, planWeek: week.planWeek, slotInWeek: week.slotInWeek, beyondPlan: week.beyondPlan, gymName: gym ? userText(gym.name, 100) : null, exercises };
     },

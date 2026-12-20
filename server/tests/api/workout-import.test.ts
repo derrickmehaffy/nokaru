@@ -67,6 +67,8 @@ describe('POST /api/workout-sessions/import', () => {
       [{ importedFrom: null }, 'importedFrom'],
       [{ gymId: 'abc123' }, 'gymId'],
       [{ repeatOf: randomUUID() }, 'repeatOf'],
+      // supersets.md §3 (QA 3 on #1061): an import carries no groups
+      [{ supersets: [{ exerciseIds: ['leg-press', 'chest-press'] }] }, 'supersets'],
       [{ localDate: '2009-12-31', startedAt: '2009-12-31T09:00:00.000Z', endedAt: null }, 'localDate'],
       [{ sets: [{ exerciseId: 'Bench Press (Barbell)', swapId: null, setIndex: 0, warmup: false, weight: 90, unit: 'lb', reps: 8, done: true }] }, 'sets'],
       [{ sets: [{ exerciseId: 'leg-press', swapId: 'not a lift', setIndex: 0, warmup: false, weight: 90, unit: 'lb', reps: 8, done: true }] }, 'sets'],
