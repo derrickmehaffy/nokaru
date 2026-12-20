@@ -56,6 +56,7 @@ describe('fields (export.md §2: the sync API’s shape)', () => {
     }
     expect(fieldsOf(getStrapi(), MEAL)).not.toContain('removedItems');
     expect(fieldsOf(getStrapi(), MEAL)).not.toContain('fromLeftoverId');
+    expect(fieldsOf(getStrapi(), 'api::user-recipe.user-recipe')).not.toContain('estimateKey');
   });
 });
 
