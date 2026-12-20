@@ -150,6 +150,9 @@ describe('consent: a plain connect (§2)', () => {
       hurt_reports: 'none',
       foods: 'none',
       body: 'none',
+      // day-tags.md §4: health areas, none until their own switch
+      day_tags: 'none',
+      sensitive_tags: 'none',
     });
   });
 

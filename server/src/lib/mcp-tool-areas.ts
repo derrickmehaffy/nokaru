@@ -14,7 +14,7 @@ type Need = { all?: Area[]; any?: Area[]; write?: Area[] };
  * Every tool is listed whatever the levels; one missing here is refused for every grant.
  */
 export const TOOL_AREAS: Record<string, Need & { onGym?: Need }> = {
-  get_today: { any: ['meals', 'targets', 'weights', 'gym', 'days_off', 'steps'] },
+  get_today: { any: ['meals', 'targets', 'weights', 'gym', 'days_off', 'steps', 'day_tags', 'sensitive_tags'] },
   get_days: { any: ['meals', 'targets', 'days_off', 'steps'] },
   list_meals: { all: ['meals'] },
   get_targets: { all: ['targets'] },
@@ -24,6 +24,10 @@ export const TOOL_AREAS: Record<string, Need & { onGym?: Need }> = {
   get_gym: { all: ['gym'] },
   log_weight: { write: ['weights'] },
   mark_day_off: { write: ['days_off'] },
+  // day-tags.md §4: either tag area reads (the rows are filtered to its keys); writes are neutral only
+  get_day_tags: { any: ['day_tags', 'sensitive_tags'] },
+  tag_day: { write: ['day_tags'] },
+  untag_day: { write: ['day_tags'] },
   log_meal: { write: ['meals'] },
   update_meal: { write: ['meals'] },
   delete_meal: { write: ['meals'] },

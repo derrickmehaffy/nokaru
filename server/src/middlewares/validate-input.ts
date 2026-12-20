@@ -7,7 +7,7 @@ import { RECORD_DATE_FIELDS, dateWindow, inDateWindow } from '../lib/date-window
 import { GYM_ROW_LOCK, acquireLocalLock, rowLockKey, sharedLockInTransaction } from '../lib/owner-lock';
 import { verifiedNotes } from '../lib/food-memory';
 import { labelRows, limitAmountGuesses, mergeItems, nutrientsOffLabel, removedAfter, tidyItem, type Item, type PerServing } from '../lib/item-merge';
-import { GymPlates, sortedPlates, UserRecipeInput, ActivitySessionInput, WorkoutSessionPatches, activityIssues, MyFoodInput, CheckInInput, Correction, DailyStepsInput, WaterEntryInput, DayOffInput, IsoDateTime, MealEntryInput, SavedMealInput, WeightEntryInput, WorkoutSessionInput, GymInput, SleepNightInput, sleepIssues, BodyMeasurementInput, bodyIssues, KeptLiftInput, sessionRepeatIssues, USER_RECIPE_LIMITS } from '../shared/schemas';
+import { GymPlates, sortedPlates, UserRecipeInput, ActivitySessionInput, WorkoutSessionPatches, activityIssues, MyFoodInput, CheckInInput, Correction, DailyStepsInput, WaterEntryInput, DayOffInput, DayTagInput, IsoDateTime, MealEntryInput, SavedMealInput, WeightEntryInput, WorkoutSessionInput, GymInput, SleepNightInput, sleepIssues, BodyMeasurementInput, bodyIssues, KeptLiftInput, sessionRepeatIssues, USER_RECIPE_LIMITS } from '../shared/schemas';
 import { PLAN_CONTENT_FIELDS, TrainingPlanFieldsSchema, planIssues } from '../shared/gym/plans';
 import { plainText } from '../services/off';
 
@@ -17,6 +17,7 @@ const INPUTS: Record<string, z.ZodObject> = {
   'api::weight-entry.weight-entry': WeightEntryInput,
   'api::saved-meal.saved-meal': SavedMealInput,
   'api::day-off.day-off': DayOffInput,
+  'api::day-tag.day-tag': DayTagInput,
   'api::sleep-night.sleep-night': SleepNightInput,
   'api::body-measurement.body-measurement': BodyMeasurementInput,
   'api::kept-lift.kept-lift': KeptLiftInput,
@@ -51,6 +52,9 @@ const checkSleep = (row: Record<string, unknown>) => {
   const [issue] = sleepIssues(row);
   if (issue) refuse(issue.code, issue.path[0], issue.message);
 };
+const DAY_TAG = 'api::day-tag.day-tag';
+/** day-tags.md §2: the date and key are fixed at create; untagging is a tombstone. */
+const DAY_TAG_FIXED = ['localDate', 'tag'] as const;
 const BODY = 'api::body-measurement.body-measurement';
 /** The body fields its cross-field rules read (body-measurements.md §1). */
 const BODY_RULE_FIELDS = ['localDate', 'measuredAt', 'waistCm', 'hipsCm', 'chestCm', 'armCm', 'thighCm', 'armSide'] as const;
@@ -539,6 +543,12 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
           body.data = kept;
           await next();
         });
+      }
+      // day-tags.md §2: a PUT may resend the stored date and key, never change them
+      if (config.uid === DAY_TAG && DAY_TAG_FIXED.some((key) => sent.has(key))) {
+        const stored = await ownRow(ctx, [...DAY_TAG_FIXED]);
+        const moved = stored ? DAY_TAG_FIXED.find((key) => sent.has(key) && kept[key] !== stored[key]) : undefined;
+        if (moved) refuse('day_tag_fixed', moved, 'Fixed at create');
       }
       // sleep.md §1: the rules across fields, on the row as it will be stored
       if (config.uid === SLEEP && SLEEP_RULE_FIELDS.some((key) => sent.has(key))) {

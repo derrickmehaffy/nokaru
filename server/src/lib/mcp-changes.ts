@@ -33,6 +33,7 @@ const UID_OF: Record<string, MarkedUid> = {
   recipe: 'api::user-recipe.user-recipe',
   saved_meal: 'api::saved-meal.saved-meal',
   my_food: 'api::my-food.my-food',
+  day_tag: 'api::day-tag.day-tag',
 };
 
 /**
@@ -62,7 +63,7 @@ async function grantsReading(strapi: Core.Strapi, userId: number): Promise<Recor
  * with `include=recipes` (mcp-recipes.md §4).
  */
 const ENTRY_TYPES = ['meal', 'weight', 'day_off'];
-type ChangeType = 'meal' | 'weight' | 'day_off' | 'water' | 'recipe' | 'saved_meal' | 'my_food';
+type ChangeType = 'meal' | 'weight' | 'day_off' | 'water' | 'recipe' | 'saved_meal' | 'my_food' | 'day_tag';
 
 /** A row of the change log, as stored. */
 type ChangeRow = {
@@ -268,7 +269,7 @@ const itemOf = (row: ChangeRow, entryUpdatedAt: string | Date | undefined): Chan
 export async function listChanges(
   strapi: Core.Strapi,
   userId: number,
-  opts: { before?: unknown; limit?: unknown; gym?: boolean; water?: boolean; recipes?: boolean; pushupRung?: boolean; workoutSets?: boolean; savedMeals?: boolean; myFoods?: boolean; setupNotes?: boolean },
+  opts: { before?: unknown; limit?: unknown; gym?: boolean; water?: boolean; recipes?: boolean; pushupRung?: boolean; workoutSets?: boolean; savedMeals?: boolean; myFoods?: boolean; dayTags?: boolean; setupNotes?: boolean },
   now = new Date()
 ): Promise<{ changes: Array<ChangeItem | GymChangeItem>; nextBefore: number | null }> {
   const before = typeof opts.before === 'string' && /^[1-9]\d{0,15}$/.test(opts.before) ? Number(opts.before) : null;
@@ -295,6 +296,8 @@ export async function listChanges(
               ...(opts.pushupRung === true ? [PUSHUP_RUNG_CHANGE] : []),
               // mcp-past-sets.md §4: only with `include=workout_sets`
               ...(opts.workoutSets === true ? [PAST_SET_CHANGE] : []),
+              // day-tags.md §4: only with `include=day_tags`
+              ...(opts.dayTags === true ? ['day_tag'] : []),
               // gym.md "Setup notes": only with `include=setup_notes`
               ...(opts.setupNotes === true ? [SETUP_NOTE_CHANGE] : []),
             ],
@@ -342,6 +345,8 @@ const RESTORED: Record<MarkedUid, readonly string[]> = {
   'api::meal-entry.meal-entry': ['calories', 'proteinG', 'description', 'slot', 'eatenAt', 'localDate', 'estimateExact', 'deletedAt', 'lastEditedBy', 'byClient', 'items'],
   'api::weight-entry.weight-entry': ['deletedAt', 'lastEditedBy', 'byClient'],
   'api::day-off.day-off': ['deletedAt', 'lastEditedBy', 'byClient'],
+  // day-tags.md §4: an untag's undo brings the row back (the live-key rule runs again)
+  'api::day-tag.day-tag': ['deletedAt', 'lastEditedBy', 'byClient'],
   'api::water-entry.water-entry': ['deletedAt', 'lastEditedBy', 'byClient'],
   // mcp-food-tools.md §5: the fields Claude's writes change (lib/mcp-food-write.ts snapshots them)
   'api::saved-meal.saved-meal': ['name', 'description', 'items', 'calories', 'proteinG', 'deletedAt', 'lastEditedBy', 'byClient'],

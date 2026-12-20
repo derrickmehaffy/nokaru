@@ -35,7 +35,7 @@ admin-only: `POST`, `PUT` and `DELETE` are refused (403) for everyone on the API
 - **`items` holds at most 50** entries (`MAX_ITEMS`) on meal entries and saved meals.
 - **Dates are bounded.** A record's own date, `localDate` (or a check-in's `weekOf`), on every
   per-user type that has one (meals, weights, days off, workouts, check-ins, steps, water, sleep,
-  body measurements, activities), must be within **one calendar year of the server's UTC today, plus 2 days** of time-zone slack,
+  body measurements, activities, day tags), must be within **one calendar year of the server's UTC today, plus 2 days** of time-zone slack,
   whenever it is **set**: on a create, or on an update that changes it. Outside that is **400**
   `ValidationError` with `error.details.code: "date_out_of_range"` (and an issue on the field), which
   the app treats as non-retryable. Edits and tombstones of existing older rows always work. Other

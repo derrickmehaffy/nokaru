@@ -116,6 +116,8 @@ export default {
       preferences: true,
       // mcp-live-gym.md §2a: the live snapshot may carry each lift's own unit
       liveLiftUnit: true,
+      // day-tags.md §5: /api/day-tags, the two tag areas and `include=day_tags` on Claude's changes
+      dayTags: true,
       // gym.md "Setup notes": a gym's per-lift setup notes, on get_gym and set_setup_note
       setupNotes: true,
       ...(offContact() || offFakeOn() ? { barcodeLookup: true as const } : {}),

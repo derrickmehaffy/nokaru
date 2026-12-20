@@ -49,6 +49,7 @@
         "workout_set",
         "saved_meal",
         "my_food",
+        "day_tag",
         "setup_note"
       ],
       "required": true

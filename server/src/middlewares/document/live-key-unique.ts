@@ -18,7 +18,17 @@ export const LIVE_KEYS = {
   'api::sleep-night.sleep-night': 'localDate',
   // body-measurements.md §1: one row per day measured
   'api::body-measurement.body-measurement': 'localDate',
+  // day-tags.md §2: one live row per date **and** tag (the date is the scope below)
+  'api::day-tag.day-tag': 'tag',
 } as const;
+
+/**
+ * Fields that scope a type's key: the key is unique per owner **and** these values. A day tag is
+ * unique per (localDate, tag), so the same tag on another date, or another tag on the same date, is fine.
+ */
+export const LIVE_KEY_SCOPE: Partial<Record<keyof typeof LIVE_KEYS, readonly string[]>> = {
+  'api::day-tag.day-tag': ['localDate'],
+};
 
 type KeyedUid = keyof typeof LIVE_KEYS;
 const isKeyed = (uid: string): uid is KeyedUid => uid in LIVE_KEYS;
@@ -48,6 +58,8 @@ export const liveKeyUniqueMiddleware =
     const data = context.params.data;
     if (!data) return next();
     const field = LIVE_KEYS[uid];
+    const scopeFields = LIVE_KEY_SCOPE[uid] ?? [];
+    let scope: Record<string, unknown> = {};
 
     let ownerId: number | null = null;
     let key: unknown;
@@ -55,6 +67,7 @@ export const liveKeyUniqueMiddleware =
     if (action === 'create') {
       if (present(data.deletedAt)) return next();
       key = data[field];
+      scope = Object.fromEntries(scopeFields.map((f) => [f, data[f]]));
       const set = (data.owner as { set?: Array<{ documentId?: string }> } | undefined)?.set?.[0]?.documentId;
       if (set) {
         const user = (await strapi.db.query('plugin::end-users.user').findOne({ where: { documentId: set }, select: ['id'] })) as {
@@ -66,21 +79,22 @@ export const liveKeyUniqueMiddleware =
       self = context.params.documentId;
       if (!self) return next();
       // Only an update that sends the key or deletedAt can make a row collide
-      if (!(field in data) && !('deletedAt' in data)) return next();
+      if (!(field in data) && !('deletedAt' in data) && !scopeFields.some((f) => f in data)) return next();
       const row = (await strapi.db.query(uid).findOne({
         where: { documentId: self },
-        select: ['documentId', field, 'deletedAt'],
+        select: ['documentId', field, 'deletedAt', ...scopeFields],
         populate: { owner: { select: ['id'] } },
       })) as Row | null;
       if (!row) return next();
       const willBeLive = !present('deletedAt' in data ? data.deletedAt : row.deletedAt);
       if (!willBeLive) return next();
       key = field in data ? data[field] : row[field];
-      // Already live with this key (a resend of the same values): nothing new to collide with
-      if (!present(row.deletedAt) && key === row[field]) return next();
+      scope = Object.fromEntries(scopeFields.map((f) => [f, f in data ? data[f] : row[f]]));
+      // Already live with this key and scope (a resend of the same values): nothing new to collide with
+      if (!present(row.deletedAt) && key === row[field] && scopeFields.every((f) => scope[f] === row[f])) return next();
       ownerId = row.owner?.id ?? null;
     }
-    if (ownerId === null || !present(key)) return next();
+    if (ownerId === null || !present(key) || !Object.values(scope).every(present)) return next();
 
     const owner = ownerId;
     const release = await acquireLocalLock(`${uid}:${owner}`);
@@ -94,6 +108,7 @@ export const liveKeyUniqueMiddleware =
         const existing = (await strapi.db.query(uid).findOne({
           where: {
             [field]: key,
+            ...scope,
             deletedAt: null,
             owner: { id: owner },
             ...(self ? { documentId: { $ne: self } } : {}),
