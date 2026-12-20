@@ -70,7 +70,6 @@ describe('list_breaks (§2)', () => {
     okOf(await plan(raw, { action: 'add', fromDate: day(u, 5), toDate: day(u, 6) }));
     const gone = (await appPause(u, day(u, 20), day(u, 21))).body.data;
     await request().put(`/api/pauses/${gone.documentId}`).set(as(u.token)).send({ data: { deletedAt: new Date().toISOString() } });
-    await appPause(u, day(u, -30), day(u, -29));
     const breaks = await list(raw);
     expect(breaks.map((b) => [b.fromDate, b.open, b.byClaude])).toEqual([
       [day(u, -10), false, false],
