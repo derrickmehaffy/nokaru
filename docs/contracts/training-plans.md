@@ -369,8 +369,8 @@ The sets one lift gets in a week, `{ requiredSets, optionalSets }`, in this orde
 - `isPlanLift` on the server (§2);
 - owner-first `planId` reads and shapes (§5);
 - the lock, the restore cap and the server `revision` (§3);
-- `PER_USER_UIDS` for export, deletion and purge (§2), and the app-export contract list gains
-  `training-plans`;
+- `PER_USER_UIDS` for export, deletion and purge (§2); the export is [export.md](export.md)
+  (`json/training-plans.json`);
 - no connector writes (§8);
 - errors name fields only (§2);
 - the dev seed `npm run user:seed`: refused when `NODE_ENV=production` and for any address not on
@@ -410,7 +410,7 @@ The sets one lift gets in a week, `{ requiredSets, optionalSets }`, in this orde
 - `clientId` is ignored on `PUT`, and `source`/`templateId` are checked as a merged pair;
 - errors name the field, never the value;
 - account deletion removes plans (a seeded plan in `account-delete.test.ts`) and the tombstone purge
-  covers them; export is in the app-export contract list (nothing to export yet).
+  covers them; export is export.md's (`json/training-plans.json`).
 
 **PR 3, sessions (with app-config `trainingPlans: true`):**
 - all-or-none, not with a repeat or routine, a `PUT` that omits the fields keeps them;
