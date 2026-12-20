@@ -10,9 +10,24 @@ food-profile.md §8.5, both rewritten in this PR).
 
 ## 1. The endpoint
 
-`POST /api/me/export` or `POST /api/me/export?photos=1` (role **Member**). These are the only two
-forms: POST only, and `photos` is either absent or `1`. Any other value, or any other query key, is
-400 `ValidationError` with `error.details.code: "invalid_query"`.
+`POST /api/me/export` or `POST /api/me/export?photos=1` (role **Member**), and since #1039 the same
+as a **`GET`**: `GET /api/me/export` or `GET /api/me/export?photos=1`. These are the only forms:
+`photos` is either absent or `1`. Any other value, or any other query key, is 400 `ValidationError`
+with `error.details.code: "invalid_query"`. Any other method is refused, as today.
+
+- **The GET** (#1039) is for the app's native file download (expo-file-system's
+  `File.downloadFileAsync`, which only makes GETs), so a large export streams to a file instead of JS
+  memory.
+  - It's the POST's handler, so everything in this section applies to both: the auth, the limits, the
+    caps, the abort, the 5-minute cut and the audit row.
+  - **The limits count both methods together:** 2 POSTs and 1 GET are the day's 3.
+  - **Auth is the `Authorization: Bearer` header only,** as for every call. There's no token in a URL
+    and no cookie, so a link, a prefetch or a crawler gets 401 and nothing is recorded. That's why a
+    GET with side effects (an audit row, and counting toward the limits) is safe here (Security on
+    #1039).
+  - **No `Content-Length`:** the zip is built in one streamed pass and the server keeps no copy, so
+    the answer is chunked. The native download reports an unknown total, and the app's
+    indeterminate spinner stays.
 
 - **The app's end-user JWT only.** Every other credential is refused, each with a test:
   - an MCP access token: 401 or 403 (the end-users auth layer's answer; nothing is recorded);
@@ -31,7 +46,8 @@ forms: POST only, and `photos` is either absent or `1`. Any other value, or any 
     `error.details.code`), as the other `/api/me` answers do.
 - **The answer:** `200 application/zip`.
   - Headers: `Content-Disposition: attachment; filename="nokaru-export-YYYY-MM-DD.zip"` (the
-    server's UTC date) and `Cache-Control: private, no-store`.
+    server's UTC date), `Cache-Control: private, no-store` and `Vary: Authorization`, so no shared
+    cache can store or serve it.
   - It's built in one pass, streamed, reading 500 rows at a time. The server writes it to no disk
     and keeps no copy.
 - **Size limit:** 100 MB uncompressed.
@@ -172,8 +188,14 @@ Each entry has a key and a plain reason:
    - 413 before the first byte past the cap, and **a mid-stream overrun aborts with no central
      directory** (a test forces a small cap and checks the body has no valid end record);
    - `?photos=` with any value but `1`, or another query key, is 400 `invalid_query`;
-   - `no-store`;
-   - an audit row with counts only.
+   - `no-store` and `Vary: Authorization`;
+   - an audit row with counts only;
+   - **the GET (#1039):**
+     - each case above holds for the GET too: the auth refusals, `invalid_query`, 409, 413, a valid
+       zip, and the headers;
+     - the limits are shared (2 POSTs and 1 GET, then either method is 429);
+     - a GET with only a cookie, and no Bearer header, is 401 with no audit row;
+     - another method (`PUT`, `DELETE`) is still refused.
 5. **The zip:**
    - it opens with a standard unzip (CRC and sizes right);
    - entry names are fixed names and documentIds only;
