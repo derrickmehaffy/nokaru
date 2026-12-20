@@ -22,6 +22,7 @@ import { Icon } from '@/ui/Icon';
 import { exactAlarmSupported } from '@/features/gym/exactAlarm';
 import { BodyFigureRow } from '@/features/gym/BodyFigureRow';
 import { AddedLiftsRow } from '@/features/gym/AddedLiftsRow';
+import { ImportHistoryRow } from '@/features/gym/import/ImportHistoryRow';
 import { TrainingPlansRow } from '@/features/gym/TrainingPlansRow';
 import { CheckInReminderRow } from '@/features/gyms/CheckInReminderRow';
 import { gymsCopy } from '@/features/gyms/copy';
@@ -536,6 +537,7 @@ export function SettingsHome({ section }: { section?: SettingsSection } = {}) {
         <TrainingPlansRow />
         {/* The lifts kept from "Add a lift" (lift library; only with app-config liftLibrary) */}
         <AddedLiftsRow />
+        <ImportHistoryRow />
         {/* "Rest done": the way back after the gym day's "Not now" (settings audit 2026-12-17, C) */}
         <RestNotifyRow />
         {exactAlarmSupported() ? <RestAlertsRow /> : null}
