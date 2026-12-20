@@ -370,6 +370,10 @@ const RESTORED: Record<MarkedUid, readonly string[]> = {
     'tags',
     'caloriesPerServing',
     'proteinPerServing',
+    // recipe-equipment.md §2 (#959)
+    'equipment',
+    'keepsDays',
+    'freezes',
     'estimate',
     'estimateKey',
     'deletedAt',
