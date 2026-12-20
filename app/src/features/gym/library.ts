@@ -53,6 +53,9 @@ for (const main of EXERCISE_LIBRARY.exercises) {
   }
 }
 
+/** Every library exercise and swap, mains first (#955: matching an import's names). */
+export const LIBRARY_EXERCISES: readonly ExerciseInfo[] = [...BY_ID.values()];
+
 /** A library exercise or swap by id, or null for an id the library doesn't have. */
 export function exerciseInfo(id: string): ExerciseInfo | null {
   return BY_ID.get(id) ?? null;
