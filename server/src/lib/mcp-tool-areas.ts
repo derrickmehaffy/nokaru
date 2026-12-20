@@ -56,6 +56,9 @@ export const TOOL_AREAS: Record<string, Need & { onGym?: Need }> = {
   // profile.md `pushupRung`
   get_pushup_rung: { all: ['gym'] },
   set_pushup_rung: { write: ['gym'] },
+  // #960
+  set_recipe_favorite: { write: ['recipes'] },
+  set_recipe_hidden: { write: ['recipes'] },
   // gym.md "Setup notes"
   set_setup_note: { write: ['gym'] },
   // mcp-past-sets.md: editing a finished session's sets
