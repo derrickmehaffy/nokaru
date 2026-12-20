@@ -4,7 +4,7 @@ import { EXERCISE_LIBRARY } from '../shared/gym';
 import { localDateOf } from '../shared/dates';
 import { REVIEW_TREND_LEAD_DAYS, monthReview, monthSpan, personalBests, shownDay, type PbSession } from '../shared/month-review';
 import { emaTrend, isManualWeighIn } from '../shared/trend';
-import { NO_DIAGNOSIS, READ_SCOPE, ToolError, granted, round1, userPrefs, type Ctx } from './common';
+import { NO_DIAGNOSIS, READ_SCOPE, ToolError, granted, isExerciseSlug, round1, userPrefs, type Ctx } from './common';
 
 const SESSION = 'api::workout-session.workout-session';
 const ACTIVITY = 'api::activity-session.activity-session';
@@ -34,7 +34,7 @@ export const monthReviewTools = () => [
   {
     name: 'get_month_review',
     title: 'Month in review',
-    description: `One month in review, as the app's month card shows it: the days with a workout or an activity (\`workoutDays\`), the personal bests (\`personalBests\`: how many, one per session and lift, and which lifts) and the weight trend's change over the month in kg (\`trendChangeKg\`, negative is down; null with fewer than 3 weigh-ins in the month). \`month\` is "YYYY-MM", last month by default, never in the future. A part with nothing in it is null. Workouts and bests need Gym: read, the trend Weight: read; a part that's off is left out. It's a record, not a score: don't rank months or call one good or bad. ${NO_DIAGNOSIS}`,
+    description: `One month in review, as the app's month card shows it: the days with a workout or an activity (\`workoutDays\`), the personal bests (\`personalBests\`: how many, one per session and lift, and which lifts; \`name\` is the library's, null for a lift outside it) and the weight trend's change over the month in kg (\`trendChangeKg\`, negative is down; null with fewer than 3 weigh-ins in the month). \`month\` is "YYYY-MM", last month by default, never in the future. A part with nothing in it is null. Workouts and bests need Gym: read, the trend Weight: read; a part that's off is left out. It's a record, not a score: don't rank months or call one good or bad. ${NO_DIAGNOSIS}`,
     scope: READ_SCOPE,
     annotations: { readOnlyHint: true },
     inputSchema: z.object({ month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'a month as YYYY-MM').optional() }),
@@ -43,7 +43,7 @@ export const monthReviewTools = () => [
       units: z.enum(['imperial', 'metric']),
       workoutDays: z.number().nullable().optional(),
       personalBests: z
-        .object({ count: z.number(), lifts: z.array(z.object({ exerciseId: z.string(), name: z.string() })) })
+        .object({ count: z.number(), lifts: z.array(z.object({ exerciseId: z.string(), name: z.string().nullable() })) })
         .nullable()
         .optional(),
       trendChangeKg: z.number().nullable().optional(),
@@ -83,7 +83,11 @@ export const monthReviewTools = () => [
       const out: Record<string, unknown> = { month, units };
       if (sessions !== undefined) {
         out.workoutDays = review.workoutDays;
-        out.personalBests = review.bests ? { count: review.bests.count, lifts: review.bests.exerciseIds.map((id) => ({ exerciseId: id, name: NAMES.get(id) ?? id })) } : null;
+        // Security on #1021: a stored id is free text, so only a slug is answered, and only a library
+        // lift has a name (null otherwise); the count still counts every best
+        out.personalBests = review.bests
+          ? { count: review.bests.count, lifts: review.bests.exerciseIds.filter(isExerciseSlug).map((id) => ({ exerciseId: id, name: NAMES.get(id) ?? null })) }
+          : null;
       }
       if (weighIns !== undefined) out.trendChangeKg = review.trendChangeKg === null ? null : round1(review.trendChangeKg);
       return out;

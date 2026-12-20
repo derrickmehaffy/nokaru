@@ -28,7 +28,9 @@ scores, no comparison between months, and **no most-logged meals** (decided 2026
 - **`workoutDays` and `personalBests`** (gym): every live workout session marks its day, and so does
   every activity the grant reads (a Health Connect import only with `health_connect`, SEC-031).
   Personal bests read every strength session up to the month's end, since a best is measured against
-  everything before it. Lift names come from the library, never user text.
+  everything before it. Lift names come from the library, never user text: a stored id that isn't a
+  slug is left out of `lifts` (still counted), and a lift outside the library has `name: null`
+  (Security on #1021).
 - **`trendChangeKg`** (weights): the shared `emaTrend` over the month and the 90 days before it.
   Each day's weigh-in is picked by the trend's own rule (weight-trend.md A2: a manual entry beats an
   import, then the earliest), as `get_weights` picks it. Rounded to 0.1 kg; negative is down.
