@@ -188,7 +188,8 @@ export function localEntry(
   // One food profile per account, kept on the server: the row names the question, never the answer
   if (c.type === 'food_profile') {
     const key = c.foodProfile?.question;
-    return { detail: key ? (FOOD_QUESTION_NAME[key] ?? null) : null, state: 'live' };
+    // Own keys only: a key like "toString" never reads an inherited property (QA 2)
+    return { detail: key && Object.hasOwn(FOOD_QUESTION_NAME, key) ? FOOD_QUESTION_NAME[key] : null, state: 'live' };
   }
   // A past workout's set (mcp-past-sets.md §4): found by the session's documentId only
   if (c.type === 'workout_set') return pastSetEntry(db, c);

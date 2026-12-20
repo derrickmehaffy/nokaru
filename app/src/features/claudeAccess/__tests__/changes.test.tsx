@@ -479,6 +479,7 @@ describe('food preferences (mcp-food-profile.md §4, §5)', () => {
     list = [
       change('p1', { tool: 'update_food_profile', type: 'food_profile', documentId: null, clientId: null, foodProfile: { question: 'spice' } } as never),
       change('p2', { tool: 'update_food_profile', type: 'food_profile', documentId: null, clientId: null, foodProfile: { question: 'someLaterQuestion' } } as never),
+      change('p3', { tool: 'update_food_profile', type: 'food_profile', documentId: null, clientId: null, foodProfile: { question: 'toString' } } as never),
     ];
     await renderIt();
     expect(await screen.findByTestId('claude-change-p1')).toHaveTextContent(/^Changed a food preferences answer/);
@@ -486,6 +487,8 @@ describe('food preferences (mcp-food-profile.md §4, §5)', () => {
     // A question the app doesn't know names nothing, never its key
     expect(screen.getByTestId('claude-change-p2')).toHaveTextContent(/^Changed a food preferences answer/);
     expect(screen.getByTestId('claude-change-p2')).not.toHaveTextContent(/someLaterQuestion/);
+    // An inherited name is never read as a question (QA 2)
+    expect(screen.getByTestId('claude-change-p3')).not.toHaveTextContent(/function|native code/);
     await fireEvent.press(screen.getByTestId('claude-change-undo-p1'));
     expect(screen.getByTestId('claude-undo-confirm')).toHaveTextContent(/Put your answer back as it was\?Spice/);
   });
