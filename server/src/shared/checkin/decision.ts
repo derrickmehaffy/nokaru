@@ -61,6 +61,12 @@ export type CheckInDecisionInput = {
    * unchanged. Optional: left out (an older caller), it's off.
    */
   eatingDisorderSafe?: boolean;
+  /**
+   * pauses.md §3a (#981): the check-in's rate window overlaps a planned break (`overlapsPause` over
+   * the window). On, no offer of any kind is made (reason `paused`), after `tooEarly`/`notEnoughData`
+   * and `safetyFirst`; the safety messages still run. Optional: left out (an older caller), it's off.
+   */
+  paused?: boolean;
 };
 
 /**
@@ -109,7 +115,7 @@ export type NoOfferReason =
  * #1049: `eatingDisorderSafe`, the setting held back an offer to eat less or to lose again.
  * `checkInDecision`, with its older types, reports that as `noOptionLeft`.
  */
-export type GoalNoOfferReason = NoOfferReason | 'steady' | 'eatingDisorderSafe';
+export type GoalNoOfferReason = NoOfferReason | 'steady' | 'eatingDisorderSafe' | 'paused';
 
 export type CheckInDecision = {
   messages: SafetyMessage[];
@@ -191,6 +197,9 @@ function slowOptions(input: CheckInDecisionInput): OfferOption[] {
  * is the `noOfferReason`:
  * 1. `tooEarly` / `notEnoughData`: the rate isn't `ok`;
  * 2. `safetyFirst`: A9, a fast-loss message showed;
+ * 2a. `paused` (pauses.md §3a, `goalCheckInDecision` only; `noOptionLeft` in the older types): the
+ *    rate window overlaps a planned break. It holds every offer, `offer.maintain` and `offer.steady`
+ *    included;
  * 3. `notEnoughLogging`: A15, a window week has fewer than 5 logged days (a day off counts);
  * 4. `changeTooRecent`: A14, the window doesn't start after the last accepted change;
  * 5. `declinedRecently`: A14, declined under 14 days ago (Later needs no state);
@@ -207,7 +216,8 @@ export function checkInDecision(input: CheckInDecisionInput): CheckInDecision {
   // Without a goal, decide() never answers a goal kind, key or reason (maintenance.md §3); the one
   // newer reason it can reach (#1049's) reads as noOptionLeft in these older types
   const d = decide({ ...input, goal: undefined });
-  return (d.noOfferReason === 'eatingDisorderSafe' ? { ...d, noOfferReason: 'noOptionLeft' } : d) as CheckInDecision;
+  // pauses.md §3a: `paused` too reads as noOptionLeft in these older types
+  return (d.noOfferReason === 'eatingDisorderSafe' || d.noOfferReason === 'paused' ? { ...d, noOfferReason: 'noOptionLeft' } : d) as CheckInDecision;
 }
 
 /**
@@ -227,6 +237,8 @@ function decide(input: DecideInput): GoalCheckInDecision {
   const { rate } = input;
   if (rate.status !== 'ok') return none(rate.status);
   if (fast) return none('safetyFirst');
+  // pauses.md §3a: a planned break in the window holds every offer; the safety messages still show
+  if (input.paused === true) return none('paused');
   if (input.loggedDaysPerWeek.some((d) => d < C.minLoggedDaysPerWeek)) return none('notEnoughLogging');
   if (input.lastTargetChangeDay !== null && input.windowFromDay <= input.lastTargetChangeDay) return none('changeTooRecent');
   if (input.lastDeclineDay !== null && input.asOfDay - input.lastDeclineDay < C.declineCooldownDays) {

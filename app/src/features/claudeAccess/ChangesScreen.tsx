@@ -23,6 +23,7 @@ import { radii } from '@/theme/tokens';
 import { body, caption, fonts, label, title as titleType } from '@/theme/type';
 import { fetchClaudeChanges, undoClaudeChange, type ClaudeChange, type UndoResult } from './api';
 import { breakableHost, relativeWhen, shortDay } from './copy';
+import { monthDay } from '@/features/history/logic';
 import { pastSetEntry } from './pastSet';
 import { errorKind } from '@/features/meal/logSafe';
 import { showBothUnits } from '@/features/preferences/prefs';
@@ -62,6 +63,13 @@ export const changesCopy = {
   log_food: 'Logged a food from My foods',
   // App copy, new for sign-off: a food-question answer changed by Claude (mcp-food-profile.md §5)
   update_food_profile: 'Changed a food preferences answer',
+  // App copy, new for sign-off: the weight goal changed by Claude (mcp-set-goal.md §4)
+  set_goal: 'Changed your weight goal',
+  // App copy, new for sign-off: a planned break Claude changed (mcp-plan-break.md §4), dates only
+  plan_break_add: 'Planned a break',
+  plan_break_end: 'Ended a break early',
+  plan_break_cancel: 'Cancelled a break',
+  breakEndsNow: 'now ends {date}',
   pastSetN: 'set {n}',
   pastSetWarmup: 'warm-up',
   // Voice-logged gym commands (mcp-live-gym.md §8a, wording with App 1): no numbers, no exercise
@@ -82,6 +90,9 @@ export const changesCopy = {
   leftoverExpired: 'That leftover has expired, so this can’t be undone.',
   savedMealsFull: 'Your saved meals are full. Remove one, then try again.',
   foodsFull: 'My foods is full. Remove one, then try again.',
+  breakOverlap: 'That would overlap another break.',
+  breaksFull: 'You already have 5 breaks planned.',
+  breakTooFarBack: 'That break is now too far back to bring back.',
   gone: 'This can’t be undone any more: the entry is gone.',
   failed: 'That didn’t go through. Try again.',
   more: 'Show older',
@@ -116,6 +127,10 @@ export const changesCopy = {
   confirm_delete_food: 'Bring back the food Claude deleted?',
   confirm_log_food: 'Remove the meal Claude logged?',
   confirm_update_food_profile: 'Put your answer back as it was?',
+  confirm_set_goal: 'Put your weight goal back as it was?',
+  confirm_plan_break_add: 'Remove the break Claude planned?',
+  confirm_plan_break_end: 'Put the break’s last day back?',
+  confirm_plan_break_cancel: 'Bring back the break Claude cancelled?',
   confirm_other: 'Undo this change?',
   confirmNote: 'This can’t be redone.',
   cancel: 'Cancel',
@@ -130,6 +145,9 @@ const UNDO_NOTE: Record<UndoResult, string> = {
   leftover_expired: changesCopy.leftoverExpired,
   saved_meals_full: changesCopy.savedMealsFull,
   foods_full: changesCopy.foodsFull,
+  break_overlap: changesCopy.breakOverlap,
+  breaks_full: changesCopy.breaksFull,
+  break_too_far_back: changesCopy.breakTooFarBack,
 };
 const TOOL: Record<string, keyof typeof changesCopy> = {
   log_meal: 'log_meal',
@@ -154,7 +172,14 @@ const TOOL: Record<string, keyof typeof changesCopy> = {
   delete_food: 'delete_food',
   log_food: 'log_food',
   update_food_profile: 'update_food_profile',
+  set_goal: 'set_goal',
+  plan_break_add: 'plan_break_add',
+  plan_break_end: 'plan_break_end',
+  plan_break_cancel: 'plan_break_cancel',
 };
+
+/** The copy key a change reads by: a break's by its action (mcp-plan-break.md §4), others by the tool. */
+const toolKeyOf = (c: Pick<ClaudeChange, 'tool' | 'type' | 'pause'>): string => (c.type === 'pause' && c.pause ? `plan_break_${c.pause.action}` : c.tool);
 
 /**
  * The question a food-preferences change was for, by its key (mcp-food-profile.md §4: the key only,
@@ -175,17 +200,25 @@ export const FOOD_QUESTION_NAME: Record<string, string> = {
 };
 
 /** The entry's own words, from the phone (the list never carries entry text or numbers): a meal's description, a weight, an amount of water, a date. */
-export function localDetail(db: Db, c: Pick<ClaudeChange, 'type' | 'clientId' | 'documentId' | 'pushupRung' | 'pastSet' | 'foodProfile'>, units: 'imperial' | 'metric'): string | null {
+export function localDetail(db: Db, c: Pick<ClaudeChange, 'type' | 'clientId' | 'documentId' | 'pushupRung' | 'pastSet' | 'foodProfile' | 'pause'>, units: 'imperial' | 'metric'): string | null {
   return localEntry(db, c, units).detail;
 }
 
 /** The local row for a change: its words, and whether it's there, deleted, or not on this phone. */
 export function localEntry(
   db: Db,
-  c: Pick<ClaudeChange, 'type' | 'clientId' | 'documentId' | 'pushupRung' | 'pastSet' | 'foodProfile'>,
+  c: Pick<ClaudeChange, 'type' | 'clientId' | 'documentId' | 'pushupRung' | 'pastSet' | 'foodProfile' | 'pause'>,
   units: 'imperial' | 'metric',
 ): { detail: string | null; state: 'live' | 'deleted' | 'unknown' } {
   // One food profile per account, kept on the server: the row names the question, never the answer
+  // The goal lives on the profile: the row names nothing more than "Changed your weight goal"
+  if (c.type === 'goal') return { detail: null, state: 'live' };
+  // A break: its dates as the change left them (an end gives its new last day)
+  if (c.type === 'pause') {
+    const p = c.pause;
+    if (!p) return { detail: null, state: 'unknown' };
+    return { detail: p.action === 'end' ? changesCopy.breakEndsNow.replace('{date}', monthDay(p.toDate)) : `${monthDay(p.fromDate)} – ${monthDay(p.toDate)}`, state: 'live' };
+  }
   if (c.type === 'food_profile') {
     const key = c.foodProfile?.question;
     // Own keys only: a key like "toString" never reads an inherited property (QA 2)
@@ -315,7 +348,8 @@ export function ChangesScreen() {
       // (QA 2 on #662)
       // The rung lives on the profile, not in a synced table: read /api/me again, which puts the
       // server's rung back on the phone (rungSync.applyServerRung), then name it in the row
-      if (r === 'undone' && c.type === 'pushup_rung') {
+      if (r === 'undone' && (c.type === 'pushup_rung' || c.type === 'goal')) {
+        // Both live on the profile: read it again (the goal: mcp-set-goal.md §4)
         refreshAuth()
           .then(() => setChanges((cur) => (cur ? [...cur] : cur)))
           .catch((e: unknown) => console.warn('changes: refresh after undo failed', errorKind(e)));
@@ -355,7 +389,7 @@ export function ChangesScreen() {
             // A gym item has no entry on the phone to look up and no Undo here (untick it on the gym
             // day): its words and its status only, never a number or an exercise (§8a)
             const gym = c.type === 'gym';
-            const what = gym ? gymWhat(c) : changesCopy[TOOL[c.tool] ?? (c.type === 'workout_set' ? 'past_set_other' : 'other')];
+            const what = gym ? gymWhat(c) : changesCopy[TOOL[toolKeyOf(c)] ?? (c.type === 'workout_set' ? 'past_set_other' : 'other')];
             const { detail, state } = gym ? { detail: null, state: 'unknown' as const } : localEntry(db, c, units);
             const when = relativeWhen(c.at, now());
             const meta = [when, c.byClient].filter(Boolean).join(' · ');
@@ -405,7 +439,7 @@ export function ChangesScreen() {
           {asking ? (
             <View testID="claude-undo-confirm" style={[styles.dialog, { backgroundColor: t.surfaceHi }]}>
               <Text accessibilityRole="header" style={[titleType, { color: t.text }]}>
-                {changesCopy[`confirm_${asking.change.tool}` as keyof typeof changesCopy] ?? changesCopy.confirm_other}
+                {changesCopy[`confirm_${toolKeyOf(asking.change)}` as keyof typeof changesCopy] ?? changesCopy.confirm_other}
               </Text>
               {asking.detail ? (
                 <Text testID="claude-undo-confirm-detail" style={[body, { color: t.text }]}>

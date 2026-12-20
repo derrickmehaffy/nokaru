@@ -51,8 +51,8 @@ async function previewOf(u: McpUser, raw: string, args: Record<string, unknown>)
 }
 
 describe('the area (§1)', () => {
-  it('ships off; never in a preset or a legacy grant; none in the starting levels', () => {
-    expect(GOAL_CONNECTOR).toBe(false);
+  it('ships on; never in a preset or a legacy grant; none in the starting levels', () => {
+    expect(GOAL_CONNECTOR).toBe(true);
     expect(legacyAreas(true).goal).toBeUndefined();
     expect(startingLevels().goal).toBe('none');
   });

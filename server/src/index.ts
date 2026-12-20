@@ -36,6 +36,7 @@ import { liveKeyUniqueMiddleware } from './middlewares/document/live-key-unique'
 import { savedMealCapMiddleware } from './middlewares/document/saved-meal-cap';
 import { keptLiftRulesMiddleware } from './middlewares/document/kept-lift-rules';
 import { trainingPlanRulesMiddleware } from './middlewares/document/training-plan-rules';
+import { pauseRulesMiddleware } from './middlewares/document/pause-rules';
 import { myFoodsMiddleware } from './middlewares/document/my-foods';
 import { mealPhotoCleanupMiddleware } from './middlewares/document/meal-photo-cleanup';
 import { mcpChangeCleanupMiddleware } from './middlewares/document/mcp-change-cleanup';
@@ -90,6 +91,8 @@ export default {
     strapi.documents.use(keptLiftRulesMiddleware(strapi) as never);
     // training-plans.md §3: the cap, one active plan, tombstones inactive, the server's revision
     strapi.documents.use(trainingPlanRulesMiddleware(strapi) as never);
+    // pauses.md §1: a pause's dates, overlap and caps, under the owner's lock
+    strapi.documents.use(pauseRulesMiddleware(strapi) as never);
     // My foods: the 300 cap, and a meal item's food reference (own and live only) and its use count
     strapi.documents.use(myFoodsMiddleware(strapi) as never);
     // "You're in": once, when an account goes from Pending to Member, whoever approves it

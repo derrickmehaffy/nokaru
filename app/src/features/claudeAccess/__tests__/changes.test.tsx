@@ -494,6 +494,78 @@ describe('food preferences (mcp-food-profile.md §4, §5)', () => {
   });
 });
 
+describe('the weight goal (mcp-set-goal.md §4)', () => {
+  beforeEach(() => mockRefreshAuth.mockClear());
+  afterEach(() => useAppConfig.setState({ goalConnector: false, foodProfileConnector: false }));
+
+  it('asks for goal changes only while the server offers the area', async () => {
+    await renderIt();
+    await waitFor(() => expect(calls[0]).toBe('GET /api/me/claude-changes?limit=50'));
+    calls.length = 0;
+    useAppConfig.setState({ goalConnector: true, foodProfileConnector: true });
+    await renderIt();
+    await waitFor(() => expect(calls[0]).toBe('GET /api/me/claude-changes?limit=50&include=food_profile%2Cgoal'));
+  });
+
+  it('reads "Changed your weight goal", asks in its own words, and reads the profile again after Undo', async () => {
+    useAppConfig.setState({ goalConnector: true });
+    list = [change('g1', { tool: 'set_goal', type: 'goal', documentId: null, clientId: null } as never)];
+    await renderIt();
+    expect(await screen.findByTestId('claude-change-g1')).toHaveTextContent(/^Changed your weight goal/);
+    await fireEvent.press(screen.getByTestId('claude-change-undo-g1'));
+    expect(screen.getByTestId('claude-undo-confirm')).toHaveTextContent(/Put your weight goal back as it was\?/);
+    await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+    await undoIt('g1');
+    expect(await screen.findByTestId('claude-change-note-g1')).toHaveTextContent('Undone');
+    await waitFor(() => expect(mockRefreshAuth).toHaveBeenCalled());
+    expect(mockSyncAll).not.toHaveBeenCalled();
+  });
+});
+
+describe('planned breaks (mcp-plan-break.md §4)', () => {
+  afterEach(() => useAppConfig.setState({ breakWrites: false }));
+  const brk = (id: string, action: 'add' | 'end' | 'cancel', fromDate: string, toDate: string) =>
+    change(id, { tool: 'plan_break', type: 'pause', documentId: 'doc-' + id, clientId: null, pause: { action, fromDate, toDate } } as never);
+
+  it('asks for break changes only while the server announces breakWrites', async () => {
+    await renderIt();
+    await waitFor(() => expect(calls[0]).toBe('GET /api/me/claude-changes?limit=50'));
+    calls.length = 0;
+    useAppConfig.setState({ breakWrites: true });
+    await renderIt();
+    await waitFor(() => expect(calls[0]).toBe('GET /api/me/claude-changes?limit=50&include=pauses'));
+  });
+
+  it('each action in its own words with its dates, and Undo asks in its own words', async () => {
+    useAppConfig.setState({ breakWrites: true });
+    list = [brk('b1', 'add', '2026-03-16', '2026-03-22'), brk('b2', 'end', '2026-03-16', '2026-03-19'), brk('b3', 'cancel', '2026-04-01', '2026-04-05')];
+    await renderIt();
+    expect(await screen.findByTestId('claude-change-b1')).toHaveTextContent(/^Planned a break/);
+    expect(screen.getByTestId('claude-change-b1')).toHaveTextContent(/Mar 16 – Mar 22/);
+    expect(screen.getByTestId('claude-change-b2')).toHaveTextContent(/^Ended a break early/);
+    expect(screen.getByTestId('claude-change-b2')).toHaveTextContent(/now ends Mar 19/);
+    expect(screen.getByTestId('claude-change-b3')).toHaveTextContent(/^Cancelled a break/);
+    await fireEvent.press(screen.getByTestId('claude-change-undo-b3'));
+    expect(screen.getByTestId('claude-undo-confirm')).toHaveTextContent(/Bring back the break Claude cancelled\?/);
+    await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+    await fireEvent.press(screen.getByTestId('claude-change-undo-b1'));
+    expect(screen.getByTestId('claude-undo-confirm')).toHaveTextContent(/Remove the break Claude planned\?/);
+  });
+
+  it.each([
+    ['pause_overlap', 'That would overlap another break.'],
+    ['too_many_pauses', 'You already have 5 breaks planned.'],
+    ['pause_too_far_back', 'That break is now too far back to bring back.'],
+  ])('an Undo the rules now refuse (%s) says why plainly', async (code, line) => {
+    useAppConfig.setState({ breakWrites: true });
+    undoAnswer = { status: 409, code };
+    list = [brk('b4', 'cancel', '2026-03-01', '2026-03-03')];
+    await renderIt();
+    await undoIt('b4');
+    expect(await screen.findByTestId('claude-change-note-b4')).toHaveTextContent(line);
+  });
+});
+
 describe('the push-up surface (profile.md, pushupRung)', () => {
   beforeEach(() => {
     mockRefreshAuth.mockClear();

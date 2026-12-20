@@ -7,6 +7,7 @@ import { RECORD_DATE_FIELDS, dateWindow, inDateWindow } from '../lib/date-window
 import { GYM_ROW_LOCK, acquireLocalLock, rowLockKey, sharedLockInTransaction } from '../lib/owner-lock';
 import { verifiedNotes } from '../lib/food-memory';
 import { labelRows, limitAmountGuesses, mergeItems, nutrientsOffLabel, removedAfter, tidyItem, type Item, type PerServing } from '../lib/item-merge';
+import { PauseFields } from '../shared/pauses';
 import { GymPlates, sortedPlates, UserRecipeInput, ActivitySessionInput, WorkoutSessionPatches, activityIssues, MyFoodInput, CheckInInput, Correction, DailyStepsInput, WaterEntryInput, DayOffInput, DayTagInput, IsoDateTime, MealEntryInput, SavedMealInput, WeightEntryInput, WorkoutSessionInput, GymInput, SleepNightInput, sleepIssues, BodyMeasurementInput, bodyIssues, KeptLiftInput, sessionRepeatIssues, USER_RECIPE_LIMITS, pruneSupersets, supersetLiftsNotDone, type SessionSuperset } from '../shared/schemas';
 import { PLAN_CONTENT_FIELDS, TrainingPlanFieldsSchema, planIssues } from '../shared/gym/plans';
 import { plainText } from '../services/off';
@@ -18,6 +19,8 @@ const INPUTS: Record<string, z.ZodObject> = {
   'api::saved-meal.saved-meal': SavedMealInput,
   'api::day-off.day-off': DayOffInput,
   'api::day-tag.day-tag': DayTagInput,
+  // pauses.md §1: the fields; the length, dates, overlap and caps are document/pause-rules.ts
+  'api::pause.pause': PauseFields,
   'api::sleep-night.sleep-night': SleepNightInput,
   'api::body-measurement.body-measurement': BodyMeasurementInput,
   'api::kept-lift.kept-lift': KeptLiftInput,

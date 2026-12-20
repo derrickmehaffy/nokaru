@@ -1,12 +1,15 @@
 import { z } from 'zod';
 
 import { localDateOf } from '../shared/dates';
+import { pausedOn } from '../shared/pauses';
 import { LocalDateArg, NO_DIAGNOSIS, READ_SCOPE, TEXT_NOTE, daysBetween, granted, localTime, num, round1, userPrefs, userSetup, userText, type Ctx } from './common';
 import { DAY_TAGS_NOTE, sortTags } from './day-tags';
 import { SESSION_FIELDS, latestSessionFirst, repeatSources, sessionSummary, SessionSummary } from './workouts';
 
 const MEAL = 'api::meal-entry.meal-entry';
 const DAY_OFF = 'api::day-off.day-off';
+const PAUSE = 'api::pause.pause';
+const PAUSED_NOTE = 'Inside a planned break the user marked (pauses.md): Nokaru makes no suggestions then. Present only when true.';
 const DAY_TAG = 'api::day-tag.day-tag';
 const WEIGHT = 'api::weight-entry.weight-entry';
 const SESSION = 'api::workout-session.workout-session';
@@ -110,6 +113,7 @@ export const nutritionTools = () => [
       weight: z.object({ weightKg: z.number(), source: z.string() }).nullable().optional(),
       gymSession: SessionSummary.nullable().optional(),
       dayOff: z.boolean().optional(),
+      paused: z.literal(true).describe(PAUSED_NOTE).optional(),
       dayTags: z.array(z.string()).describe(DAY_TAGS_NOTE).optional(),
     }),
     handler: async (_args: Record<string, unknown>, ctx: Ctx) => {
@@ -122,6 +126,8 @@ export const nutritionTools = () => [
       const weights = await granted(() => ctx.read.list(WEIGHT, { fields: ['weightKg', 'source', 'measuredAt'], where: { localDate: today }, orderBy: 'measuredAt', direction: 'desc', limit: 1 }));
       const sessions = await granted(async () => (await ctx.read.listAll(SESSION, { fields: SESSION_FIELDS, where: { localDate: today }, orderBy: 'sequenceNo', direction: 'desc', max: 20 })).sort(latestSessionFirst));
       const off = await granted(() => ctx.read.list(DAY_OFF, { fields: ['localDate'], where: { localDate: today }, limit: 1 }));
+      // pauses.md §4: a live planned break covering today, with days_off (the reader drops tombstones)
+      const pause = await granted(() => ctx.read.list(PAUSE, { fields: ['fromDate', 'toDate'], where: { fromDate: { $lte: today }, toDate: { $gte: today } }, limit: 1 }));
       const steps = await granted(() => stepsByDay(ctx, { localDate: today }, 10));
       // day-tags.md §4: today's tags, filtered to the keys the grant reads (lib/owned.ts)
       const tags = await granted(() => ctx.read.listAll(DAY_TAG, { fields: ['tag'], where: { localDate: today }, max: 20 }));
@@ -141,6 +147,7 @@ export const nutritionTools = () => [
       }
       if (sessions) out.gymSession = sessions[0] ? sessionSummary(sessions[0], await repeatSources(ctx, [sessions[0]])) : null;
       if (off) out.dayOff = off.rows.length > 0;
+      if (pause && pause.rows.length > 0) out.paused = true;
       if (tags) out.dayTags = sortTags(tags.map((r) => r.tag as string));
       return out;
     },
@@ -164,6 +171,7 @@ export const nutritionTools = () => [
           proteinDay: z.boolean().describe('Protein eaten reached the protein-day minimum (`proteinFloorG`).').optional(),
           steps: z.number().nullable().describe(STEPS_NOTE).optional(),
           dayOff: z.boolean().optional(),
+          paused: z.literal(true).describe(PAUSED_NOTE).optional(),
         })
       ),
     }),
@@ -174,6 +182,9 @@ export const nutritionTools = () => [
       const meals = await granted(() => ctx.read.listAll(MEAL, { fields: ['localDate', 'calories', 'proteinG'], where, max: 31 * 60 }));
       const offRows = await granted(() => ctx.read.listAll(DAY_OFF, { fields: ['localDate'], where, max: 31 }));
       const offs = offRows ? new Set(offRows.map((r) => r.localDate as string)) : undefined;
+      // pauses.md §4: the live planned breaks touching the range (at most 31 days: a few rows)
+      const pauses = await granted(() => ctx.read.listAll(PAUSE, { fields: ['fromDate', 'toDate'], where: { fromDate: { $lte: args.to }, toDate: { $gte: args.from } }, max: 40 }));
+      const pauseRows = pauses?.map((r) => ({ fromDate: String(r.fromDate), toDate: String(r.toDate) }));
       const steps = await granted(() => stepsByDay(ctx, where, 31 * 3));
       const days = dates.map((date) => {
         const day: Record<string, unknown> = { date };
@@ -185,6 +196,7 @@ export const nutritionTools = () => [
         }
         if (steps) day.steps = steps.get(date) ?? null;
         if (offs) day.dayOff = offs.has(date);
+        if (pauseRows && pausedOn(pauseRows, date)) day.paused = true;
         return day;
       });
       return setup ? { targets: targetsOut(setup.targets, setup.goal), days } : { days };

@@ -73,11 +73,11 @@ disagree about which days are paused.
 - **The types:** `GoalNoOfferReason` gains `paused`. `checkInDecision`'s older types report it as
   `noOptionLeft`, as they do `eatingDisorderSafe`, so a screen on the older types never meets a new
   reason.
-- **How long it holds** (App 2; the PM's call, (a) for now): `paused` is "the rate window
+- **How long it holds:** `paused` is "the rate window
   overlaps a pause", so a one-week break holds offers for up to 3 check-ins after it, while the
-  3-week window still covers it. The app shows a calm line ("Back from your break: Nokaru waits for a
-  few normal weeks before suggesting changes"). The alternative, (b), holds only while the window's
-  last 7 days overlap; the vectors below cover both readings, so a switch is a one-line change.
+  3-week window still covers it (the PM's decision, 2026-12-20). The app shows a calm line, the
+  same one a connector read uses wherever it explains a held offer: "No change suggested yet: your
+  break is still in the last three weeks." (App 2's copy.)
 - **Not due:** a check-in week **entirely inside a pause** (`insidePause` over its 7 days) isn't
   due, so nothing asks during the break. The app's due logic uses the helper; the next week after
   the break is due as usual.

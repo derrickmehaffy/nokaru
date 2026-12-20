@@ -382,6 +382,8 @@ describe('app-only routes are refused for a web session (deny by default)', () =
     'meal-entries',
     'my-foods',
     'notices',
+    // pauses.md §1 (Security on #1098): planned breaks, dates only, per user like day-offs
+    'pauses',
     'recipes',
     'saved-meals',
     'sleep-nights',
@@ -391,6 +393,22 @@ describe('app-only routes are refused for a web session (deny by default)', () =
     'weight-entries',
     'workout-sessions',
   ];
+
+  it('pauses (Security on #1098): a web session reads and writes its own, under the origin and header rules', async () => {
+    const { cookie } = await webUser();
+    const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+    const data = { clientId: randomUUID(), fromDate: day(1), toDate: day(3) };
+    const made = await web('post', '/api/pauses', cookie).send({ data });
+    expect(made.status).toBe(201);
+    const id = made.body.data.documentId as string;
+    expect((await web('put', `/api/pauses/${id}`, cookie).send({ data: { toDate: day(2) } })).status).toBe(200);
+    const pulled = await web('get', '/api/pauses', cookie);
+    expect(pulled.status).toBe(200);
+    expect(pulled.body.data.map((p: { documentId: string; toDate: string }) => [p.documentId, p.toDate])).toEqual([[id, day(2)]]);
+    // The usual rules: no header, or another origin, is refused
+    expect((await web('post', '/api/pauses', cookie, { header: false }).send({ data: { ...data, clientId: randomUUID(), fromDate: day(10), toDate: day(10) } })).status).toBe(403);
+    expect((await web('post', '/api/pauses', cookie, { origin: 'https://elsewhere.example.test' }).send({ data: { ...data, clientId: randomUUID(), fromDate: day(11), toDate: day(11) } })).status).toBe(403);
+  });
 
   it('the whole route table is classified: every project API family is in the web list, every plugin route is refused', async () => {
     const families = new Set<string>();

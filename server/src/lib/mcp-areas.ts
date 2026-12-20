@@ -100,17 +100,31 @@ export const setFoodProfileConnector = (on: boolean): void => {
 export const foodProfileConnectorOn = (): boolean => foodProfileConnector && foodProfileOn();
 
 /**
- * mcp-set-goal.md §1 (Security on #1090): Claude's weight-goal area stays off until Site's privacy
- * line for it is live, then goes on in its own PR. A code switch, never an env flag. Off, `goal` is
- * offered nowhere and a stored level reads as `none`.
+ * mcp-set-goal.md §1 (Security on #1090): Claude's weight-goal area. On since Site's privacy line
+ * went live (#1093, 2026-12-20) after the build's review (#1091). A code switch, never an env flag.
+ * Off, `goal` is offered nowhere and a stored level reads as `none`.
  */
-export const GOAL_CONNECTOR = false;
+export const GOAL_CONNECTOR = true;
 let goalConnector: boolean = GOAL_CONNECTOR;
 /** Tests only: switch the goal area on in this module copy (tests/helpers/goal-connector.ts does both copies). */
 export const setGoalConnector = (on: boolean): void => {
   goalConnector = on;
 };
 export const goalConnectorOn = (): boolean => goalConnector;
+
+/**
+ * mcp-plan-break.md §1 (Security on #1104): Claude's break writes (`plan_break`), on since 2026-12-20,
+ * once Site's privacy line said Claude can add, end or cancel a planned break (#1106). A code switch,
+ * never an env flag. Off, `plan_break` isn't listed and a call gets the area-off answer;
+ * `list_breaks` works.
+ */
+export const BREAK_WRITES_LIVE = true;
+let breakWrites: boolean = BREAK_WRITES_LIVE;
+/** Tests only: switch break writes on in this module copy (tests/helpers/break-writes.ts does both copies). */
+export const setBreakWrites = (on: boolean): void => {
+  breakWrites = on;
+};
+export const breakWritesOn = (): boolean => breakWrites;
 
 /** An area's highest level on a connector, or null when the connector never offers it. */
 export const highestOn = (connector: Connector, area: Area): Level | null => {
@@ -157,6 +171,8 @@ export const UID_AREA: Partial<Record<GatedUid, Area>> = {
   // day-tags.md §4: readable with day_tags **or** sensitive_tags; lib/owned.ts filters each row's
   // key to the areas the grant reads (readableDayTags)
   'api::day-tag.day-tag': 'day_tags',
+  // pauses.md §4: planned breaks read with days off (dates only, not a health area)
+  'api::pause.pause': 'days_off',
 };
 
 export type Areas = Partial<Record<Area, Level>>;
