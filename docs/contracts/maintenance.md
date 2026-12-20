@@ -12,15 +12,16 @@ nudges 4 weeks apart. They're named constants, easy to change.
 |---|---|---|
 | `goal` | `'lose' \| 'maintain'`, or absent | the user's goal. Absent or null reads as `'lose'`, so every existing row and older app is unchanged |
 | `maintainWeightKg` | a weight in kg, or null | the steady band's centre. Set whenever `goal` becomes `'maintain'` |
-| `maintainSince` | LocalDate, or null | **server-set** on each switch to `'maintain'` (the user's local today); cleared on a switch back. A client value is ignored |
+| `maintainSince` | LocalDate, or null | **server-set** on each switch to `'maintain'`: today in the profile's `timezone` (UTC when unset), as the day-boundary rules use. Cleared on a switch back. A client value is ignored |
 
 - **The centre** is the **current weight trend** when the user switches: at setup ("Keep my weight
   steady") or from the check-in's offer. It's not the start weight, which can be stale (PM). With
   no trend yet (fewer weigh-ins than the trend needs), the app sends its latest weigh-in, and the
   centre stays fixed until the user changes it. With no weigh-in at all (a new user at setup), it's
   the weight entered at setup.
-- **`goalWeightKg` stays required in storage.** In maintain the app writes it equal to
-  `maintainWeightKg` and hides it, so protein, progress, milestones, the connector and older apps'
+- **`goalWeightKg` stays required in storage.** In maintain the **server mirrors it**: every write
+  that leaves the profile in maintain with a `maintainWeightKg` sets `goalWeightKg` to the same
+  value, whatever the client sent (QA 3 on #1048). The app hides it, so protein, progress, milestones, the connector and older apps'
   reads keep working. "Goal weight is optional" is the setup screen: it isn't asked when the user
   picks steady.
 - **PATCH and PUT:**
@@ -54,6 +55,7 @@ The constants (`shared/checkin/constants.ts`):
 - `MAINTAIN_BAND_KG = 1.5`;
 - `MAINTAIN_STEP_KCAL = 100`;
 - `MAINTAIN_RESTART_KG = 3`;
+- `MAINTAIN_MAX_ABOVE_TDEE_KCAL = 300`: the most a nudge raises the target above the TDEE estimate;
 - `MAINTAIN_NUDGE_SPACING_DAYS = 28`: at most one step per 4 weeks, so steps can't stack before the
   first takes effect (Research);
 - the "2 in a row" rule.
@@ -97,7 +99,9 @@ Not in v1 (Research): a 150 kcal option, and scaling the band by body weight.
 
   No option left (at the floor, and no restart) is `noOptionLeft`.
 - **Below the band on 2 in a row:** `offer.steady` with `{ kind: 'increaseKcal', newTarget, delta }`,
-  up by `MAINTAIN_STEP_KCAL`. `increaseKcal` becomes an `OfferOption` kind.
+  up by `MAINTAIN_STEP_KCAL`, never above round10(TDEE) + `MAINTAIN_MAX_ABOVE_TDEE_KCAL` (300; QA 3
+  on #1048). At that cap there's no option: `noOptionLeft`, with a vector. `increaseKcal` becomes
+  an `OfferOption` kind.
 - **Medication mode:** no calorie or goal option (as today's `decreaseKcal`). Outside the band,
   that leaves none: `noOptionLeft`. The safety messages still show.
 - **`eatingDisorderSafe`:** no change to what it already hides. Maintain needs no extra gate.
