@@ -36,6 +36,7 @@ import { suggestedWarmupWeight, WARMUP_1_REPS } from './warmup';
 import { startWeightText, type HintOpts } from './progress';
 import type { WorkoutCardio, WorkoutSessionRow, WorkoutSet } from './schema';
 import type { SetEffort, SetTag } from './setEffort';
+import { serverHasSetEffort } from '@/features/appConfig/appConfig';
 
 export const DRAFT_KEY = 'gym.draft';
 /**
@@ -1647,6 +1648,7 @@ export function toSessionInput(
   platesOf?: (slot: SlotId) => PlateSetup | null,
 ): SessionDraftInput {
   const sets: WorkoutSet[] = [];
+  const rated = serverHasSetEffort();
   const push = (exerciseId: string, swapId: string | null, d: DraftExercise, plates: PlateSetup | null, perSet = false) => {
     const weight = parseWeight(d.weightText);
     // Two warm-ups take positions 0 and 1, so the working sets move up one: every set of an
@@ -1669,6 +1671,10 @@ export function toSessionInput(
         reps: s.done ? Math.max(0, Math.min(50, Math.round(s.reps))) : null,
         done: s.done,
         ...(s.done && Number.isFinite(s.doneAt) ? { doneAt: isoWithOffset(s.doneAt!) } : {}),
+        // #950: how it felt and its tag, a done working set's only, and only to a server that stores
+        // them (app-config setEffort): an older server's set schema would refuse the keys
+        ...(rated && s.done && !s.warmup && s.effort ? { effort: s.effort } : {}),
+        ...(rated && !s.warmup && s.tag ? { tag: s.tag } : {}),
       });
     }
   };

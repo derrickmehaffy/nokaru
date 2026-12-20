@@ -5,14 +5,16 @@
  * Never a required tap. A hard (or to-failure) last working set holds the next weight (the shared
  * hint); effort never speeds progression, and a set without one follows today's rule.
  */
+import { SET_EFFORTS, SET_TAGS, type SetEffort, type SetTag } from '@nokaru/shared';
+
 import { serverHasSetEffort } from '@/features/appConfig/appConfig';
+
+import { rateSetsOn } from './rateSets';
 
 import type { DraftSet } from './draft';
 
-export const SET_EFFORTS = ['easy', 'ok', 'hard'] as const;
-export type SetEffort = (typeof SET_EFFORTS)[number];
-export const SET_TAGS = ['drop', 'failure'] as const;
-export type SetTag = (typeof SET_TAGS)[number];
+// The values are the shared contract's (gym.md "Set effort and tags", #1027)
+export { SET_EFFORTS, SET_TAGS, type SetEffort, type SetTag };
 
 /** The chips' words, and their spoken forms. */
 export const effortCopy = {
@@ -24,10 +26,10 @@ export const effortCopy = {
 } as const;
 
 /**
- * Whether to offer the chips and tags now. The server must store them (app-config `setEffort`);
- * the "Rate each set" preference joins this when the shared preference lands (#950, Build: Server).
+ * Whether to offer the chips and tags now: the server stores them (app-config `setEffort`) and the
+ * user turned on "Rate each set" (the synced `rateSets`).
  */
-export const setEffortOn = (): boolean => serverHasSetEffort();
+export const setEffortOn = (): boolean => serverHasSetEffort() && rateSetsOn();
 
 /** The row that offers the chips: the lift's last ticked working set (by when it was ticked), or -1. */
 export function effortRow(sets: readonly DraftSet[]): number {

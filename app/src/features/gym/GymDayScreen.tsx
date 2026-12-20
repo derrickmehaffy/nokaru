@@ -208,6 +208,7 @@ import { labelSlop, MenuItem, SET_LABEL_MIN, SetName, VoiceGlyph } from './SetRo
 import { ReadinessFlow, ReadinessGate } from './ReadinessGate';
 import { EffortChips, SetTagToggles } from './EffortChips';
 import { effortRow, withSetEffort, withSetTag, type SetEffort } from './setEffort';
+import { useRateSets } from './rateSets';
 
 const TICK_MS = 250;
 
@@ -981,8 +982,9 @@ function GymDay({
   const pickerGyms = useMemo(() => (pickerOpen ? listGyms(db) : []), [db, pickerOpen]);
   // Plate math (1.5): only when the server stores plates (app-config `gymPlates`) and the gym has them.
   const gymPlatesOn = useAppConfig((s) => s.gymPlates);
-  // #950: rate each set, while the server stores it (the synced "Rate each set" preference joins later)
-  const effortOn = useAppConfig((s) => s.setEffort);
+  // #950: rate each set: the server stores it and the user turned on "Rate each set"
+  const rateSets = useRateSets();
+  const effortOn = useAppConfig((s) => s.setEffort) && rateSets;
   const gymPlates = useMemo(() => (gymPlatesOn ? gymPlatesOf(gym) : null), [gymPlatesOn, gym]);
   const [platesFor, setPlatesFor] = useState<SlotId | null>(null);
   const platesButton = useRef<ComponentRef<typeof View>>(null);
