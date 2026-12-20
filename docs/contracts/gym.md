@@ -682,8 +682,12 @@ lift per gym (App 1's plan, option A: on the gym, synced).
 - **Locking:** a PUT of `setupNotes` takes the gym's row lock (the `plates` one), and so do
   `set_setup_note` and its undo, so they never interleave.
 - **Privacy:** free text the user typed about a machine, stored like the gym's `notes`: never logged,
-  never in a notification, a share, the live-gym snapshot or a change row. Export: with the gym.
-  Site adds a privacy line.
+  never in a notification, a share or the live-gym snapshot. Export: with the gym. Site's privacy
+  line is #1009.
+  - **Change records:** a `set_setup_note` change keeps the note before and the note written
+    (`{ exerciseId, before, written }`) in its owner-only snapshot, because undo restores it. Like
+    every change record ("before-values"), it's kept 30 days and deleted with the account. The
+    Changes by Claude list and audit rows never carry the text.
 - **The connector** (gym area):
   - `get_gym` answers `setupNotes` for the default gym, re-parsed on read and each note cleaned as
     user text (an invalid stored map reads as `{}`).
