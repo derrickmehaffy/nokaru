@@ -3,7 +3,11 @@
 // nothing reaches GitHub. (Kept in scripts/, where CI's repo-hygiene runs `scripts/*.test.mjs`.)
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { AREAS, SELECT_FIELDS, TEXT_FIELDS, TITLE, VIEWS, add, init, parseAdd, planOptions } from './roadmap/board.mjs';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { AREAS, SELECT_FIELDS, TEXT_FIELDS, TITLE, VIEWS, add, init, laneFor, parseAdd, planOptions, writeCommand } from './roadmap/board.mjs';
+
+const BOARD = fileURLToPath(new URL('./roadmap/board.mjs', import.meta.url));
 
 const REPO = 'example-owner/example-repo';
 let ids = 0;
@@ -165,5 +169,34 @@ describe('add', () => {
     assert.throws(() => parseAdd(['#12'], config), /Usage/);
     await assert.rejects(add({ gql: gh.gql, config, issue: 999, values: [] }), /#999 isn't an issue or PR/);
     assert.equal(gh.state.writes.length, 0);
+  });
+});
+
+describe('the write lane (GH_SAFE_LANE)', () => {
+  it('normal by default, bulk with a run name', () => {
+    assert.equal(laneFor({}), 'normal');
+    assert.equal(laneFor({ GH_SAFE_LANE: '' }), 'normal');
+    assert.equal(laneFor({ GH_SAFE_LANE: 'normal' }), 'normal');
+    assert.equal(laneFor({ GH_SAFE_LANE: 'bulk', GH_SAFE_RUN: 'board-adds-1' }), 'bulk');
+  });
+
+  it('refuses bulk without GH_SAFE_RUN, and any other lane (release is for merges and verdicts)', () => {
+    assert.throws(() => laneFor({ GH_SAFE_LANE: 'bulk' }), /needs GH_SAFE_RUN/);
+    for (const lane of ['release', 'fast', 'BULK']) assert.throws(() => laneFor({ GH_SAFE_LANE: lane }), /must be normal or bulk/, lane);
+  });
+
+  it('writes run gh-safe in that lane', () => {
+    for (const lane of ['normal', 'bulk']) {
+      const cmd = writeCommand(lane);
+      assert.match(cmd[0], /scripts\/gh-safe\.sh$/);
+      assert.deepEqual(cmd.slice(1), ['--lane', lane, '--']);
+    }
+  });
+
+  it('the CLI refuses a bad lane before reading or writing anything', () => {
+    // An empty PATH: any gh call would fail differently; the lane check comes first
+    const r = spawnSync(process.execPath, [BOARD, 'add', '12'], { encoding: 'utf8', env: { PATH: '', GH_SAFE_LANE: 'bulk' } });
+    assert.equal(r.status, 2);
+    assert.match(r.stderr, /needs GH_SAFE_RUN/);
   });
 });
