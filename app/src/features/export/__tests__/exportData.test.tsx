@@ -122,8 +122,10 @@ describe('the zip check', () => {
     expect(isCompleteZipParts(ZIP.subarray(0, 2), ZIP.subarray(ZIP.length - 30), ZIP.length)).toBe(true);
     const cut = ZIP.slice(0, ZIP.length - 1);
     expect(isCompleteZipParts(cut.subarray(0, 2), cut, cut.length)).toBe(false);
-    // A tail that doesn't belong to a file of that size
-    expect(isCompleteZipParts(ZIP.subarray(0, 2), ZIP, ZIP.length + 5)).toBe(false);
+    // A tail longer than the file it's said to end
+    expect(isCompleteZipParts(ZIP.subarray(0, 2), ZIP, ZIP.length - 1)).toBe(false);
+    // A file that doesn't start as a zip
+    expect(isCompleteZipParts(new Uint8Array([0x7b, 0x22]), ZIP, ZIP.length)).toBe(false);
   });
 });
 
