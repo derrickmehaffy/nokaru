@@ -12,10 +12,10 @@ export const FOOD_PROFILE = 'api::food-profile.food-profile';
 /**
  * FOOD_PROFILE_LIVE (§6): the feature is announced (`foodProfile: true`) and its endpoints answer
  * only while it's on. A code switch, never an env flag (owner rule, 2026-12-06: no env feature
- * flags), as `DAY_TAG_WRITES_LIVE` was. It stays false until Site's "Food preferences" privacy line
- * (#674) is live (§8.5), so nothing is stored before the privacy page says so; a one-line PR flips it.
+ * flags), as `DAY_TAG_WRITES_LIVE` was. On since Site's "Food preferences" privacy line (#674) went
+ * live (2026-12-20, §8.5), with Security's three §8.5 conditions met.
  */
-export const FOOD_PROFILE_LIVE = false;
+export const FOOD_PROFILE_LIVE = true;
 let live: boolean = FOOD_PROFILE_LIVE;
 /** Tests only: switch the feature on in this module copy (tests/helpers/food-profile-live.ts does both copies). */
 export const setFoodProfileLive = (on: boolean): void => {
