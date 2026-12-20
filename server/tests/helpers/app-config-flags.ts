@@ -6,7 +6,7 @@
  * `switchedFlags`, from its own switch.
  */
 import { foodProfileOn } from '../../src/lib/food-profile';
-import { foodProfileConnectorOn } from '../../src/lib/mcp-areas';
+import { foodProfileConnectorOn, goalConnectorOn } from '../../src/lib/mcp-areas';
 
 export const SHIPPED_FLAGS = [
   'activities',
@@ -58,6 +58,8 @@ export const switchedFlags = (): Record<string, true> => ({
   ...(foodProfileOn() ? { foodProfile: true as const } : {}),
   // mcp-food-profile.md §1: the Claude access row, with the food profile and FOOD_PROFILE_CONNECTOR on
   ...(foodProfileConnectorOn() ? { foodProfileConnector: true as const } : {}),
+  // mcp-set-goal.md §1: with GOAL_CONNECTOR on
+  ...(goalConnectorOn() ? { goalConnector: true as const } : {}),
 });
 
 /** The whole answer: the flags, the switched ones, the stored minVersionCode, and connectorUrl (null in tests). */
