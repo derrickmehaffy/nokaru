@@ -119,6 +119,16 @@ The figures above are a made-up example.
 
 - **Privacy page (Site):** "the front of the package" is sent for reading, alongside the label
   photo already listed. Same processor, same handling, nothing stored.
+- **What goes where** (Site's questions):
+  - **The barcode** is never sent with the photos: the call reads no field but `mode`, `image`
+    and `front`. It's stored only on the My food the user saves (foods-barcode.md §4), and never
+    copied into a meal.
+  - **Both photos come the same way:** the app takes the front exactly as it takes the label
+    photo (the same camera and picker path), and shrinks and converts it on the device before upload
+    (photo.md "The image": JPEG, long edge at most 1568 px).
+  - **Nothing in the logs:** the server never logs an image, its bytes or the model's answer. A
+    failed model call logs only the error's name and HTTP status (`[estimator] … failed`), as for
+    every photo call.
 - **Security:**
   - a second image on an existing endpoint, with the same checks and nothing stored;
   - a closed output schema;
