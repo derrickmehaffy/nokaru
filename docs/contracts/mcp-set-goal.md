@@ -91,6 +91,12 @@ are unchanged.
 
 **Answers:** `{ status: 'saved' | 'needs_confirmation', say, goal, goalWeightKg, calorieTarget }`.
 `calorieTarget` is the target in effect after the change (computed when auto).
+- **The calorie target is part of `goal`** (QA 3 on #1090): the preview and the answer state it
+  with `goal: write` alone, with no `targets: read` needed, since the user confirms a change they
+  can see (Security: the preview must state the calorie change). It's the before and after of
+  this change only. Reading targets otherwise stays on `targets`.
+- **`lastTargetChangeDay`:** a switch through Claude doesn't set it, the same as the app's
+  Settings switch today (QA 3).
 
 ## 4. Changes by Claude, and Undo
 
@@ -123,8 +129,16 @@ are unchanged.
   - the floor: below 18.5 is refused, as are no height and a left-out goal weight below it; 18.5
     is allowed; the message has no figures;
   - medication mode is allowed, and the preview states the calorie change.
-- **Changes:** one row per change; Undo restores, and is refused once the profile has changed; the
-  audit row has no value.
+- **The confirm re-checks** (QA 3 on #1090):
+  - the floor again, when `heightCm` was lowered between preview and confirm (refused, nothing saved);
+  - `changed_since` when only `calorieTarget` changed since the preview.
+- **The answer:** `calorieTarget` is answered with `goal: write` and `targets: none`.
+- **Changes:**
+  - one row per change, and the audit row has no value;
+  - Undo restores all five fields exactly: a manual `calorieTarget` comes back as its number, and an
+    auto one stays null;
+  - Undo is `changed_since` once the profile has changed, including after the user's own switch
+    in the app.
 - **Owner scoping.**
 
 All figures in tests and docs are synthetic.
