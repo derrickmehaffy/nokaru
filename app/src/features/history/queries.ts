@@ -3,11 +3,11 @@
  * over a page's meals, plus range reads of days off, weigh-ins, sessions and steps. Never a
  * whole table; every read uses its table's `localDate` index.
  */
-import { and, asc, between, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, between, isNull, sql } from 'drizzle-orm';
 
 import type { Db } from '@/data/db';
 import { dayOffsBetween, weighInsSince } from '@/data/queries';
-import { mealEntries, weightEntries } from '@/data/schema';
+import { mealEntries } from '@/data/schema';
 import { activitySessions } from '@/features/activity/schema';
 import { checkIns } from '@/features/checkin/schema';
 import { workoutSessions } from '@/features/gym/schema';
@@ -132,16 +132,9 @@ export function historyRange(db: Db, from: string, to: string): HistoryRange {
   };
 }
 
-/** The live weigh-in rows of one date, newest first (the past day's weigh-in chip). */
+/** The past day's weigh-in chip: that date's weigh-in by the shared pick (A2, #1036), or null. */
 export function weighInOn(db: Db, localDate: string): number | null {
-  const row = db
-    .select({ weightKg: weightEntries.weightKg })
-    .from(weightEntries)
-    .where(and(isNull(weightEntries.deletedAt), eq(weightEntries.localDate, localDate)))
-    .orderBy(sql`${weightEntries.measuredAt} desc`)
-    .limit(1)
-    .get();
-  return row?.weightKg ?? null;
+  return weighInsSince(db, localDate, localDate)[0]?.weightKg ?? null;
 }
 
 /** The marks of a span of days for the consistency calendar (design 2026-12-02): live rows only. */
