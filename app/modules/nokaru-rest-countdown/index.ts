@@ -24,6 +24,16 @@ export interface NokaruRestCountdownModule {
   /** Post (or replace) the countdown to `endAtMs` (epoch ms). Past ends clear instead. */
   show(endAtMs: number, title: string, body: string): void;
   clear(): void;
+  /**
+   * The gym session card, counting down to `endAtMs`: under `tag` (the scheduled "Rest done"'s
+   * identifier, which replaces it in place at the end), or our own id with null (cardio). A public
+   * version (`publicTitle` and the countdown, no lift) for a secure lock screen. No action.
+   */
+  showCard(endAtMs: number, title: string, body: string, publicTitle: string, tag: string | null): void;
+  /** Between sets: "Up next", no time, no action. */
+  showUpNext(title: string, body: string, publicTitle: string): void;
+  /** Clears the card (our id, and the tagged one when given). */
+  clearCard(tag: string | null): void;
   /** The ad-hoc workout: a count-up chronometer from `baseMs` (start + paused time). */
   showWorkout(baseMs: number, title: string, body: string): void;
   /** The workout while paused: no time (a chronometer can't stop). */
