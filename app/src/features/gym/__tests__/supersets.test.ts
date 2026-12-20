@@ -5,7 +5,7 @@
 import { loadDraft, saveDraft, toSessionInput, toggleSetDone, type GymDraft } from '../draft';
 import { liveDraft, T0 } from '../live/testing';
 import { REST_SECONDS } from '../plan';
-import { groupOf, groupsForRepeat, groupsFromPlanDay, liftOrder, pairPartner, pairWithNext, storedGroups, unpair } from '../supersets';
+import { groupOf, groupRestSec, groupStep, groupsForRepeat, groupsFromPlanDay, liftOrder, pairPartner, pairWithNext, storedGroups, unpair } from '../supersets';
 
 const rest = () => REST_SECONDS;
 const tickWorking = (d: GymDraft, key: string): GymDraft => {
@@ -86,3 +86,60 @@ it('a repeat copies a group only for the lifts it has, while 2 or more remain', 
   expect(groupsForRepeat(null, d, rest)).toEqual([]);
 });
 
+
+describe('rounds (supersets.md §2)', () => {
+  type S = { warmup?: boolean; done?: boolean; at?: number };
+  const rows = (xs: S[]) => xs.map((x, i) => ({ setIndex: x.warmup ? 0 : i + 1, warmup: x.warmup === true, reps: 10, done: x.done === true, ...(x.done ? { doneAt: x.at ?? T0 + i } : {}) }));
+  /** A pair (or trio) of the day's first lifts with these sets, rests 0 / 120. */
+  const day = (...lifts: S[][]): { d: GymDraft; k: string[] } => {
+    const base = liveDraft();
+    const k = liftOrder(base).slice(0, lifts.length);
+    const exercises = { ...base.exercises } as Record<string, (typeof base.exercises)[keyof typeof base.exercises]>;
+    k.forEach((key, i) => (exercises[key] = { ...exercises[key]!, sets: rows(lifts[i]!) as never }));
+    return { d: { ...base, exercises: exercises as never, groups: [{ lifts: k, restBetweenSec: 0, restAfterSec: 120 }] }, k };
+  };
+  const W = (done = false): S => ({ done });
+  const WU = (done = false): S => ({ warmup: true, done });
+
+  it('warm-ups first, A\'s then B\'s, then round 1 from A', () => {
+    let { d, k } = day([WU(true), W(), W()], [WU(), W(), W()]);
+    expect(groupStep(d, k[0]!)).toEqual({ next: k[1], rest: 'own' });
+    ({ d, k } = day([WU(true), W(), W()], [WU(true), W(), W()]));
+    expect(groupStep(d, k[1]!)).toEqual({ next: k[0], rest: 'own' });
+  });
+
+  it('alternates A1 B1 A2 B2: between within a round, after at its end', () => {
+    let { d, k } = day([W(true), W()], [W(), W()]);
+    expect(groupStep(d, k[0]!)).toEqual({ next: k[1], rest: 'between' });
+    ({ d, k } = day([W(true), W()], [W(true), W()]));
+    expect(groupStep(d, k[1]!)).toEqual({ next: k[0], rest: 'after' });
+    expect(groupRestSec(d, k[1]!)).toBe(120);
+  });
+
+  it('order follows the ticks: B2 before A2 makes A2 next', () => {
+    const { d, k } = day([W(true), W()], [W(true), W(true)]);
+    expect(groupStep(d, k[1]!)).toEqual({ next: k[0], rest: 'between' });
+  });
+
+  it('uneven: A3 B3 ends the round (after), then B4 alone at its own rest', () => {
+    let { d, k } = day([W(true), W(true), W(true)], [W(true), W(true), W(), W()]);
+    // After A3, B3 is the same round
+    expect(groupStep(d, k[0]!)).toEqual({ next: k[1], rest: 'between' });
+    ({ d, k } = day([W(true), W(true), W(true)], [W(true), W(true), W(true), W()]));
+    expect(groupStep(d, k[1]!)).toEqual({ next: k[1], rest: 'after' });
+    ({ d, k } = day([W(true), W(true), W(true)], [W(true), W(true), W(true), W(true), W()]));
+    expect(groupStep(d, k[1]!)).toEqual({ next: k[1], rest: 'own' });
+    expect(groupRestSec(d, k[1]!)).toBe(REST_SECONDS);
+  });
+
+  it('a tri-set: C runs out, A and B keep alternating', () => {
+    const { d, k } = day([W(true), W(true), W()], [W(true), W(), W()], [W(true)]);
+    expect(groupStep(d, k[0]!)).toEqual({ next: k[1], rest: 'between' });
+  });
+
+  it('the group done: no next (the day\'s order takes over); not grouped: null', () => {
+    const { d, k } = day([W(true)], [W(true)]);
+    expect(groupStep(d, k[1]!)).toEqual({ next: null, rest: 'after' });
+    expect(groupStep(liveDraft(), liftOrder(liveDraft())[0]!)).toBeNull();
+  });
+});
