@@ -758,6 +758,108 @@ lift per gym (App 1's plan, option A: on the gym, synced).
   replace the whole map (last write wins, as for `plates`); abuse is bounded by the caps above and
   the connector's daily write limit; privacy as above.
 
+## Imported sessions (#955, additive)
+
+Lift history from another app (Strong or Hevy) comes in as ordinary workout sessions. The app
+parses the file on the phone (App 1's plan, the shared notes); the server stores the sessions in
+bulk and marks them. Owner: Build: Server; the app is App 1's.
+
+- **The field:** `WorkoutSession.importedFrom`: `'strong' | 'hevy' | null`, additive and nullable.
+  - **Write-once:** only the import endpoint sets it. An ordinary create that sends a non-null value
+    is 400 `imported_from_import_only`, so every import goes through the daily cap. A PUT that
+    leaves it out keeps it, a PUT with the stored value is fine, and any other value is 400
+    `imported_from_fixed`.
+  - Older apps never send it, and their PUTs keep it.
+- **The endpoint:** `POST /api/workout-sessions/import` (role Member, the app's end-user JWT; a web
+  session and an MCP token are refused), body `{ "sessions": [...] }`, 1–100 sessions a call.
+  - **Each session** is a `WorkoutSessionInput`, validated as an ordinary create (every set rule,
+    the repeat-field rules), except for the date window, with:
+    - **its own date window** (QA 3 on #1041): sync.md's one-year bound would refuse any older
+      history. An import's `localDate` must be from **2010-01-01** to the server's UTC today plus 2
+      days, and `startedAt` and `endedAt` likewise. Outside is `invalid_import` with the index;
+    - `importedFrom` required and non-null;
+    - `gymId`, `repeatOf`, `routineId` and the plan fields null (an import is none of these);
+    - **`sequenceNo: 1` and `planWeek: 1`**, inert placeholders (App 1 on #1041); any other value is
+      invalid;
+    - **every set's `exerciseId` and `swapId` passing `isLiftId`** (a library or catalogue lift;
+      Security on #1041). `exerciseId` is free text elsewhere, and this path takes data from an
+      outside file, so anything else is `invalid_import` with its index. The app maps every name to
+      a lift, or skips it, before sending;
+    - its own `clientId`.
+  - **All or nothing:** one invalid session refuses the whole batch with 400
+    `ValidationError`, `error.details.code: "invalid_import"`, and the first bad session's index and
+    issues (field paths and codes, never values). Two sessions with the same `clientId` in one batch
+    are invalid. Nothing is stored.
+  - **Idempotent on `clientId`:** a live session whose `clientId` the owner already has answers
+    `exists` and changes nothing.
+  - **A tombstoned one is restored** (QA 3 on #1041): "Remove imported sessions" and then a
+    re-import of the same file brings them back. The tombstone is cleared and the row takes the
+    batch's content, `importedFrom` included. It answers `restored` and counts toward the daily
+    cap. Only a tombstoned session that was itself an import is restored. A Nokaru session the user
+    deleted, with a colliding id, refuses the batch as `client_id_taken`. A `clientId` held by another account refuses
+    the batch with 409 `client_id_taken` and the index. Deterministic ids that include the account
+    make that practically impossible.
+  - **The answer:** `200 { "results": [{ "clientId", "status": "created" | "exists" | "restored", "documentId" }] }`,
+    in the batch's order, so the app can resume from where it stopped.
+  - **Atomic:** the batch's creates run in one transaction under the owner's gym lock, so a crash
+    or a second import at the same time never leaves half a batch.
+- **Limits:**
+  - **3,000 created or restored sessions a day per owner** (UTC; `exists` answers don't count). A batch that
+    would pass it is refused whole: 429 with `error.details.code: "import_daily_limit"` and
+    `retryAfter` in seconds (also the `Retry-After` header). That's years of history in a day.
+  - The route's shared rate limit, like every other route.
+- **What imported sessions don't do:**
+  - **No live gym:** an import never touches the live snapshot, its commands or the projection.
+  - **No Health Connect:** the server writes nothing to Health Connect for any session. The app's
+    gym-write path skips `importedFrom` sessions (App 1, with a test).
+  - **No announcements:** no server path announces a personal best or sends a notice for an
+    imported session. `get_month_review` reviews a month's sessions, imported ones included: it's
+    history, not a celebration.
+  - **No change rows:** the import is the app's own write, never Claude's.
+- **The plan and "last time"** (App 1 on #1041): `sequenceNo` drives the built-in plan (the next
+  session follows the highest done one) and "last time" sorts by it. So imports never count:
+  - **Everything that picks "next" by sequence ignores `importedFrom` sessions:** `get_next_session`
+    and the plan's next session, slot and week. An import never moves them (a test).
+  - **The progression hint's numbers come from "last time"** (below), with its fallback: an import
+    can give a lift its first hint, but never decides which session is next.
+  - **"Last time" for a lift** is the latest Nokaru session with it, by `startedAt`. Only when no
+    Nokaru session has that lift does it fall back to the latest import, so an import never
+    overrides a recent Nokaru session (a test) but still gives a new user their history.
+- **Reads:** the sync pulls, `list_workouts` and `get_days` include `importedFrom`. The export has
+  it in `json/workout-sessions.json`. Nothing new is editable on the connector.
+- **Deleting:** the ordinary tombstone, one session at a time (the app's "Remove imported
+  sessions" deletes only `importedFrom` sessions, with a confirm step).
+- **The `clientId`:** the shared `ClientId` is a v4 UUID. A deterministic id (App 1's plan: from
+  the source, the session's key and the account) must be shaped as v4: the hash's bytes with the
+  version nibble set to 4 and the variant bits to `10`. No schema widens.
+- **Announced:** app-config `liftImport: true`. The app sends `importedFrom` and calls the endpoint
+  only then.
+- **Tests (the server PR):**
+  - the field: write-once (an ordinary create with it, a PUT changing it), and kept on a PUT that
+    leaves it out;
+  - the endpoint: a mixed batch (`created` and `exists`), all or nothing with the index, a duplicate
+    in the batch, another account's `clientId`, the 100 limit, the non-null `importedFrom` and the
+    null gym, repeat and plan fields;
+  - the daily cap (refused whole, `retryAfter`, `exists` not counted);
+  - credentials: the end-user JWT only;
+  - the placeholders (`sequenceNo` and `planWeek` other than 1 refused);
+  - the date window: a session from 3 years ago imported, one before 2010 or in the future refused;
+  - remove and then re-import: `restored`, the tombstone cleared, counted toward the cap; a deleted
+    Nokaru session's id refused;
+  - a set whose `exerciseId` or `swapId` isn't a lift id refused as `invalid_import`, with its index;
+  - an import never moves `get_next_session` or the hint; "last time" prefers a Nokaru session and
+    falls back to an import; no live-gym rows from an import;
+  - `list_workouts` and `get_days` showing `importedFrom`;
+  - the `liftImport` app-config pin.
+- **Design review:**
+  - **What the server can't tell apart:** a real Strong or Hevy history from one the user made up.
+    It's the user's own record either way, and the sets pass the same rules.
+  - **Older apps:** they never see `liftImport`, and their PUTs keep the field.
+  - **Offline:** the import needs the server. The app resumes from the `results`.
+  - **Abuse:** 100 a call, 3,000 a day, the same validation as every create, owner-only.
+  - **Privacy:** training data the user already had in another app, stored like their other
+    sessions. The file never reaches the server; only the parsed sessions do.
+
 ## Shared gym rules (`@nokaru/shared`)
 
 These are pure functions, so the app, the server and (later) the MCP use one implementation. Every
