@@ -26,7 +26,7 @@ import {
 
 import type { EquipmentProfileValue, GymRow } from '@/features/gyms/schema';
 import { doneWorkingSets } from './setCount';
-import { storedGroups, type DraftGroup } from './supersets';
+import { groupOf, groupStep, lastTickedInGroup, storedGroups, type DraftGroup } from './supersets';
 import type { LastWeight, SessionDraftInput } from './data';
 import { copy } from './copy';
 import { candidatesFor, exerciseInfo, FINISHER_MINUTES, liftInfo, liftName, swapInfo, WARMUP_MINUTES, type SlotId } from './library';
@@ -582,6 +582,9 @@ export function nextSlotAfter(d: GymDraft, afterSlot: SlotId, afterIndex?: numbe
   }
   const chosen = startedNow(d);
   if (chosen && chosen !== afterSlot) return chosen;
+  // A superset (supersets.md §2): the group's rounds decide while it has work left
+  const step = groupStep(d, afterSlot);
+  if (step?.next) return step.next as SlotId;
   if (stillHere) return afterSlot;
   const from = at + 1;
   const later = order.slice(from).find(toDo);
@@ -612,7 +615,12 @@ export function requiredWorkingLeft(sets: readonly Pick<DraftSet, 'done' | 'warm
  */
 export function currentSlot(d: GymDraft): SlotId | null {
   const open = possibleSlots(d);
-  return slotOrder(d).find((s) => open.includes(s) && requiredSetLeft(d, s)) ?? null;
+  const first = slotOrder(d).find((s) => open.includes(s) && requiredSetLeft(d, s)) ?? null;
+  // Mid-superset: the group's next lift is current, so the rounds alternate (supersets.md §2)
+  const g = first ? groupOf(d, first) : null;
+  const last = g ? lastTickedInGroup(d, g) : null;
+  const next = last ? groupStep(d, last)?.next : null;
+  return next && open.includes(next as SlotId) && requiredSetLeft(d, next as SlotId) ? (next as SlotId) : first;
 }
 
 /**

@@ -149,6 +149,7 @@ import { PlanPreview } from './PlanPreview';
 import { emptyBarWeight, weightBasisCardText, weightBasisOf, weightBasisText } from './weightBasis';
 import { liftAsExercise, liftInfo, liftName, rirFor, SLOT_EXERCISES, swapInfo, type ExerciseInfo, type SlotId } from './library';
 import { dayExercises, planHintOpts, planRestSeconds } from './planDraft';
+import { groupRestSec } from './supersets';
 import { notHere, pickBusy, skipForSession, swapTo, swapToCatalogue } from './swap';
 import { SwapSheet, type SwapReason } from './SwapSheet';
 import { LiftPickerSheet } from './LiftPickerSheet';
@@ -1307,8 +1308,11 @@ function GymDay({
       const after = { afterSlot: e.slot, afterIndex: slotOrder(draftRef.current).indexOf(e.slot) };
       // A warm-up's rest is shorter: 45 s after warm-up 1, 60 s after the ramp (warmup.ts).
       // A custom plan's lift rests its own time (planRestSeconds); the built-in plan's is 90 s.
-      const seconds = cur.warmup ? warmupRestSeconds(cur.step === 2 ? 2 : 1) : planRestSeconds(draftRef.current, e.slot);
-      startRest(nextLabelAfter(draftRef.current, after.afterSlot, after.afterIndex), after, seconds);
+      // A superset's working set: the group's rest between lifts or after a round (supersets.md §2);
+      // none between (0 s): no timer, the partner's card is current at once
+      const grouped = cur.warmup ? undefined : groupRestSec(draftRef.current, e.slot);
+      const seconds = cur.warmup ? warmupRestSeconds(cur.step === 2 ? 2 : 1) : (grouped ?? planRestSeconds(draftRef.current, e.slot));
+      if (grouped !== 0) startRest(nextLabelAfter(draftRef.current, after.afterSlot, after.afterIndex), after, seconds);
     }
   };
 

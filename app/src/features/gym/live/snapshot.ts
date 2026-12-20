@@ -47,6 +47,7 @@ import { liftInfo, type SlotId } from '../library';
 import { MAX_WEIGHT, weightStep } from '../plan';
 import type { PlateSetup } from '../plates';
 import { nextUndoneSet } from '../reveal';
+import { groupOf } from '../supersets';
 
 /** Working set n's first-choice key is LIVE_WORKING_BASE + n − 1 (9 + n); warm-ups take 0…LIVE_MAX_WARMUP_KEY. */
 export const LIVE_WORKING_BASE = 10;
@@ -228,6 +229,8 @@ function lastWorked(d: GymDraft, withAdded: boolean, held: ReadonlySet<string>):
   if (withAdded) for (const a of liveAdded(d)) if (!held.has(a.id)) consider(a.id);
   const found = best as { key: LiftKey; at: number } | null;
   if (found === null || !workingSetLeft(liftOf(d, found.key)!.sets)) return null;
+  // A superset's lift doesn't hold the queue: its rounds go through activeSlot (supersets.md §2)
+  if (groupOf(d, found.key)) return null;
   // Put off (Do later) since its last tick: moved on from (QA 2 on #812)
   if (d.putOff?.slot === found.key && d.putOff.at >= found.at) return null;
   return found.key;

@@ -2,7 +2,8 @@
  * Supersets in a session (supersets.md, #956): pairing adjacent lifts, unpairing, the saved groups
  * pruned to done lifts, a stored draft's groups checked, plan-day groups and a repeat's. Synthetic data.
  */
-import { loadDraft, saveDraft, toSessionInput, toggleSetDone, type GymDraft } from '../draft';
+import { currentSlot, loadDraft, nextSlotAfter, saveDraft, toSessionInput, toggleSetDone, type GymDraft } from '../draft';
+import { liveQueue } from '../live/snapshot';
 import { liveDraft, T0 } from '../live/testing';
 import { REST_SECONDS } from '../plan';
 import { groupOf, groupRestSec, groupStep, groupsForRepeat, groupsFromPlanDay, liftOrder, pairPartner, pairWithNext, storedGroups, unpair } from '../supersets';
@@ -141,5 +142,23 @@ describe('rounds (supersets.md §2)', () => {
     const { d, k } = day([W(true)], [W(true)]);
     expect(groupStep(d, k[1]!)).toEqual({ next: null, rest: 'after' });
     expect(groupStep(liveDraft(), liftOrder(liveDraft())[0]!)).toBeNull();
+  });
+});
+
+describe('the day follows the rounds: Next, the open card, the live queue', () => {
+  it('after A1: Next is B, B\'s card is current, and the queue alternates A B A B', () => {
+    const d0 = liveDraft();
+    const [a, b] = liftOrder(d0);
+    // No warm-ups in the way: tick them off on both lifts first
+    let d = pairWithNext(d0, a!, rest);
+    for (const k of [a!, b!]) {
+      const sets = d.exercises[k as never].sets.map((s) => (s.warmup ? { ...s, done: true, doneAt: T0 } : s));
+      d = { ...d, exercises: { ...d.exercises, [k]: { ...d.exercises[k as never], sets } } };
+    }
+    d = tickWorking(d, a!);
+    expect(nextSlotAfter(d, a as never)).toBe(b);
+    expect(currentSlot(d)).toBe(b);
+    const q = liveQueue(d).map((x) => x.slot);
+    expect(q.slice(0, 3)).toEqual([b, a, b]);
   });
 });
