@@ -28,7 +28,7 @@ each saved answer in "Changes by Claude", with Undo.
     off, `food_profile` tops out at `none`: a stored level reads as `none`, the app offers no row,
     and app-config doesn't announce `foodProfileConnector`. With it on, app-config answers
     `foodProfileConnector: true`.
-- **It goes on only after Site's privacy line is live** (§5).
+- **It goes on only after Site's privacy line is live** (§5). On since 2026-12-20: the line is live (#1076), and the build was reviewed (#1077).
 - **Settings wording** (the app's, with Security): "Food preferences: see and update your food
   questions' answers (cuisines, foods you like or avoid, textures, spice, cooking time and
   equipment, your note)." Read and write are offered as for every area.

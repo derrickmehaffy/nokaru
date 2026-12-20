@@ -26,7 +26,7 @@ const SETTING_WORDS = /eating|disorder|hidesomefood|hide some food|eatingDisorde
 beforeAll(async () => {
   await setupStrapi();
 });
-// The shipped values back after (FOOD_PROFILE_LIVE ships on since #1071; the connector ships off)
+// The shipped values back after (FOOD_PROFILE_LIVE ships on since #1071; the connector since #1076's line)
 afterAll(async () => {
   foodProfileConnector(FOOD_PROFILE_CONNECTOR);
   foodProfileLive(FOOD_PROFILE_LIVE);
@@ -57,8 +57,8 @@ async function previewOf(raw: string, question: string, first: unknown, next: un
 }
 
 describe('the area (§1)', () => {
-  it('ships off, never in a preset or a legacy grant, and none in the starting levels', () => {
-    expect(FOOD_PROFILE_CONNECTOR).toBe(false);
+  it('ships on, never in a preset or a legacy grant, and none in the starting levels', () => {
+    expect(FOOD_PROFILE_CONNECTOR).toBe(true);
     expect(legacyAreas(true).food_profile).toBeUndefined();
     expect(startingLevels().food_profile).toBe('none');
   });
