@@ -152,8 +152,8 @@ const exerciseSets = (sets: readonly PastSet[], exercise: string) => sets.filter
 const referenceOf = (kind: readonly PastSet[], at: number): PastSet | null => kind[at - 1] ?? kind[at] ?? null;
 
 /** `log_set`'s check (mcp-past-sets.md §3), against `ref` converted to `unit`; reps only without one. */
-const unlikely = (reps: number, weight: number, unit: Unit, ref: PastSet | null) =>
-  implausibleSet({ reps, weight, plannedWeight: ref ? toUnit(ref.weight, ref.unit, unit) : 0 }) !== null;
+const unlikely = (reps: number, weight: number, unit: Unit, ref: PastSet | null, drop = false) =>
+  implausibleSet({ reps, weight, plannedWeight: ref ? toUnit(ref.weight, ref.unit, unit) : 0, drop }) !== null;
 
 /** Parses the stored sets; a row whose sets don't all parse can't be edited safely (SEC-035). */
 function storedSets(raw: unknown): PastSet[] {
@@ -206,7 +206,8 @@ function planAdd(sets: PastSet[], input: AddPastSetInput, endedAt: string): Plan
   const near = before ?? kind[kind.length - 1] ?? all[all.length - 1];
   const unit = input.unit ?? near.unit;
   const weight = input.weight ?? toUnit(near.weight, near.unit, unit);
-  if (input.confirm !== true && unlikely(input.reps, weight, unit, referenceOf(kind, position - 1))) {
+  // #1033: a drop set below its neighbour is expected, not asked about
+  if (input.confirm !== true && unlikely(input.reps, weight, unit, referenceOf(kind, position - 1), !warmup && input.tag === 'drop')) {
     return { kind: 'ask', say: `Add ${setName(warmup, position)} to ${objectName(input.exercise)} with ${setPhrase(input.reps, weight, unit)}? Ask the user, then call again with confirm.` };
   }
   // Where it goes: before the set at `position`; a warm-up added last goes before the working sets
@@ -273,7 +274,9 @@ function planUpdate(sets: PastSet[], input: UpdatePastSetInput, endedAt: string)
   const name = setName(target.warmup, input.set);
   // A new weight is checked against the nearest other set of its kind; without one, only the reps
   const ref = input.weight === undefined ? null : referenceOf(kind.filter((s) => s !== target), at);
-  if (input.confirm !== true && reps !== null && unlikely(reps, weight, unit, ref)) {
+  // #1033: the set as it will be (a tag sent, else the stored one): a drop set's lower weight isn't asked about
+  const drop = (input.tag !== undefined ? input.tag : target.tag) === 'drop';
+  if (input.confirm !== true && reps !== null && unlikely(reps, weight, unit, ref, drop)) {
     return { kind: 'ask', say: `Change ${name} of ${objectName(input.exercise)} to ${setPhrase(reps, weight, unit)}? Ask the user, then call again with confirm.` };
   }
   if (marks && target.warmup) return { kind: 'refuse', message: 'A warm-up has no effort or tag. Nothing was saved.' };

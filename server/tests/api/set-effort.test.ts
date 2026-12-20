@@ -95,12 +95,13 @@ describe('the connector', () => {
     expect(errorOf(await callTool(raw, 'update_past_set', { ...base, clientId: randomUUID(), set: 1, warmup: true, effort: 'easy' }))).toMatch(/warm-up/);
     expect(errorOf(await callTool(raw, 'update_past_set', { ...base, clientId: randomUUID(), set: 2, effort: 'easy' }))).toMatch(/done set/);
     expect(errorOf(await callTool(raw, 'update_past_set', { ...base, clientId: randomUUID(), set: 1, effort: 'brutal' }))).toBeTruthy();
-    // A drop set is far below its neighbours, so the tool asks first (mcp-past-sets.md §3) and writes nothing
+    // #1033: a drop set far below its neighbours is lighter by design, so it's saved without asking
     const drop = { ...base, reps: 8, weight: 60, unit: 'lb', effort: 'hard', tag: 'drop' };
-    expect(okOf(await callTool(raw, 'add_past_set', { ...drop, clientId: randomUUID() })).status).toBe('needs_confirmation');
-    expect((await storedSets(row.documentId)).some((s) => s.weight === 60)).toBe(false);
-    okOf(await callTool(raw, 'add_past_set', { ...drop, clientId: randomUUID(), confirm: true }));
+    expect(okOf(await callTool(raw, 'add_past_set', { ...drop, clientId: randomUUID() })).status).not.toBe('needs_confirmation');
     const added = (await storedSets(row.documentId)).find((s) => s.weight === 60);
     expect(added).toMatchObject({ effort: 'hard', tag: 'drop', done: true });
+    // …but the same weight untagged still asks, and so does a tenfold slip on a drop set
+    expect(okOf(await callTool(raw, 'add_past_set', { ...drop, tag: undefined, weight: 55, clientId: randomUUID() })).status).toBe('needs_confirmation');
+    expect(okOf(await callTool(raw, 'add_past_set', { ...drop, weight: 10, clientId: randomUUID() })).status).toBe('needs_confirmation');
   });
 });

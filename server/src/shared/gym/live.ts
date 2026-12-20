@@ -299,14 +299,17 @@ export type Implausible = 'tenfold' | 'weight_far' | 'reps_range';
  * spoken 0 against a weighted plan is `weight_far` (more likely misheard than a real set; QA 3). A
  * planned weight of 0 (body weight) checks reps only. Both weights are in the same unit: the caller
  * converts a spoken weight to the plan's unit first.
+ *
+ * #1033: a set tagged `drop` is lighter by design, so a weight below the plan isn't `weight_far`. A
+ * tenfold slip, a 0, a heavier "drop" and the reps are still checked.
  */
-export function implausibleSet(input: { reps: number; weight: number; plannedWeight: number }): Implausible | null {
-  const { reps, weight, plannedWeight: planned } = input;
+export function implausibleSet(input: { reps: number; weight: number; plannedWeight: number; drop?: boolean }): Implausible | null {
+  const { reps, weight, plannedWeight: planned, drop = false } = input;
   if (planned > 0 && weight <= 0) return 'weight_far';
   if (planned > 0 && weight > 0) {
     const near = (a: number, b: number) => Math.abs(a - b) <= 0.05 * b;
     if (near(weight * 10, planned) || near(weight, planned * 10)) return 'tenfold';
-    if (Math.abs(weight - planned) >= 0.25 * planned) return 'weight_far';
+    if (Math.abs(weight - planned) >= 0.25 * planned && !(drop && weight < planned)) return 'weight_far';
   }
   if (reps < 1 || reps > 30) return 'reps_range';
   return null;
