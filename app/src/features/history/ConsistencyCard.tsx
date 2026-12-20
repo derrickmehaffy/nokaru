@@ -29,9 +29,10 @@ const MARK_ICON: Record<Mark, string> = {
   food: 'restaurant',
   checkIn: 'task_alt',
   dayOff: 'radio_button_unchecked',
+  break: 'event_busy',
 };
 
-const TABLES = ['workout_sessions', 'activity_sessions', 'meal_entries', 'check_ins', 'day_offs'] as const;
+const TABLES = ['workout_sessions', 'activity_sessions', 'meal_entries', 'check_ins', 'day_offs', 'pauses'] as const;
 
 export function ConsistencyCard({ db, today, startDate, units, onShareMonth }: { db: Db; today: string; startDate: string | null; units: Units; onShareMonth?: (month: string) => void }) {
   const { t } = useTheme();
@@ -41,7 +42,7 @@ export function ConsistencyCard({ db, today, startDate, units, onShareMonth }: {
   const [month, setMonth] = useState(last);
   const { from, to } = monthSpan(month);
   const marks = useLive(() => monthMarks(db, from, to), [db, from, to], TABLES);
-  const color: Record<Mark, string> = { workout: t.accent, activity: t.steps, food: t.protein, checkIn: t.text, dayOff: t.muted };
+  const color: Record<Mark, string> = { workout: t.accent, activity: t.steps, food: t.protein, checkIn: t.text, dayOff: t.muted, break: t.muted };
   const shown = (d: string) => shownDay(d, today, startDate);
   const fact = factLine(month, marks, shown);
 
@@ -102,7 +103,8 @@ export function ConsistencyCard({ db, today, startDate, units, onShareMonth }: {
                   accessibilityLabel={dayLabel(d, ms)}
                   accessibilityHint={copy.hint}
                   onPress={() => open(d)}
-                  style={[styles.cell, d === today ? { borderColor: t.accent, borderWidth: 1 } : null]}
+                  // A planned break is a soft band: the cell's tint, never an empty or "missed" look
+                  style={[styles.cell, ms.includes('break') ? { backgroundColor: t.surface2 } : null, d === today ? { borderColor: t.accent, borderWidth: 1 } : null]}
                 >
                   <Text maxFontSizeMultiplier={1.5} style={[label, { color: t.text, fontFamily: fonts.body600 }]}>
                     {Number(d.slice(8))}
@@ -120,7 +122,7 @@ export function ConsistencyCard({ db, today, startDate, units, onShareMonth }: {
       </View>
 
       <View style={styles.legend} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-        {MARKS.map((k) => (
+        {MARKS.filter((k) => k !== 'break' || (marks.breaks?.size ?? 0) > 0).map((k) => (
           <View key={k} style={styles.legendItem}>
             <Icon name={MARK_ICON[k]} size={14} color={color[k]} />
             <Text style={[caption, { color: t.muted }]}>{copy.mark[k]}</Text>
