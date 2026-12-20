@@ -30,6 +30,12 @@ Two manifests, and **no images in git**: every image downloads to `photos/images
 - **The owner's 5 labels and 5 scale photos (optional):** in `private/` with a `truth.json`. The
   folder is **git-ignored** and is never committed or published. The runner skips it when it's
   absent, as in CI.
+- **Package cases (#952), added unrun:** `truth.json` may list `packages`, the owner's own package
+  captures: a nutrition panel and optionally the front, with the values printed and what each
+  exercises (`kj-only`, `salt-only`, `per100g-only`, `both-columns`, `no-front`). The photo runner
+  doesn't read them yet. A package run spends money and needs the owner's OK, so none has run.
+  package-photos.md §4 measures cost from production instead (`ai-usage` rows with
+  `kind: "package"`).
 
 `photos/open-set.json` has 29 openly licensed images, each with its source page, download URL,
 licence, author, byte size and sha256 (credits in `photos/ATTRIBUTION.md`):

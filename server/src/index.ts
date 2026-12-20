@@ -50,6 +50,7 @@ import {
   createAnthropicEstimator,
   createAnthropicPhotoEstimator,
   createAnthropicRecipePhotoEstimator,
+  createAnthropicPackagePhotoEstimator,
 } from './services/estimator/anthropic';
 
 export default {
@@ -188,6 +189,16 @@ export default {
             model: process.env.AI_MODEL_PHOTO || DEFAULT_PHOTO_MODEL,
             effort: process.env.AI_EFFORT_PHOTO ? effortFrom(process.env.AI_EFFORT_PHOTO) : DEFAULT_PHOTO_EFFORT,
             onError: ({ name, status }) => strapi.log.warn(`[estimator] recipe photo call failed: ${name}${status ? ` (HTTP ${status})` : ''}`),
+          })
+        );
+      strapi
+        .service('api::estimator.estimator')
+        .usePackage(
+          createAnthropicPackagePhotoEstimator({
+            apiKey,
+            model: process.env.AI_MODEL_PHOTO || DEFAULT_PHOTO_MODEL,
+            effort: process.env.AI_EFFORT_PHOTO ? effortFrom(process.env.AI_EFFORT_PHOTO) : DEFAULT_PHOTO_EFFORT,
+            onError: ({ name, status }) => strapi.log.warn(`[estimator] package photo call failed: ${name}${status ? ` (HTTP ${status})` : ''}`),
           })
         );
     } else if (process.env.NODE_ENV !== 'test') {

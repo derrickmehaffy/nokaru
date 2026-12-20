@@ -14,7 +14,7 @@ training display choices, not medical advice; pain stays on the existing "Someth
 
 | Field | Type | Rules |
 |---|---|---|
-| `eased` | boolean, or absent | `true`: the user chose "Lighter today" for this set. Absent and `false` mean the same: a normal set. Only on a working set (not a warm-up) |
+| `eased` | boolean, or absent | `true`: a lighter set: the user chose "Lighter today" for it, **or** it's a working set of a scheduled lighter week with a weight drop ([`plan-week-values.md`](plan-week-values.md) §2, #1003). Absent and `false` mean the same: a normal set. Only on a working set (not a warm-up) |
 
 - **On a warm-up, `eased` is cleared, not refused.** A set with `warmup: true` is stored without
   `eased`, on create and on a `PUT`. There's no 400, because older apps send `eased` back unchanged
