@@ -1656,7 +1656,7 @@ function GymDay({
             </Text>
             <StopSignsIconButton />
           </View>
-          <Text style={[title, { color: t.text }]}>
+          <Text accessibilityLabel={spokenText(withWarmups(fmt('summary.stats', { min: saved.minutes, sets: saved.sets, setsWord: plural(saved.sets, 'set', 'sets') }), saved.warmups))} style={[title, { color: t.text }]}>
             {withWarmups(fmt('summary.stats', { min: saved.minutes, sets: saved.sets, setsWord: plural(saved.sets, 'set', 'sets') }), saved.warmups)}
           </Text>
           {saved.skipped > 0 ? (
@@ -1706,7 +1706,9 @@ function GymDay({
       hitSlop={{ top: 19, bottom: 19 }}
       style={{ alignSelf: 'flex-start' }}
     >
-      <Muted testID={textID}>{text}</Muted>
+      <Muted testID={textID} accessibilityLabel={spokenText(text)}>
+        {text}
+      </Muted>
     </Pressable>
   );
   // A repeat's header drops its date above 1.1× text (one line on the cover); the spoken label keeps it.
@@ -1736,7 +1738,9 @@ function GymDay({
         {locked && !chipInList && !largeText ? (
           gymLine(`${headerSub} · ${headerGym}`, 'gym-header-sub')
         ) : (
-          <Muted testID="gym-header-sub">{headerSub}</Muted>
+          <Muted testID="gym-header-sub" accessibilityLabel={spokenText(headerSub)}>
+            {headerSub}
+          </Muted>
         )}
         {!chipInList && largeText ? gymLine(headerGym) : null}
         {!chipInList ? null : (
