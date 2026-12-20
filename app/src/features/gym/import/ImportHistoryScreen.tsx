@@ -22,7 +22,7 @@ import { ScreenHeader } from '@/ui/ScreenHeader';
 import { ALL_LIFTS, LIBRARY_EXERCISES, liftName } from '../library';
 import { GYM_TARGET, GymButton } from '../ui';
 import { APP_NAME, importCopy as c } from './copy';
-import { groupFor, nameRows, readFor, readyPayloads, type Ready } from './flow';
+import { dumbbellSample, groupFor, nameRows, readFor, readyPayloads, rememberDumbbells, rememberedDumbbells, type DumbbellAnswer, type Ready } from './flow';
 import type { ImportSource, ParsedFile } from './formats';
 import type { Grouped } from './group';
 import { normaliseName, rememberChoice, type NameChoice } from './match';
@@ -77,6 +77,7 @@ export function ImportHistoryScreen() {
   const [choosing, setChoosing] = useState<string | null>(null);
   const [removing, setRemoving] = useState<ImportSource | null>(null);
   const [busy, setBusy] = useState(false);
+  const [dumbbells, setDumbbells] = useState<DumbbellAnswer | null>(null);
   const cancelled = useRef(false);
   const counts = useLive(() => Object.fromEntries(SOURCES.map((s) => [s, importedCount(db, s)])) as Record<ImportSource, number>, [db], ['workout_sessions']);
 
@@ -90,6 +91,7 @@ export function ImportHistoryScreen() {
       const f = readFor(got.text, source);
       if ('error' in f) return setStep({ k: 'choose', error: errorText(f.error, source) });
       setPicked({});
+      setDumbbells(rememberedDumbbells(source));
       // Strong's file has no unit: ask. Hevy's says it in its weight column.
       if (source === 'strong') return setStep({ k: 'unit', source, file: f });
       await toReview(source, f, 'kg');
@@ -116,7 +118,8 @@ export function ImportHistoryScreen() {
     const choiceOf = new Map(rows.map((r) => [r.name, r.choice]));
     // The user's own choices are remembered for the next import of this app's file
     for (const [name, choice] of Object.entries(picked)) rememberChoice(source, name, choice);
-    const ready = readyPayloads(grouped, (n) => choiceOf.get(n) ?? null, nokaruStarts(db));
+    if (dumbbells) rememberDumbbells(source, dumbbells);
+    const ready = readyPayloads(grouped, (n) => choiceOf.get(n) ?? null, nokaruStarts(db), { dumbbellPairs: dumbbells === 'pair' });
     cancelled.current = false;
     setStep({ k: 'sending', done: 0, total: ready.payloads.length });
     const outcome = await sendImport(apiFetch, ready.payloads, {
@@ -175,7 +178,7 @@ export function ImportHistoryScreen() {
           </View>
         ) : null}
 
-        {step.k === 'review' ? <Review step={step} picked={picked} onSkip={(n) => setPicked((p) => ({ ...p, [n]: 'skip' }))} onChoose={setChoosing} onRun={() => void run(step.source, step.grouped)} /> : null}
+        {step.k === 'review' ? <Review step={step} picked={picked} dumbbells={dumbbells} onDumbbells={setDumbbells} onSkip={(n) => setPicked((p) => ({ ...p, [n]: 'skip' }))} onChoose={setChoosing} onRun={() => void run(step.source, step.grouped)} /> : null}
 
         {step.k === 'sending' ? (
           <View testID="import-sending" style={styles.gap}>
@@ -235,12 +238,16 @@ export function ImportHistoryScreen() {
 function Review({
   step,
   picked,
+  dumbbells,
+  onDumbbells,
   onSkip,
   onChoose,
   onRun,
 }: {
   step: Extract<Step, { k: 'review' }>;
   picked: Record<string, NameChoice>;
+  dumbbells: DumbbellAnswer | null;
+  onDumbbells: (a: DumbbellAnswer) => void;
   onSkip: (name: string) => void;
   onChoose: (name: string) => void;
   onRun: () => void;
@@ -248,6 +255,13 @@ function Review({
   const { t } = useTheme();
   const rows = useMemo(() => nameRows(step.grouped, step.source, picked), [step, picked]);
   const open = rows.filter((r) => r.choice === null).length;
+  const sample = useMemo(() => {
+    const m = new Map(rows.map((r) => [r.name, r.choice]));
+    return dumbbellSample(step.grouped, (n) => m.get(n) ?? null);
+  }, [rows, step.grouped]);
+  const needsDumbbells = sample !== null && dumbbells === null;
+  // A made-up figure in the file's unit, never the user's (#497)
+  const each = sample?.unit === 'kg' ? 10 : 20;
   const s = step.grouped.sessions;
   const sets = s.reduce((n, x) => n + x.lifts.reduce((m, l) => m + l.sets.length, 0), 0);
   return (
@@ -274,12 +288,39 @@ function Review({
           </View>
         );
       })}
+      {sample ? (
+        <View testID="import-dumbbells" style={[styles.card, { backgroundColor: t.surface }]}>
+          <Text accessibilityRole="header" style={[body, { color: t.text, fontFamily: fonts.body600 }]}>
+            {c.dumbbellTitle}
+          </Text>
+          <Text style={[body, { color: t.text }]}>{c.dumbbellAsk(each, sample.unit)}</Text>
+          <View accessibilityRole="radiogroup" style={styles.row}>
+            {(['each', 'pair'] as const).map((a) => (
+              <GymButton
+                key={a}
+                testID={`import-dumbbells-${a}`}
+                compact
+                primary={dumbbells === a}
+                label={`${a === 'each' ? each : each * 2} ${sample.unit}`}
+                accessibilityState={{ checked: dumbbells === a }}
+                onPress={() => onDumbbells(a)}
+              />
+            ))}
+          </View>
+          <Text style={[caption, { color: t.muted }]}>{c.dumbbellRow(sample.name, sample.weight, sample.unit, sample.reps)}</Text>
+        </View>
+      ) : null}
+      {needsDumbbells ? (
+        <Text testID="import-dumbbells-to-choose" accessibilityLiveRegion="polite" style={[body, { color: t.muted }]}>
+          {c.dumbbellToChoose}
+        </Text>
+      ) : null}
       {open > 0 ? (
         <Text testID="import-to-choose" accessibilityLiveRegion="polite" style={[body, { color: t.muted }]}>
           {c.toChoose(open)}
         </Text>
       ) : null}
-      <GymButton testID="import-run" primary label={c.importN(s.length)} onPress={onRun} disabled={open > 0} />
+      <GymButton testID="import-run" primary label={c.importN(s.length)} onPress={onRun} disabled={open > 0 || needsDumbbells} />
     </View>
   );
 }

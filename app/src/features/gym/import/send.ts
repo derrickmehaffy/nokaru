@@ -4,7 +4,7 @@
  * what already landed: resuming after a stop (offline, the daily cap) is just running it again. The
  * rows reach this phone through the normal pull afterwards, never the outbox.
  */
-import type { SetEffort, WorkoutSet } from '@nokaru/shared';
+import { dumbbellBasis, type SetEffort, type WorkoutSet } from '@nokaru/shared';
 
 import { ApiError } from '@/api/client';
 import type { Api } from '@/data/sync';
@@ -45,7 +45,7 @@ export function effortOfRpe(rpe: number | null): SetEffort | null {
  * is saved as its slot's set with `swapId`, as the phone saves a swap; a catalogue lift as its own id.
  * null: nothing left to import (every lift skipped or unmatched).
  */
-export function toPayload(s: ImportSession, resolve: (name: string) => NameChoice | null): ImportPayload | null {
+export function toPayload(s: ImportSession, resolve: (name: string) => NameChoice | null, opts: { dumbbellPairs?: boolean } = {}): ImportPayload | null {
   const sets: WorkoutSet[] = [];
   const nextIndex = new Map<string, number>();
   for (const lift of s.lifts) {
@@ -64,7 +64,8 @@ export function toPayload(s: ImportSession, resolve: (name: string) => NameChoic
         swapId,
         setIndex: i,
         warmup: set.warmup,
-        weight: set.weight,
+        // The file logged both dumbbells (the user said so): Nokaru stores one (gym.md, since 1.9.1)
+        weight: opts.dumbbellPairs && dumbbellBasis(id) === 'per_dumbbell' ? Math.round((set.weight / 2) * 100) / 100 : set.weight,
         unit: set.unit,
         reps: set.reps,
         done: true,

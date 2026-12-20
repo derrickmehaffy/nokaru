@@ -3,6 +3,9 @@
  * the names the review asks about, and the payloads that go out (the overlap rule applied). The
  * screen (ImportHistoryScreen) holds only the state between them.
  */
+import { dumbbellBasis } from '@nokaru/shared';
+import Storage from 'expo-sqlite/kv-store';
+
 import { readExport, type ImportSource, type ParsedFile } from './formats';
 import { MAX_ROWS, MAX_SESSIONS, groupRows, type Grouped } from './group';
 import { matchLift, resolveName, type NameChoice } from './match';
@@ -58,16 +61,47 @@ export interface Ready {
 }
 
 /** The sessions to send, with each name's choice. */
-export function readyPayloads(g: Grouped, choiceOf: (name: string) => NameChoice | null, starts: readonly number[]): Ready {
+export function readyPayloads(g: Grouped, choiceOf: (name: string) => NameChoice | null, starts: readonly number[], opts: { dumbbellPairs?: boolean } = {}): Ready {
   const out: Ready = { payloads: [], overlap: 0, empty: 0 };
   for (const s of g.sessions) {
     if (overlapsNokaru(s.startedAt, starts)) {
       out.overlap++;
       continue;
     }
-    const p = toPayload(s, choiceOf);
+    const p = toPayload(s, choiceOf, opts);
     if (p) out.payloads.push(p);
     else out.empty++;
   }
   return out;
+}
+
+/** One real working set of a two-dumbbell lift in the file, shown beside the dumbbell question; null: no such lift (no question). */
+export function dumbbellSample(g: Grouped, choiceOf: (name: string) => NameChoice | null): { name: string; weight: number; unit: 'kg' | 'lb'; reps: number } | null {
+  for (const s of g.sessions)
+    for (const l of s.lifts) {
+      const id = choiceOf(l.name);
+      if (!id || id === 'skip' || dumbbellBasis(id) !== 'per_dumbbell') continue;
+      const set = l.sets.find((x) => !x.warmup && x.weight > 0);
+      if (set) return { name: l.name, weight: set.weight, unit: set.unit, reps: set.reps };
+    }
+  return null;
+}
+
+/** What the user said a source's files show for dumbbells: each hand's weight, or both together. Per app, on this phone. */
+export type DumbbellAnswer = 'each' | 'pair';
+const DB_KEY = (source: ImportSource) => `gym.importDumbbells.${source}`;
+export function rememberedDumbbells(source: ImportSource): DumbbellAnswer | null {
+  try {
+    const v = Storage.getItemSync(DB_KEY(source));
+    return v === 'each' || v === 'pair' ? v : null;
+  } catch {
+    return null;
+  }
+}
+export function rememberDumbbells(source: ImportSource, a: DumbbellAnswer): void {
+  try {
+    Storage.setItemSync(DB_KEY(source), a);
+  } catch {
+    // Asked again next time
+  }
 }

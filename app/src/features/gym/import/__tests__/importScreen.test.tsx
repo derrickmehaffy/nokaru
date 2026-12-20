@@ -6,6 +6,7 @@
 import { Stack } from 'expo-router';
 import { fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import Storage from 'expo-sqlite/kv-store';
 
 import ImportRoute from '@/app/settings/import-history';
 import { setClock } from '@/data/clock';
@@ -52,6 +53,7 @@ beforeEach(() => {
   db = createMemoryDb();
   setDbChangeSource(memoryChangeSource(db));
   mockPick.mockReset();
+  for (const k of ['gym.importDumbbells.strong', 'gym.importDumbbells.hevy', 'gym.importNames.strong', 'gym.importNames.hevy']) Storage.removeItemSync(k);
   mockApi.mockReset();
   mockApi.mockImplementation(async (path: string, init?: RequestInit) => {
     if (path !== '/api/workout-sessions/import') throw new Error(`unexpected ${path}`);
@@ -89,6 +91,23 @@ it('Strong: the unit, an unmatched name skipped, then 2 sessions imported in one
     ['strong', 1, ['27.9 kg']],
     ['strong', 1, ['31.5 kg']],
   ]);
+});
+
+it('a file with a two-dumbbell lift asks how it shows dumbbells, beside one real row, before Import', async () => {
+  const file = [header, line('2025-03-04 18:00:00', 'DB Thing', 40)].join('\n');
+  mockPick.mockResolvedValue({ text: file });
+  await renderRouter(routes, { initialUrl: '/settings/import-history' });
+  await fireEvent.press(screen.getByTestId('import-from-strong'));
+  await fireEvent.press(await screen.findByTestId('import-unit-lb'));
+  await fireEvent.press(await screen.findByTestId('import-name-db-thing-pick'));
+  await fireEvent.changeText(screen.getByTestId('import-pick-search'), 'curl');
+  await fireEvent.press(screen.getByTestId('import-pick-db-curl'));
+  expect(await screen.findByTestId('import-dumbbells')).toHaveTextContent(/If you lifted a 20 lb dumbbell in each hand, this file shows:.*From your file: DB Thing, 40 lb × 10/);
+  expect(screen.getByTestId('import-run')).toBeDisabled();
+  await fireEvent.press(screen.getByTestId('import-dumbbells-pair'));
+  await fireEvent.press(screen.getByTestId('import-run'));
+  await waitFor(() => expect(screen.getByTestId('import-result')).toBeOnTheScreen());
+  expect(JSON.parse(mockApi.mock.calls[0][1].body).sessions[0].sets[0]).toMatchObject({ exerciseId: expect.any(String), weight: 20, unit: 'lb' });
 });
 
 it('a Hevy file picked as Strong is refused with the reason', async () => {

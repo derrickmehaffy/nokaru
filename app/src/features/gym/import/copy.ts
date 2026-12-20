@@ -50,6 +50,11 @@ export const importCopy = {
   removeYes: 'Remove',
   removeNo: 'Keep',
   removed: (n: number, app: string) => `Removed ${n} ${n === 1 ? 'session' : 'sessions'} imported from ${app}`,
+  /** The PM (2026-12-20): concrete, with a made-up figure in the file's unit, and one real row beside it. */
+  dumbbellTitle: 'Dumbbell weights',
+  dumbbellAsk: (each: number, unit: string) => `If you lifted a ${each} ${unit} dumbbell in each hand, this file shows:`,
+  dumbbellRow: (name: string, weight: number, unit: string, reps: number) => `From your file: ${name}, ${weight} ${unit} × ${reps}`,
+  dumbbellToChoose: 'Choose how this file shows dumbbell weights',
   search: 'Search lifts',
   noMatch: 'No lift matches',
 };

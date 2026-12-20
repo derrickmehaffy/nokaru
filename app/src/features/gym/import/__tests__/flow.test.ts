@@ -2,7 +2,7 @@
 import Storage from 'expo-sqlite/kv-store';
 
 import { LIBRARY_EXERCISES } from '../../library';
-import { groupFor, nameRows, readFor, readyPayloads } from '../flow';
+import { dumbbellSample, groupFor, nameRows, readFor, readyPayloads, rememberDumbbells, rememberedDumbbells } from '../flow';
 import { MAX_ROWS } from '../group';
 
 const lib = LIBRARY_EXERCISES[0]!;
@@ -39,4 +39,33 @@ it('ready: the overlap rule and sessions left empty are counted, not sent', () =
   expect(r.payloads).toHaveLength(1);
   expect(r.payloads[0]!.sets.map((s) => s.weight)).toEqual([27.9]);
   expect(readyPayloads(g, () => 'skip', []).empty).toBe(2);
+});
+
+describe('dumbbells (the PM, 2026-12-20): asked once per file when it has a two-dumbbell lift', () => {
+  const DB_FILE = [header, line('2025-03-04 18:00:00', 'DB Thing', 40), line('2025-03-04 18:00:00', lib.name, 27.9)].join('\n');
+  const grouped = () => {
+    const g = groupFor(readFor(DB_FILE, 'strong') as never, 'lb', 'acct', new Date(2025, 5, 1).getTime());
+    if ('error' in g) throw new Error('grouped');
+    return g;
+  };
+  const choice = (n: string) => (n === 'DB Thing' ? 'db-curl' : lib.id);
+
+  it('a sample row only for a two-dumbbell lift', () => {
+    expect(dumbbellSample(grouped(), choice)).toEqual({ name: 'DB Thing', weight: 40, unit: 'lb', reps: 10 });
+    expect(dumbbellSample(grouped(), (n) => (n === 'DB Thing' ? 'skip' : lib.id))).toBeNull();
+  });
+
+  it('"pair" halves only the two-dumbbell lift; "each" keeps the file\'s numbers', () => {
+    const w = (pairs: boolean) => readyPayloads(grouped(), choice, [], { dumbbellPairs: pairs }).payloads[0]!.sets.map((s) => s.weight);
+    expect(w(true)).toEqual([20, 27.9]);
+    expect(w(false)).toEqual([40, 27.9]);
+  });
+
+  it('remembered per app', () => {
+    Storage.removeItemSync('gym.importDumbbells.hevy');
+    expect(rememberedDumbbells('hevy')).toBeNull();
+    rememberDumbbells('hevy', 'pair');
+    expect(rememberedDumbbells('hevy')).toBe('pair');
+    expect(rememberedDumbbells('strong')).not.toBe('pair');
+  });
 });
