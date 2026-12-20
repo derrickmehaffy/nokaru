@@ -100,11 +100,11 @@ export const setFoodProfileConnector = (on: boolean): void => {
 export const foodProfileConnectorOn = (): boolean => foodProfileConnector && foodProfileOn();
 
 /**
- * mcp-set-goal.md §1 (Security on #1090): Claude's weight-goal area stays off until Site's privacy
- * line for it is live, then goes on in its own PR. A code switch, never an env flag. Off, `goal` is
- * offered nowhere and a stored level reads as `none`.
+ * mcp-set-goal.md §1 (Security on #1090): Claude's weight-goal area. On since Site's privacy line
+ * went live (#1093, 2026-12-20) after the build's review (#1091). A code switch, never an env flag.
+ * Off, `goal` is offered nowhere and a stored level reads as `none`.
  */
-export const GOAL_CONNECTOR = false;
+export const GOAL_CONNECTOR = true;
 let goalConnector: boolean = GOAL_CONNECTOR;
 /** Tests only: switch the goal area on in this module copy (tests/helpers/goal-connector.ts does both copies). */
 export const setGoalConnector = (on: boolean): void => {
