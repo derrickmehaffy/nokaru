@@ -19,6 +19,10 @@ it to My foods with the barcode attached, so the next scan finds it.
 - **Each image** gets every check in [`photo.md`](photo.md) "The image": JPEG or PNG, magic bytes,
   4 MB, 24 MP, re-encoded with **all metadata stripped**. A problem with `front` has the same
   status and code as one with `image`. A second `front` is **400 `image_too_many`**.
+- **The upload size:** the server's multipart limit (4 MB) covers the whole request's file data,
+  **both images together**, because formidable 2 counts every file part of a request against it.
+  Over it is the body parser's own **413** (`FileTooBig`), as for one image today. The app's resized
+  JPEGs (long edge at most 1568 px) are well under that (App 2).
 - **No other fields:** `note` and `unitHint` aren't read in this mode.
 - **One model call** with both images, on the photo model (`AI_MODEL_PHOTO`). Its own reader,
   prompt and closed output schema, as the recipe reader has (recipe-import.md §2).
@@ -59,7 +63,7 @@ The figures above are a made-up example.
 | `perServing` | `kcal` 0–5000 (a whole number), `proteinG` 0–500, `nutrients` a `Nutrients` (my-foods.md §1) or absent |
 | `per100g` | the same bounds, or null when the label prints no per-100 g column |
 | `confidence` | `high`, `medium` or `low` |
-| `unclear` | each at most once, from a closed set: `name`, `brand`, `servingSize`, `kcal`, `proteinG`, `fatG`, `carbsG`, `sugarG`, `fibreG`, `sodiumMg` |
+| `unclear` | each at most once, from a closed set: `name`, `brand`, `servingSize`, `kcal`, `proteinG`, and the `Nutrients` keys (`fatG`, `carbsG`, `sugarG`, `fibreG`, `sodiumMg`; my-foods.md §1) |
 | `notes` | plain text (control and bidi characters removed), cut to 2000 characters; or null (QA 3, Security) |
 
 - **Each column is read as printed.** The server never scales one column into the other.
@@ -81,7 +85,8 @@ The figures above are a made-up example.
   - cut to their lengths;
   - an empty value is null.
 
-  They're read from the front, never from the panel.
+  They're read from the front, never from the panel. **A null name is the user's to type**: the
+  reader never invents one, and the form opens with it empty (App 2).
 - **`unknown`:** returned when `image` shows no nutrition panel, even if `front` shows a pack:
   `{ "kind": "unknown", "wanted": "package", "reason": "…" }`.
 - **Out of bounds:** a kcal or protein value out of range, or a `perServing` that can't be read at
@@ -91,7 +96,8 @@ The figures above are a made-up example.
 
 ## 3. Saving the food
 
-- **The app creates the food** through the existing `POST /api/my-foods` ([`my-foods.md`](my-foods.md) §2):
+- **The app creates the food** from **the My food form** (App 2), prefilled with the answer,
+  through the existing `POST /api/my-foods` ([`my-foods.md`](my-foods.md) §2):
   - `source: "label"`;
   - `name` and `brand`;
   - `servingSize`, with `kcalPerServing`, `proteinPerServing` and `nutrients` from `perServing`,
@@ -100,10 +106,34 @@ The figures above are a made-up example.
     ([`foods-barcode.md`](foods-barcode.md) §4).
 - **No `dataSource`** (the PM: `source: "label"` is enough in v1). It stays `"openfoodfacts"`
   only.
-- **No My foods change on the server:** every existing rule applies (nutrients only on a label
+- **No change to the My foods type:** every existing rule applies (nutrients only on a label
   food, the 300-food cap, `barcode` only with `source: "label"`).
 - `packageSize`, `servingGrams` and `per100g` are for the review screen only. No field stores
   them.
+
+### 3a. The next scan finds the saved food (App 2)
+
+The app keeps no barcode on the device (foods-barcode.md §4), so the loop closes on the server:
+- **`POST /api/foods/barcode` takes an optional `"myFoods": true`** beside `code`. An app sends it
+  only while app-config announces `packagePhoto`.
+- **With it, the caller's own My foods come first:**
+  - only the caller's own **live** foods count;
+  - a food's stored `barcode` matches when it names the same GTIN as `code`, compared as GTIN-14,
+    so a 12-digit scan finds a 13-digit save;
+  - this runs before the cache and Open Food Facts.
+- **A hit answers its own shape** and never calls Open Food Facts:
+  `{ "found": true, "barcode": "<code as sent>", "myFood": { "documentId": "…" } }`. The app
+  opens that food from its own synced copy. With two foods on one barcode (allowed), it's the most
+  recently updated.
+- **No hit, or no flag:** today's lookup, unchanged, so an older app never sees `myFood`.
+- **The same limits** (foods-barcode.md §3): it counts as a lookup either way. The answer carries
+  only the food's `documentId`, never another user's anything.
+- **Tests:**
+  - a saved food is found by its own barcode, and by the other length of the same GTIN;
+  - another user's food is never found;
+  - a tombstoned food is never found;
+  - without the flag, the answer is today's;
+  - a hit makes no Open Food Facts call and still counts as a lookup.
 
 ## 4. Limits and cost
 
