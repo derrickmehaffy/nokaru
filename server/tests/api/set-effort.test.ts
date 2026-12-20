@@ -95,7 +95,11 @@ describe('the connector', () => {
     expect(errorOf(await callTool(raw, 'update_past_set', { ...base, clientId: randomUUID(), set: 1, warmup: true, effort: 'easy' }))).toMatch(/warm-up/);
     expect(errorOf(await callTool(raw, 'update_past_set', { ...base, clientId: randomUUID(), set: 2, effort: 'easy' }))).toMatch(/done set/);
     expect(errorOf(await callTool(raw, 'update_past_set', { ...base, clientId: randomUUID(), set: 1, effort: 'brutal' }))).toBeTruthy();
-    okOf(await callTool(raw, 'add_past_set', { ...base, clientId: randomUUID(), reps: 8, weight: 60, unit: 'lb', effort: 'hard', tag: 'drop' }));
+    // A drop set is far below its neighbours, so the tool asks first (mcp-past-sets.md §3) and writes nothing
+    const drop = { ...base, reps: 8, weight: 60, unit: 'lb', effort: 'hard', tag: 'drop' };
+    expect(okOf(await callTool(raw, 'add_past_set', { ...drop, clientId: randomUUID() })).status).toBe('needs_confirmation');
+    expect((await storedSets(row.documentId)).some((s) => s.weight === 60)).toBe(false);
+    okOf(await callTool(raw, 'add_past_set', { ...drop, clientId: randomUUID(), confirm: true }));
     const added = (await storedSets(row.documentId)).find((s) => s.weight === 60);
     expect(added).toMatchObject({ effort: 'hard', tag: 'drop', done: true });
   });
