@@ -85,9 +85,13 @@ describe('gyms sync wiring', () => {
     expect(ENTITY_TABLES.gyms).toBe(gyms);
   });
 
+  // gym.md "Setup notes" (#1007): on the server first; App 1's app PR adds it to ENTITY_FIELDS behind
+  // app-config `setupNotes` and removes it from this list
+  const SERVER_ONLY_GYM_KEYS = ['setupNotes'];
+
   it('ENTITY_FIELDS.gyms is exactly the GymInput keys plus documentId, updatedAt and deletedAt', () => {
     expect([...ENTITY_FIELDS.gyms].sort()).toEqual(
-      [...Object.keys(GymInput.shape), 'documentId', 'updatedAt', 'deletedAt'].sort(),
+      [...Object.keys(GymInput.shape).filter((k) => !SERVER_ONLY_GYM_KEYS.includes(k)), 'documentId', 'updatedAt', 'deletedAt'].sort(),
     );
   });
 

@@ -118,6 +118,8 @@ export default {
       liveLiftUnit: true,
       // day-tags.md §5: /api/day-tags, the two tag areas and `include=day_tags` on Claude's changes
       dayTags: true,
+      // gym.md "Setup notes": a gym's per-lift setup notes, on get_gym and set_setup_note
+      setupNotes: true,
       ...(offContact() || offFakeOn() ? { barcodeLookup: true as const } : {}),
       ...(foodProfileOn() ? { foodProfile: true as const } : {}),
       connectorUrl: connectorUrl(strapi.config.get('plugin::end-users-mcp') as Partial<McpPluginConfig> | undefined),
