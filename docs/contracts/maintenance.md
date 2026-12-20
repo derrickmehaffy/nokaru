@@ -1,0 +1,131 @@
+# Maintenance mode, "keep my weight steady": contract (#958)
+
+**Status: draft.** Owner: the Server session (shared rules, profile, connector). The app half
+(setup, Settings, check-in copy) is App 2's. The PM approved the design (2026-12-20; the shared
+notes, `server-958-maintenance-design.md`). Research is checking the band and step numbers in
+parallel, so they're named constants, easy to change.
+
+## 1. The profile fields (additive)
+
+| Field | Type | Meaning |
+|---|---|---|
+| `goal` | `'lose' \| 'maintain'`, or absent | the user's goal. Absent or null reads as `'lose'`, so every existing row and older app is unchanged |
+| `maintainWeightKg` | a weight in kg, or null | the steady band's centre. Set whenever `goal` becomes `'maintain'` |
+| `maintainSince` | LocalDate, or null | **server-set** on each switch to `'maintain'` (the user's local today); cleared on a switch back. A client value is ignored |
+
+- **The centre** is the **current weight trend** when the user switches: at setup ("Keep my weight
+  steady") or from the check-in's offer. It's not the start weight, which can be stale (PM). With
+  no trend yet (fewer weigh-ins than the trend needs), the app sends its latest weigh-in, and the
+  centre stays fixed until the user changes it.
+- **`goalWeightKg` stays required in storage.** In maintain the app writes it equal to
+  `maintainWeightKg` and hides it, so protein, progress, milestones, the connector and older apps'
+  reads keep working. "Goal weight is optional" is the setup screen: it isn't asked when the user
+  picks steady.
+- **PATCH and PUT:**
+  - `goal: 'maintain'` needs a `maintainWeightKg` (sent or stored), else 400
+    `maintain_needs_weight`.
+  - `goal: 'lose'` keeps `maintainWeightKg` (history), and the server clears `maintainSince`.
+  - A field left out keeps it. A `goal` change is a recompute moment (§2).
+- `PROFILE_FIELDS` and `PROFILE_READ_FIELDS` gain the three, so they're in `/api/me`, the export's
+  `profile.json` and the sync.
+
+## 2. Targets (`computeTargets`, shared)
+
+- **`goal: 'maintain'`:** calories = round10(max(TDEE, the basis's floor)), so **no deficit**.
+  Protein is from `goalWeightKg` (the centre), as today. Both targets versions.
+- **`'lose'` or absent:** unchanged (the 500 kcal deficit).
+- **Switching:** the app recomputes the starting target on a switch unless the user has a manual
+  `calorieTarget`, the same rule as targets-v2.md §3.
+
+## 3. The check-in (`checkInDecision`, shared)
+
+New optional inputs; left out, the check-in is exactly as today:
+
+| Input | Meaning |
+|---|---|
+| `goal` | the profile's goal. Passing it (either value) opts in to this section |
+| `maintainWeightKg` | the centre, in maintain |
+| `prevTrendKg` | the weight trend at the previous check-in, or null. "2 check-ins in a row" compares this and `trendKg`, so the check-in stays stateless |
+
+The constants (`shared/checkin/constants.ts`):
+- `MAINTAIN_BAND_KG = 1.5`;
+- `MAINTAIN_STEP_KCAL = 100`;
+- `MAINTAIN_RESTART_KG = 3`;
+- the "2 in a row" rule.
+
+### 3a. Lose mode at goal: the offer to maintain
+
+- The order of reasons is unchanged up to `atGoal`.
+- With `goal` passed, and **both** `trendKg` and `prevTrendKg` at or below `goalWeightKg` (about
+  two weeks at goal), the check-in answers `offer: { key: 'offer.maintain', options: [{ kind:
+  'startMaintenance', newTarget }] }`. `newTarget` is §2's maintain calories.
+- Only one week at goal stays `atGoal` with no offer.
+- **Never automatic.** A decline uses the existing decline cooldown (`declinedRecently`), and
+  accepting is the app's switch (§1).
+- **Medication mode:** no offer, as with every offer today.
+
+### 3b. Maintain mode
+
+- **Safety messages are unchanged** (a fast loss is still flagged), and so are reasons 1–5
+  (`tooEarly`, `notEnoughData`, `safetyFirst`, `notEnoughLogging`, `changeTooRecent`,
+  `declinedRecently`).
+- **No loss-rate reasons:** `onTrack`, `atGoal` and `offer.slow` don't apply.
+- **In the band** (the trend within `MAINTAIN_BAND_KG` of the centre, or only one check-in outside
+  it): `noOfferReason: 'steady'`.
+- **Above the band on 2 check-ins in a row** (`trendKg` and `prevTrendKg` both above centre +
+  band): `offer: { key: 'offer.steady', options }`. The options are:
+  - `{ kind: 'decreaseKcal', newTarget, delta }`, by `MAINTAIN_STEP_KCAL`, never below the floor;
+  - `{ kind: 'restartLoss' }` as well, when `trendKg` ≥ centre + `MAINTAIN_RESTART_KG`. That's
+    switching back to `goal: 'lose'`, with the goal weight = the centre.
+
+  No option left (at the floor, and no restart) is `noOptionLeft`.
+- **Below the band on 2 in a row:** `offer.steady` with `{ kind: 'increaseKcal', newTarget, delta }`,
+  up by `MAINTAIN_STEP_KCAL`.
+- **Medication mode:** no offer (as today). The safety messages still show.
+- **`eatingDisorderSafe`:** no change to what it already hides. Maintain needs no extra gate.
+- `contextTag` (a water-shift tag) holds an `offer.steady` as it holds `offer.slow`.
+
+### 3c. Vectors
+
+`tests/fixtures/checkin/maintenance-vectors.json` covers both modes, every reason and offer above,
+the constants' edges, and medication mode. App 2's tests read the same file.
+
+## 4. The connector
+
+- **Reads:**
+  - `get_targets` answers `goal` (`'lose'` when absent), `maintainWeightKg`, `maintainSince` and
+    `maintainBandKg`;
+  - `get_today`'s targets line likewise;
+  - `get_weights` adds `steadyBand: { lowKg, highKg }` in maintain.
+- **No write tool in v1:** switching changes calorie targets. `set_goal` is #1047 (Later, for
+  Security's ruling).
+
+## 5. Gating and the app
+
+- **Announced:** app-config `maintenanceGoal: true`. The app sends `goal` and
+  `maintainWeightKg`, and passes the new check-in inputs, only then.
+- **The app (App 2):**
+  - setup and Settings get "Lose weight" or "Keep my weight steady";
+  - steady copy variants with no loss-rate wording;
+  - the check-in shows `offer.maintain`, `offer.steady` and `steady`;
+  - progress shows the band in maintain.
+
+## 6. Tests (the server PR)
+
+- the profile fields: `maintainSince` server-set and cleared, `maintain_needs_weight`, omit keeps,
+  `/api/me` and the export;
+- `computeTargets` in maintain (no deficit, the floor, both versions);
+- the check-in vectors (§3c), plus "left out, exactly as today" against the existing vectors;
+- the connector reads;
+- the `maintenanceGoal` app-config pin.
+
+## 7. Design review
+
+1. **What the server can't tell apart:** a real plateau from a slow week. That's why it waits for 2
+   check-ins in a row, nudges by small steps, and never switches by itself.
+2. **Older apps:** they never see the flag and never send `goal`, so they read as `'lose'`.
+   `goalWeightKg` stays set.
+3. **Offline:** the check-in is shared code on the phone. The switch syncs as a profile PATCH.
+4. **Abuse:** profile fields the user already owns, bounded like the rest of the profile.
+5. **Privacy:** health data, kept where the profile is. The connector reads only, at the areas it
+   already needs.
