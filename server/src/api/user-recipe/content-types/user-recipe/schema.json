@@ -111,6 +111,17 @@
     "byClient": {
       "type": "string",
       "maxLength": 255
+    },
+    "equipment": {
+      "type": "json"
+    },
+    "keepsDays": {
+      "type": "integer",
+      "min": 0,
+      "max": 7
+    },
+    "freezes": {
+      "type": "boolean"
     }
   },
   "indexes": [
