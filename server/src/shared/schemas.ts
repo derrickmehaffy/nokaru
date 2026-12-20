@@ -1115,7 +1115,15 @@ export const WorkoutSessionInput = z.object({
   planDay: Nullable(z.string().regex(/^[a-z0-9-]{1,16}$/, 'Lowercase letters, digits and hyphens, 1–16')),
   planRevision: Nullable(z.int().min(1).max(1_000_000)),
   planWeekNo: Nullable(z.int().min(1).max(24)),
+  /**
+   * gym.md "Imported sessions" (#955), additive: the app the session was imported from. Write-once:
+   * only POST /api/workout-sessions/import sets it; a PUT that leaves it out keeps it.
+   */
+  importedFrom: Nullable(z.enum(['strong', 'hevy'])),
 });
+
+/** gym.md "Imported sessions": the apps a session may be imported from. */
+export const IMPORT_SOURCES = ['strong', 'hevy'] as const;
 
 /** training-plans.md §5: the session plan fields, set together. */
 export const SESSION_PLAN_FIELDS = ['planId', 'planDay', 'planRevision', 'planWeekNo'] as const;

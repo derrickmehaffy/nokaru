@@ -16,7 +16,7 @@ export const ACTIVITY_FIELDS = ['localDate', 'type', 'startedAt', 'endedAt', 'mo
 /** At most this many activities on a `list_workouts` answer (its first page). */
 export const MAX_LISTED_ACTIVITIES = 100;
 /** The session fields the connector reads (`startedAt` only to order sessions that share a sequenceNo; never in a tool's output). Never `slots` or `somethingHurt` (health data, not on the connector until M7). */
-export const SESSION_FIELDS = ['documentId', 'planId', 'localDate', 'sequenceNo', 'startedAt', 'planWeek', 'sets', 'cardio', 'effort', 'notes', 'enrichment', 'repeatOf', 'routineId', 'routineName'];
+export const SESSION_FIELDS = ['documentId', 'planId', 'localDate', 'sequenceNo', 'startedAt', 'planWeek', 'sets', 'cardio', 'effort', 'notes', 'enrichment', 'repeatOf', 'routineId', 'routineName', 'importedFrom'];
 
 /**
  * Latest session first: the highest sequenceNo, and among sessions that share one (a repeat of the
@@ -24,7 +24,10 @@ export const SESSION_FIELDS = ['documentId', 'planId', 'localDate', 'sequenceNo'
  * order: a repeat logged offline and synced late is still the latest.
  */
 export const latestSessionFirst = (a: Record<string, unknown>, b: Record<string, unknown>): number =>
-  Number(b.sequenceNo) - Number(a.sequenceNo) || (Date.parse(String(b.startedAt)) || 0) - (Date.parse(String(a.startedAt)) || 0);
+  // gym.md "Imported sessions": Nokaru sessions first, then imports (placeholder sequenceNo 1) by startedAt
+  Number(a.importedFrom != null) - Number(b.importedFrom != null) ||
+  (a.importedFrom != null ? 0 : Number(b.sequenceNo) - Number(a.sequenceNo)) ||
+  (Date.parse(String(b.startedAt)) || 0) - (Date.parse(String(a.startedAt)) || 0);
 
 type StoredSet = { exerciseId: string; swapId: string | null; setIndex: number; warmup: boolean; weight: number; unit: WeightUnit; reps: number | null; done: boolean; eased?: boolean; effort?: unknown; tag?: unknown; hr?: { avg?: number | null; max?: number | null; recoveryDrop?: number | null } | null };
 /**
@@ -173,6 +176,8 @@ export const SessionSummary = z.object({
   repeatOfSession: z.number().nullable(),
   /** A routine session's name, as the user wrote it (user data). */
   routineName: z.string().nullable(),
+  /** gym.md "Imported sessions": the app it was imported from, or null for a Nokaru session. */
+  importedFrom: z.enum(['strong', 'hevy']).nullable(),
 });
 
 /**
@@ -205,6 +210,7 @@ export function sessionSummary(row: Record<string, unknown>, sources: ReadonlyMa
     userNote: userText(row.notes),
     enrichment: enrichmentOf(row.enrichment),
     ...labelOf(row, sources),
+    importedFrom: row.importedFrom === 'strong' || row.importedFrom === 'hevy' ? row.importedFrom : null,
   };
 }
 
@@ -281,13 +287,18 @@ export const workoutTools = () => [
     }),
     handler: async (_args: Record<string, unknown>, ctx: Ctx) => {
       const setup = await userPrefs(ctx);
-      const sessions = (await ctx.read.listAll(SESSION, { fields: ['sequenceNo', 'startedAt', 'sets'], orderBy: 'sequenceNo', direction: 'desc', max: 60 })).sort(latestSessionFirst);
+      // gym.md "Imported sessions": "last time" is the latest Nokaru session with the lift, falling back to
+      // the latest import only when none has it, so the imports are read on their own, newest first
+      const own = await ctx.read.listAll(SESSION, { fields: ['sequenceNo', 'startedAt', 'sets', 'importedFrom'], where: { importedFrom: null }, orderBy: 'sequenceNo', direction: 'desc', max: 60 });
+      const imported = await ctx.read.listAll(SESSION, { fields: ['sequenceNo', 'startedAt', 'sets', 'importedFrom'], where: { importedFrom: { $notNull: true } }, orderBy: 'startedAt', direction: 'desc', max: 60 });
+      const sessions = [...own, ...imported].sort(latestSessionFirst);
       const gyms = await ctx.read.list(GYM, { fields: ['name', 'equipment'], where: { isDefault: true }, limit: 1 });
       const gym = gyms.rows[0];
       const equipment = gym ? EquipmentProfile.safeParse(gym.equipment ?? {}) : null;
       // gym-repeats.md §2, training-plans.md §5: the next built-in number counts built-in sessions
       // only (no repeatOf, no routineId, no planId)
-      const plan = await ctx.read.list(SESSION, { fields: ['sequenceNo'], where: { repeatOf: null, routineId: null, planId: null }, orderBy: 'sequenceNo', direction: 'desc', limit: 1 });
+      // …and never an import (gym.md "Imported sessions": placeholders that never count)
+      const plan = await ctx.read.list(SESSION, { fields: ['sequenceNo'], where: { repeatOf: null, routineId: null, planId: null, importedFrom: null }, orderBy: 'sequenceNo', direction: 'desc', limit: 1 });
       const highest = plan.rows[0] ? Number(plan.rows[0].sequenceNo) : 0;
       const next = highest + 1;
       const week = weekOf(next);

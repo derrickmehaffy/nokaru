@@ -93,6 +93,8 @@ export const memberPermissions = (): PermissionRow[] => [
   route('api::food-profile.food-profile.find'),
   route('api::food-profile.food-profile.patch'),
   route('api::food-profile.food-profile.remove'),
+  // gym.md "Imported sessions" (#955): the bulk import of the user's own sessions
+  route('api::workout-session.workout-session.importSessions'),
   ...PER_USER_UIDS.flatMap((uid) =>
     (['find', 'findOne', 'create', 'update'] as const).map((action) => owned(uid, action))
   ),

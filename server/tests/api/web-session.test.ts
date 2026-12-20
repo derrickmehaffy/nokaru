@@ -323,6 +323,12 @@ describe('app-only routes are refused for a web session (deny by default)', () =
     ['DELETE', '/api/me/live-start-request'],
   ];
 
+  it('the lift-history import (gym.md "Imported sessions") answers 403 WEB_NOT_ALLOWED, outside /api/me', async () => {
+    const { cookie } = await webUser();
+    const res = await web('post', '/api/workout-sessions/import', cookie).send({ sessions: [] });
+    expect([res.status, res.body.error?.details?.code]).toEqual([403, 'WEB_NOT_ALLOWED']);
+  });
+
   it('each answers 403 WEB_NOT_ALLOWED', async () => {
     const { cookie } = await webUser();
     for (const [method, path] of REFUSED) {

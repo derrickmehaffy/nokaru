@@ -118,6 +118,14 @@
       "type": "integer",
       "min": 1,
       "max": 24
+    },
+    "importedFrom": {
+      "type": "enumeration",
+      "enum": ["strong", "hevy"]
+    },
+    "importedAt": {
+      "type": "datetime",
+      "private": true
     }
   },
   "indexes": [

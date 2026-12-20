@@ -71,7 +71,7 @@ const SESSION = 'api::workout-session.workout-session';
  * - gym.md "Set effort and tags" (#950): a warm-up carries no `effort` or `tag`, and a set that isn't
  *   done carries no `effort`.
  */
-const clearEasedWarmups = (row: Record<string, unknown>) => {
+export const clearEasedWarmups = (row: Record<string, unknown>) => {
   if (!Array.isArray(row.sets)) return;
   row.sets = (row.sets as Array<Record<string, unknown>>).map((set) => {
     if (!set || typeof set !== 'object') return set;
@@ -476,6 +476,8 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
       if (config.uid === SLEEP) checkSleep(created);
       if (config.uid === BODY) checkBody(created);
       if (config.uid === SESSION) checkSessionRepeat(created);
+      // gym.md "Imported sessions": only the import endpoint marks a session imported
+      if (config.uid === SESSION && created.importedFrom != null) refuse('imported_from_import_only', 'importedFrom', 'importedFrom is set by the import only');
       if (config.uid === PLAN) checkPlan(created);
       if (config.uid === ACTIVITY) checkDistanceSource(created);
       // A food: nutrients only from a label; an empty object is none (my-foods.md §1–§2)
@@ -583,6 +585,11 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
       }
       // gym-repeats.md §1: the rules across the repeat fields, on the row as it will be stored. A PUT
       // that omits them keeps them (and doesn't reach this check)
+      // gym.md "Imported sessions": write-once. Left out keeps it; the stored value is fine; anything else is refused
+      if (config.uid === SESSION && sent.has('importedFrom')) {
+        const stored = await ownRow(ctx, ['importedFrom']);
+        if (stored && (stored.importedFrom ?? null) !== (kept.importedFrom ?? null)) refuse('imported_from_fixed', 'importedFrom', 'importedFrom can’t change');
+      }
       if (config.uid === SESSION && SESSION_REPEAT_FIELDS.some((key) => key !== 'clientId' && sent.has(key))) {
         const stored = await ownRow(ctx, [...SESSION_REPEAT_FIELDS]);
         if (stored) checkSessionRepeat({ ...stored, ...kept, clientId: stored.clientId });
