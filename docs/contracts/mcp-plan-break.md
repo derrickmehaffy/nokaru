@@ -40,8 +40,17 @@ first.
 | Action | Fields | What it does |
 |---|---|---|
 | `add` | `fromDate`, `toDate` | creates a pause (`clientId` makes a retry safe) |
-| `end` | `id`, `onDate` (default today) | sets `toDate = onDate`; only shortens: `fromDate ≤ onDate < toDate` |
-| `cancel` | `id` | tombstones the pause |
+| `end` | `id`, `onDate` (default today) | sets `toDate = onDate`; only shortens, and only from today on: `max(fromDate, today) ≤ onDate < toDate` |
+| `cancel` | `id` | tombstones the pause, **only while it hasn't started** (`fromDate` after today) |
+
+- **Never un-pauses a day already lived** (QA 3 on #1104): ending before today, or cancelling a
+  break that's started or over, would make past days count again (they could read as missed, or
+  make a `notEnoughLogging` week). So Claude may end a break only today or later. For a running
+  break, `end` (today) is the way; a cancel of a started one is refused with "That break has
+  started: end it today instead, or change past days in the app." Changing past days stays the
+  app's.
+- **A retry:** the same `clientId` again answers the stored pause as it is (`status: 'existing'`).
+  Different dates sent with it never change it.
 
 - **The rules are the sync's:** every write goes through the Document Service, so
   `document/pause-rules.ts` applies pauses.md §1 (28 days, 14 back, 365 ahead, no overlap, 5 open,
@@ -49,8 +58,9 @@ first.
 - **Not in v1:** extending or moving a pause. Claude can cancel one and add another.
 - **The confirm** (Security):
   - **`add`:** never. Adding a break only removes offers and nags.
-  - **`end` and `cancel`:** needed whenever the pause was user-set, or edited by the user since
-    (`lastEditedBy` isn't `mcp`). The first call answers `needs_confirmation`, with a server-written
+  - **`end` and `cancel`:** needed unless the pause is Claude's own: added through Claude
+    (`addedBy` is `mcp`) **and** not edited by the user since (`lastEditedBy` is `mcp`). So a
+    user-set pause that Claude has already ended once still needs the confirm (QA 3). The first call answers `needs_confirmation`, with a server-written
     `say` ("End your break on 12 March instead of 18 March?"; the dates here are made up) and a
     token. No confirm is needed for a pause Claude added that nobody has changed since.
   - **The token** (mcp-write.md §6a): single-use, 2 minutes, stored hashed, bound to the owner, the
@@ -76,8 +86,11 @@ first.
   - an `end` gets its `toDate` back;
   - a `cancel` is un-tombstoned.
 
-  Each goes through the Document Service, so the rules re-check. An Undo that would now overlap, or
-  pass the 5-open cap, is refused with the rule's code, and nothing changes.
+  Each goes through the Document Service, so the rules re-check, and a refusal changes nothing:
+  - an Undo that would now overlap is `pause_overlap`;
+  - an Undo of an `end` that re-opens a pause past the 5-open cap is `too_many_pauses`;
+  - an Undo of a `cancel` whose days are now more than 14 back is `pause_too_far_back` (an undelete
+    is checked as a create, pauses.md §1).
 - **The audit row** holds the tool and the action, and the pause's documentId as its entry. It never
   holds a date.
 
@@ -97,17 +110,20 @@ first.
   - the default range, live pauses only, and `open`;
   - `byClaude` true only while unchanged since Claude's add.
 - **`plan_break`:**
-  - add: each pause rule's refusal, and a retry with the same `clientId`;
-  - end: shortening only (equal to or past `toDate` is refused, before `fromDate` is refused);
-  - cancel;
-  - the confirm: needed on a user-set and a user-edited pause, not on Claude's unchanged one;
+  - add: each pause rule's refusal, and a retry with the same `clientId` (and with different dates)
+    leaving the stored pause unchanged;
+  - end: shortening only (equal to or past `toDate`, before `fromDate`, and before today are refused);
+  - cancel: of a future pause; refused once it has started or is over;
+  - the confirm: needed on a user-set pause, a user-edited one, and a user-set one Claude already
+    ended; not on Claude's own unchanged one;
   - the token refused for other arguments, once spent, and after the dates or `updatedAt` changed;
     the level lowered between preview and confirm is refused.
 - **Marks:** set by Claude's writes, and `lastEditedBy` cleared by the app's write.
 - **Changes and Undo:**
   - one row per write, with dates only;
   - Undo of each action;
-  - Undo refused once changed, and when the rules would now refuse it;
+  - Undo refused once changed, and when the rules would now refuse it: an overlap, an end's Undo
+    past the 5-open cap (`too_many_pauses`), a cancel's Undo past the 14 days (`pause_too_far_back`);
   - the audit row holds no date.
 - **Owner scoping:** another user's pause id is not found, and is never listed or changed.
 
