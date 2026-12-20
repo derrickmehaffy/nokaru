@@ -118,8 +118,10 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       try {
         const result = await buildExport(strapi, row, zip, { photos, now, maxBytes: limit('maxBytes', EXPORT_MAX_BYTES) });
         await zip.finish();
-        out.end();
+        // #1079: done before the response ends, so a client holding the whole zip never meets a row
+        // still `running` (a quick next export was a 409). If this fails, the catch cuts the stream
         await strapi.db.query(UID).update({ where: { id: started.id }, data: { status: 'done', bytes: zip.bytesWritten, counts: Object.fromEntries(result.files.map((f) => [f.name, f.rows])), finishedAt: new Date() } });
+        out.end();
       } catch (error) {
         // Bytes may be out already: no status can follow, so the stream is cut (no central directory)
         out.destroy(error instanceof Error ? error : new Error('export failed'));

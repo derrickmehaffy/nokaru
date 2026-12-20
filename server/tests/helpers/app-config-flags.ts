@@ -1,0 +1,66 @@
+/**
+ * The flags `GET /api/app-config` answers on every server (#1081): one per line, sorted, so a
+ * feature PR adds its own line and two PRs adding different flags merge cleanly. The app-config
+ * tests (notices.test.ts, nokaru-admin-notices.test.ts) build their exact expected answer from it,
+ * so this is the one "no unexpected flags" list. A flag behind a code switch isn't here: it's in
+ * `switchedFlags`, from its own switch.
+ */
+import { foodProfileOn } from '../../src/lib/food-profile';
+
+export const SHIPPED_FLAGS = [
+  'activities',
+  'amountQuestions',
+  'bodyMeasurements',
+  'claudeFoodChanges',
+  'dataExport',
+  'dayTags',
+  'easedSets',
+  'eatingDisorderSafe',
+  'gpsDistance',
+  'gymHrPatch',
+  'gymPlates',
+  'gymRepeats',
+  'liftImport',
+  'liftLibrary',
+  'liveCommands',
+  'liveLiftUnit',
+  'liveVariant',
+  'maintenanceGoal',
+  'mcpRecipes',
+  'mcpRecipesArea',
+  'mcpWater',
+  'myFoods',
+  'packagePhoto',
+  'pastSetChanges',
+  'planWeekReps',
+  'preferences',
+  'pushupRung',
+  'receiptPhoto',
+  'recipeEquipment',
+  'recipeImportPhoto',
+  'recipeImportUrl',
+  'sessionEffort',
+  'setEffort',
+  'setsPrecondition',
+  'setupNotes',
+  'sleepNights',
+  'stepRampCap',
+  'supersets',
+  'targetsVersion',
+  'trainingPlans',
+  'userRecipes',
+  'voiceControl',
+] as const;
+
+/** The code-switched flags, as the switches stand now (the test's src copy, flipped with dist's). */
+export const switchedFlags = (): Record<string, true> => ({
+  ...(foodProfileOn() ? { foodProfile: true as const } : {}),
+});
+
+/** The whole answer: the flags, the switched ones, the stored minVersionCode, and connectorUrl (null in tests). */
+export const appConfigAnswer = (minVersionCode: number | null): Record<string, unknown> => ({
+  minVersionCode,
+  ...Object.fromEntries(SHIPPED_FLAGS.map((f) => [f, true])),
+  ...switchedFlags(),
+  connectorUrl: null,
+});
