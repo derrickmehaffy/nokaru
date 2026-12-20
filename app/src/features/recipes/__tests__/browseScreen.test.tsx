@@ -191,6 +191,26 @@ describe('browsing recipes', () => {
     expect(screen.getByRole('button', { name: 'Filters' })).toBeOnTheScreen();
   });
 
+  it('Equipment I have, Keeps and Freezer: recipes not known yet are left out, and the sheet says so (#959)', async () => {
+    list.mockResolvedValue([
+      { ...TUNA, equipment: [], keepsDays: 2, freezes: false },
+      { ...CHILI, equipment: ['stovetop'], keepsDays: 5, freezes: true },
+      { ...TRAYBAKE, equipment: ['oven', 'sheetPan'], keepsDays: 3, freezes: false },
+      STIR_FRY,
+    ]);
+    await open();
+    await press('button', 'Filters');
+    const sheet = within(await screen.findByTestId('recipe-filters-panel'));
+    expect(sheet.getByText('Only recipes that need nothing else. Recipes we don’t know about yet are left out.')).toBeOnTheScreen();
+    await fireEvent.press(sheet.getByRole('checkbox', { name: 'Stovetop' }));
+    expect(screen.getByRole('button', { name: 'Show 2 recipes' })).toBeOnTheScreen();
+    await fireEvent.press(sheet.getByRole('radio', { name: 'Keeps 5+ days' }));
+    await fireEvent.press(sheet.getByRole('checkbox', { name: 'Freezes well' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Show 1 recipe' }));
+    await waitFor(() => expect(titles()).toEqual(['Bean chili']));
+    expect(screen.getByRole('button', { name: 'Filters, 3 on' })).toBeOnTheScreen();
+  });
+
   it('the sheet’s Clear filters clears everything and keeps the sheet open', async () => {
     await open();
     await press('checkbox', 'High protein');
