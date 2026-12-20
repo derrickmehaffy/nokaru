@@ -137,6 +137,8 @@ export default {
       supersets: true,
       // package-photos.md (#952): mode=package and the barcode lookup's myFoods check
       packagePhoto: true,
+      // pauses.md §1 (#981): the synced pauses type, and the check-in and ramp holds
+      pauses: true,
       ...(offContact() || offFakeOn() ? { barcodeLookup: true as const } : {}),
       ...(foodProfileOn() ? { foodProfile: true as const } : {}),
       // mcp-food-profile.md §1: the Settings row for Claude's food-profile area, only with both switches on

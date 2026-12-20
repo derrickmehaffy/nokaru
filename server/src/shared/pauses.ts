@@ -22,23 +22,26 @@ export const MAX_PAUSE_ROWS = 200;
 const DAY_MS = 86_400_000;
 const dayNo = (localDate: string): number => Math.round(Date.parse(`${localDate}T00:00:00Z`) / DAY_MS);
 /** A LocalDate `n` days after `localDate` (negative goes back). */
-const addDays = (localDate: string, n: number): string => new Date((dayNo(localDate) + n) * DAY_MS).toISOString().slice(0, 10);
+export const pauseAddDays = (localDate: string, n: number): string => new Date((dayNo(localDate) + n) * DAY_MS).toISOString().slice(0, 10);
 /** Whole days from `a` to `b`. */
 const daysFrom = (a: string, b: string): number => dayNo(b) - dayNo(a);
 
-/** §1: the shape a client sends. The date-relative rules (back, ahead, overlap, caps) are the server's. */
-export const PauseInput = z
+/** §1: the fields, strict (no reason, no note, no other key). Plain, so an update can take `.partial()`. */
+export const PauseFields = z
   .object({
     clientId: z.uuid(),
     fromDate: LocalDate,
     toDate: LocalDate,
   })
-  .strict()
-  .superRefine((p, ctx) => {
-    const span = daysFrom(p.fromDate, p.toDate);
-    if (span < 0) ctx.addIssue({ code: 'custom', path: ['toDate'], message: 'toDate is on or after fromDate' });
-    else if (span > PAUSE_MAX_DAYS - 1) ctx.addIssue({ code: 'custom', path: ['toDate'], message: `A pause is at most ${PAUSE_MAX_DAYS} days`, params: { code: 'pause_too_long' } });
-  });
+  .strict();
+/** Whole days from `fromDate` to `toDate`, inclusive; the server checks it on the merged row too. */
+export const pauseLengthDays = (fromDate: string, toDate: string): number => daysFrom(fromDate, toDate) + 1;
+/** §1: the shape a client sends, with the length rule. The date-relative rules (back, ahead, overlap, caps) are the server's. */
+export const PauseInput = PauseFields.superRefine((p, ctx) => {
+  const span = daysFrom(p.fromDate, p.toDate);
+  if (span < 0) ctx.addIssue({ code: 'custom', path: ['toDate'], message: 'toDate is on or after fromDate' });
+  else if (span > PAUSE_MAX_DAYS - 1) ctx.addIssue({ code: 'custom', path: ['toDate'], message: `A pause is at most ${PAUSE_MAX_DAYS} days`, params: { code: 'pause_too_long' } });
+});
 export type PauseInput = z.infer<typeof PauseInput>;
 
 /** A pause as the helpers read it: a tombstoned one (`deletedAt` set) never counts. */
@@ -54,7 +57,7 @@ export function pausedOn(pauses: readonly PauseLike[], localDate: string): boole
 export function pausedDaysIn(pauses: readonly PauseLike[], from: string, to: string): number {
   const n = daysFrom(from, to);
   let count = 0;
-  for (let i = 0; i <= n; i++) if (pausedOn(pauses, addDays(from, i))) count++;
+  for (let i = 0; i <= n; i++) if (pausedOn(pauses, pauseAddDays(from, i))) count++;
   return count;
 }
 
