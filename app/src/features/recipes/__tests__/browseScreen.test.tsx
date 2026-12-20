@@ -222,7 +222,8 @@ describe('browsing recipes', () => {
     expect(sheet.getByRole('button', { name: 'Show 2 recipes' })).toBeOnTheScreen();
     await fireEvent.press(sheet.getByRole('button', { name: 'Clear filters' }));
     expect(sheet.getByRole('button', { name: 'Show 6 recipes' })).toBeOnTheScreen();
-    expect(sheet.getAllByRole('radio', { name: 'Any', checked: true })).toHaveLength(2);
+    // Time, Protein and Keeps (#959) are back on Any
+    expect(sheet.getAllByRole('radio', { name: 'Any', checked: true })).toHaveLength(3);
   });
 
   it('no match: names what is on and offers to remove the filter that frees the most', async () => {
