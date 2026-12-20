@@ -31,12 +31,17 @@ const lockPath = () => join(base, `heavy-${++n}.lock`);
 
 /** Holds `lock` from an unrelated process (not an ancestor of the scripts under test) until released. */
 async function holdLock(lock) {
-  const child = spawn('flock', [lock, 'sleep', '30'], { stdio: 'ignore' });
+  // Its own process group: release kills flock and the sleep holding the lock with it, so the lock
+  // is free at once rather than when the sleep ends
+  const child = spawn('flock', [lock, 'sleep', '30'], { stdio: 'ignore', detached: true });
   for (let i = 0; i < 100; i++) {
     if (spawnSync('flock', ['-n', lock, 'true']).status !== 0) break;
     await new Promise((r) => setTimeout(r, 20));
   }
-  return () => new Promise((r) => { child.once('exit', r); child.kill(); });
+  return () => new Promise((r) => {
+    child.once('exit', r);
+    try { process.kill(-child.pid, 'SIGTERM'); } catch { child.kill(); }
+  });
 }
 
 /** A script that takes the heavy lock the way ready-for-qa.sh and build-qa.sh do. */
@@ -70,6 +75,20 @@ describe('nokaru_heavy_lock', () => {
       assert.equal(r.stdout, '');
       assert.match(r.stderr, /another heavy job holds .*heavy-\d+\.lock: waiting for it/);
       assert.match(r.stderr, /held by pid \d+: flock .*sleep 30/);
+      assert.match(r.stderr, /gave up after 1s waiting/);
+    } finally { await release(); }
+  });
+
+  it('a holder that exits while it is being looked up (ps fails) is waited on, not fatal', async () => {
+    const lock = lockPath();
+    const release = await holdLock(lock);
+    try {
+      const bin = mkdtempSync(join(base, 'ps-'));
+      writeFileSync(join(bin, 'ps'), '#!/usr/bin/env bash\nexit 1\n');
+      spawnSync('chmod', ['+x', join(bin, 'ps')]);
+      const script = lockedScript(lock, 'echo "ran"');
+      const r = spawnSync('bash', [script], { encoding: 'utf8', timeout: 20_000, env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, NOKARU_HEAVY_LOCK_WAIT: '1' } });
+      assert.equal(r.status, 75, r.stderr);
       assert.match(r.stderr, /gave up after 1s waiting/);
     } finally { await release(); }
   });
