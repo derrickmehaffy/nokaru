@@ -2,8 +2,9 @@
 
 **Status: draft.** Owner: the Server session (shared rules, profile, connector). The app half
 (setup, Settings, check-in copy) is App 2's. The PM approved the design (2026-12-20; the shared
-notes, `server-958-maintenance-design.md`). Research is checking the band and step numbers in
-parallel, so they're named constants, easy to change.
+notes, `server-958-maintenance-design.md`). Research checked the numbers (Stevens 2006, Wing 2006
+STOP Regain, Hall 2011; via the PM): keep the ±1.5 kg band and the 3 kg restart point, and space
+nudges 4 weeks apart. They're named constants, easy to change.
 
 ## 1. The profile fields (additive)
 
@@ -51,7 +52,11 @@ The constants (`shared/checkin/constants.ts`):
 - `MAINTAIN_BAND_KG = 1.5`;
 - `MAINTAIN_STEP_KCAL = 100`;
 - `MAINTAIN_RESTART_KG = 3`;
+- `MAINTAIN_NUDGE_SPACING_DAYS = 28`: at most one step per 4 weeks, so steps can't stack before the
+  first takes effect (Research);
 - the "2 in a row" rule.
+
+Not in v1 (Research): a 150 kcal option, and scaling the band by body weight.
 
 ### 3a. Lose mode at goal: the offer to maintain
 
@@ -69,6 +74,9 @@ The constants (`shared/checkin/constants.ts`):
 - **Safety messages are unchanged** (a fast loss is still flagged), and so are reasons 1–5
   (`tooEarly`, `notEnoughData`, `safetyFirst`, `notEnoughLogging`, `changeTooRecent`,
   `declinedRecently`).
+- **Spacing:** a target change accepted under `MAINTAIN_NUDGE_SPACING_DAYS` ago
+  (`asOfDay − lastTargetChangeDay`) is `changeTooRecent` in maintain. A step's effect shows only
+  after weeks, so the next one waits.
 - **No loss-rate reasons:** `onTrack`, `atGoal` and `offer.slow` don't apply.
 - **In the band** (the trend within `MAINTAIN_BAND_KG` of the centre, or only one check-in outside
   it): `noOfferReason: 'steady'`.
@@ -88,7 +96,8 @@ The constants (`shared/checkin/constants.ts`):
 ### 3c. Vectors
 
 `tests/fixtures/checkin/maintenance-vectors.json` covers both modes, every reason and offer above,
-the constants' edges, and medication mode. App 2's tests read the same file.
+the constants' edges (the band, the restart point, the 28-day spacing), and medication mode. App
+2's tests read the same file.
 
 ## 4. The connector
 
@@ -106,7 +115,8 @@ the constants' edges, and medication mode. App 2's tests read the same file.
   `maintainWeightKg`, and passes the new check-in inputs, only then.
 - **The app (App 2):**
   - setup and Settings get "Lose weight" or "Keep my weight steady";
-  - steady copy variants with no loss-rate wording;
+  - steady copy variants with no loss-rate wording, which **never promise a quick effect**
+    (Research): a step "may take a few weeks to show";
   - the check-in shows `offer.maintain`, `offer.steady` and `steady`;
   - progress shows the band in maintain.
 
