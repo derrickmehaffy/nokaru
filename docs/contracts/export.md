@@ -36,7 +36,13 @@ with `error.details.code: "invalid_query"`. Any other method is refused, as toda
     3. **The web-session guard** refuses `GET /api/me/export` too (pinned in `web-session.test`).
     4. **CORS is unchanged:** no new origin or header is allowed for this route.
     5. **Headers:** `Vary: Authorization` with `private, no-store` (below).
-    6. **The limits count both methods together** (above).
+    6. **The limits count both methods together** (above), and so does "one at a time": a GET while
+       a POST is running, or the other way round, is 409 `export_in_progress` (QA 3).
+  - **An aborted GET** (a client gone, the 5-minute cut, a mid-stream overrun) is counted and audited
+    exactly as an aborted POST: the row is `failed` or `too_large`, it counts toward the 10 attempts,
+    and it doesn't use one of the 3.
+  - **No automatic retry:** the app never retries the native download by itself. Each retry is a new
+    export, and a finished one uses up one of the day's 3 (QA 3).
   - **Announced:** app-config `exportStream: true` (one line in the flag list), sent once the GET is
     served. The app uses the GET only then, and the POST otherwise, so an app on the new path never
     calls a server without it (App 2).
@@ -213,6 +219,8 @@ Each entry has a key and a plain reason:
      - the CORS answer for the route is unchanged;
      - another method (`PUT`, `DELETE`) is still refused.
      - app-config answers `exportStream: true`.
+     - the 409 is shared: a GET while a POST runs, and a POST while a GET runs;
+     - an aborted GET leaves a `failed` row counted as an aborted POST's is.
 5. **The zip:**
    - it opens with a standard unzip (CRC and sizes right);
    - entry names are fixed names and documentIds only;
