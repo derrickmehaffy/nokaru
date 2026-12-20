@@ -47,6 +47,7 @@ export const TOOL_AREAS: Record<string, Need & { onGym?: Need }> = {
   workout_status: { write: ['gym'], onGym: { all: ['gym'] } },
   log_set: { write: ['gym'] },
   do_later: { write: ['gym'] },
+  rate_set: { write: ['gym'] },
   undo_last: { write: ['gym'] },
   // mcp-voice-control.md: more voice control, at gym write; find_lift reads only the public library
   start_workout: { write: ['gym'] },
@@ -79,6 +80,11 @@ export const TOOL_AREAS: Record<string, Need & { onGym?: Need }> = {
   update_food: { write: ['foods'] },
   delete_food: { write: ['foods'] },
   log_food: { write: ['meals'], all: ['foods'] },
+  // mcp-food-profile.md §3–§4: a health area, opt-in, masked while the eating-disorder setting is on
+  get_food_profile: { all: ['food_profile'] },
+  update_food_profile: { write: ['food_profile'] },
+  // mcp-set-goal.md §3: its own opt-in health area; reading the goal stays on targets
+  set_goal: { write: ['goal'] },
 };
 
 /**
@@ -86,7 +92,16 @@ export const TOOL_AREAS: Record<string, Need & { onGym?: Need }> = {
  * My foods sees, a tool list or an off sentence, says they exist. Every other tool is listed whatever
  * the levels (mcp-one-connector.md §4).
  */
-export const HIDDEN_AT_NONE: Record<string, Area> = { list_foods: 'foods', create_food: 'foods', update_food: 'foods', delete_food: 'foods', log_food: 'foods' };
+export const HIDDEN_AT_NONE: Record<string, Area> = {
+  list_foods: 'foods',
+  create_food: 'foods',
+  update_food: 'foods',
+  delete_food: 'foods',
+  log_food: 'foods',
+  get_food_profile: 'food_profile',
+  update_food_profile: 'food_profile',
+  set_goal: 'goal',
+};
 
 /** Whether a grant's tool list shows a tool (registry.setListCheck). */
 export function toolListed(tool: { name: string }, grant: { includeHealthConnect: boolean; areas: unknown; connector?: string }): boolean {

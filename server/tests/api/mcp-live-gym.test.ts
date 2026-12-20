@@ -7,7 +7,9 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 
 import { OWNED_UIDS, deleteAccountData } from '../../src/lib/account-data';
-import { AREAS, LIVE_COMMAND, LIVE_SESSION, NOT_IN_LEGACY, effectiveAreas, legacyAreas, planAreaChange } from '../../src/lib/mcp-areas';
+import { EXCLUDED } from '../../src/lib/export/build';
+import { readZip } from '../../src/lib/export/zip';
+import { AREAS, LIVE_COMMAND, LIVE_SESSION, LIVE_UIDS, NOT_IN_LEGACY, effectiveAreas, legacyAreas, planAreaChange } from '../../src/lib/mcp-areas';
 import { LIVE_MAX_PENDING, liveWriters, purgeLive } from '../../src/lib/mcp-live';
 import { CONSENT_GYM_WORDING_VERSION } from '../../src/plugins/end-users-mcp/server/lib/copy';
 import { hashToken, type AccessGrant } from '../../src/plugins/end-users-mcp/server/services/tokens';
@@ -383,7 +385,7 @@ describe('the gym connector (§7)', () => {
   });
 
   it('NOT_IN_LEGACY is unchanged and a legacy grant still reads gym, never the live types', async () => {
-    expect(NOT_IN_LEGACY).toEqual(['water', 'checkins', 'foods', 'body', 'recipes', 'day_tags', 'sensitive_tags']);
+    expect(NOT_IN_LEGACY).toEqual(['water', 'checkins', 'foods', 'body', 'recipes', 'day_tags', 'sensitive_tags', 'food_profile', 'goal']);
     expect(legacyAreas(false).gym).toBe('read');
     const u = await seedUser('Lee Legacy');
     const legacy = await issueGrant(u, null, 'nokaru.read');
@@ -715,7 +717,7 @@ describe('retention, the account and export (§3, §9)', () => {
     expect(await q(LIVE_SESSION).findOne({ where: { ownerId: u.id } })).toBeNull();
   });
 
-  it('both types go with the account, have no Content API, and there is no export to put them in', async () => {
+  it('both types go with the account, have no Content API, and the export leaves them out (export.md §3)', async () => {
     expect(OWNED_UIDS).toEqual(expect.arrayContaining([LIVE_SESSION, LIVE_COMMAND]));
     const u = await seedUser('Del Deleted');
     const g = await issueGym(u);
@@ -725,8 +727,23 @@ describe('retention, the account and export (§3, §9)', () => {
     expect(await q(LIVE_SESSION).count({ where: { ownerId: u.id } })).toBe(0);
     expect(await q(LIVE_COMMAND).count({ where: { ownerId: u.id } })).toBe(0);
     for (const path of ['/api/live-sessions', '/api/live-commands']) expect([403, 404]).toContain((await request().get(path).set(as(u.token))).status);
-    const layers = (getStrapi().server as unknown as { listRoutes(): Array<{ path: string }> }).listRoutes();
-    expect(layers.filter((l) => /export/i.test(l.path) && l.path.startsWith('/api/'))).toEqual([]);
+    // §9: not exported (transient). The export lists them under excluded.live_gym and writes no file for them
+    expect([...EXCLUDED.live_gym.uids].sort()).toEqual([...LIVE_UIDS].sort());
+    const v = await seedUser('Exa Exported');
+    await put(v, snap());
+    const res = await request()
+      .post('/api/me/export')
+      .set(as(v.token))
+      .buffer(true)
+      .parse(((r: { on(e: string, cb: (c?: Buffer) => void): void }, cb: (err: Error | null, body: Buffer) => void) => {
+        const chunks: Buffer[] = [];
+        r.on('data', (c) => chunks.push(c as Buffer));
+        r.on('end', () => cb(null, Buffer.concat(chunks)));
+      }) as never);
+    expect(res.status).toBe(200);
+    const files = readZip(res.body as Buffer);
+    expect([...files.keys()].filter((n) => /live/.test(n))).toEqual([]);
+    expect(JSON.parse(files.get('manifest.json')!.toString()).excluded).toHaveProperty('live_gym');
   });
 
   it('one snapshot per owner, enforced by the database', async () => {
@@ -762,4 +779,56 @@ describe('retention, the account and export (§3, §9)', () => {
 
 it('app-config announces liveCommands: true', async () => {
   expect((await request().get('/api/app-config')).body.liveCommands).toBe(true);
+});
+
+describe('supersets (supersets.md §4, #956)', () => {
+  /** Leg press and chest press paired (group 1), sets alternating, then a lone leg-press set. */
+  const paired = (over: Record<string, unknown> = {}) => {
+    const base = snap();
+    return snap({
+      queue: [ref('leg-press', 1), ref('chest-press', 4), ref('leg-press', 2), ref('chest-press', 5), ref('leg-press', 3)],
+      exercises: (base.exercises as Array<Record<string, unknown>>).map((e) => ({ ...e, group: 1 })),
+      ...over,
+    });
+  };
+
+  it('the snapshot takes a group 1–11, and refuses 0 or 12', async () => {
+    const u = await seedUser('Paula Paired');
+    expect((await put(u, paired())).status).toBe(200);
+    const with12 = paired({ exercises: (snap().exercises as Array<Record<string, unknown>>).map((e) => ({ ...e, group: 12 })) });
+    expect((await put(u, with12)).status).toBe(400);
+    const with0 = paired({ exercises: (snap().exercises as Array<Record<string, unknown>>).map((e) => ({ ...e, group: 0 })) });
+    expect((await put(u, with0)).status).toBe(400);
+  });
+
+  it('workout_status names the partner, then back to the current lift', async () => {
+    const u = await seedUser('Petra Partner');
+    const g = await issueGym(u);
+    await put(u, paired());
+    const out = await said(g.raw, 'workout_status');
+    expect(out.status).toBe('in_workout');
+    expect(out.say).toMatch(/Then [^.]*chest press[^.]*, then back to [^.]*leg press/i);
+  });
+
+  it('after a set, the partner is next by name, and "the last set of" waits for the group to end', async () => {
+    const u = await seedUser('Pia Pairlog');
+    const g = await issueGym(u);
+    await put(u, paired());
+    const out = await said(g.raw, 'log_set', { clientId: randomUUID(), reps: 8 });
+    expect(out.say).toMatch(/Next: [^,]*chest press[^,]*, set 1 of 2: 10 at 25 pounds\./i);
+    expect(out.say).not.toContain('That was the last set of');
+  });
+
+  it('do_later on a paired lift moves both lifts’ queued sets', async () => {
+    const u = await seedUser('Pam Pairlater');
+    const g = await issueGym(u);
+    const s = paired({
+      queue: [ref('leg-press', 1), ref('chest-press', 4), ref('leg-press', 2), ref('chest-press', 5), ref('leg-press', 3)],
+      exercises: [...(snap().exercises as Array<Record<string, unknown>>).map((e) => ({ ...e, group: 1 })), { exerciseId: 'seated-row', sets: [{ setIndex: 6, warmup: false, reps: 12, weight: 40, done: false }] }],
+    });
+    (s.queue as Array<unknown>).push(ref('seated-row', 6));
+    await put(u, s);
+    const out = await said(g.raw, 'do_later', { clientId: randomUUID() });
+    expect(out.current).toMatchObject({ exerciseId: 'seated-row' });
+  });
 });

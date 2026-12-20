@@ -5,7 +5,7 @@
  * nothing here reads the clock or the time zone.
  */
 import type Database from 'better-sqlite3';
-import { checkInDecision, dateOfTrackingDay, lbToKg, lossRate, lossRateExact, stepsBaseline, type IfThenEventRecord, type Profile } from '@nokaru/shared';
+import { checkInDecision, dateOfTrackingDay, emaTrend, lbToKg, lossRate, lossRateExact, stepsBaseline, type IfThenEventRecord, type Profile } from '@nokaru/shared';
 
 import { createDb, type Db } from '@/data/db';
 import { dayOffs, mealEntries, weightEntries } from '@/data/schema';
@@ -186,14 +186,31 @@ describe('the tracking week', () => {
   });
 });
 
+describe('the goal facts (maintenance.md §3, #958)', () => {
+  it('prevTrendKg is the trend a week before the week\'s end, from the same series as trendKg; maintainSinceDay is the switch\'s tracking day', () => {
+    for (let n = 1; n <= 28; n++) addWeight(day(n), 72 - n * 0.1);
+    const a = assemble(day(29), { profile: { ...SAMPLE, goal: 'maintain', maintainWeightKg: 69.5, maintainSince: day(15) } });
+    const trend = emaTrend(Array.from({ length: 28 }, (_, i) => ({ localDate: day(i + 1), weightKg: 72 - (i + 1) * 0.1 })));
+    const at = (d: string) => trend.filter((p) => p.localDate <= d).at(-1)?.trendKg ?? null;
+    expect(a.decision.trendKg).toBe(at(day(28)));
+    expect(a.goalFacts).toEqual({ prevTrendKg: at(day(21)), maintainSinceDay: 15 });
+  });
+
+  it('no switch date and no weigh-ins a week back: both null', () => {
+    addWeight(day(27), 70);
+    addWeight(day(28), 70);
+    const a = assemble(day(29));
+    expect(a.goalFacts).toEqual({ prevTrendKg: null, maintainSinceDay: null });
+  });
+});
+
 describe('the rate inputs', () => {
-  it('weigh-ins in lb are converted with lbToKg before the slope (A6); the later entry wins a duplicate date (A1)', () => {
+  it('weigh-ins in lb are converted with lbToKg before the slope (A6); the earlier entry wins a duplicate date (A2, #1036)', () => {
     const lbs = Array.from({ length: 21 }, (_, i) => 150 - i * 0.3);
     lbs.forEach((lb, i) => addWeight(day(8 + i), lbToKg(lb))); // stored as entered: lbToKg (3 dp)
-    // day 10 twice: the later one (19:00) wins, though it was written first
+    // day 10 twice, both manual: the earlier one (07:00) wins, though it was written last (A2, #1036)
     addWeight(day(10), lbToKg(160), '19:00');
     addWeight(day(10), lbToKg(lbs[2]), '07:00');
-    lbs[2] = 160;
 
     const a = assemble(day(29));
     expect(a.lossRate.weighIns).toEqual(lbs.map((lb, i) => ({ localDate: day(8 + i), weightKg: lbToKg(lb) })));
@@ -514,6 +531,7 @@ describe('steps', () => {
     expect(b.steps.ramp).toEqual({
       stepsTarget: 5000,
       completeWeeks: 3,
+      eatingDisorderSafe: false,
       weeksAtCurrentTarget: 3,
       medicationMode: false,
       lastTwoWeeks: [

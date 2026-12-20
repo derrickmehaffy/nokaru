@@ -49,6 +49,27 @@ export const CHECKIN_CONSTANTS = {
 } as const;
 
 /**
+ * Maintenance mode's numbers (maintenance.md §3, #958; Research via the PM: Stevens 2006, Wing 2006,
+ * Hall 2011). Their own object, so the A1–A32 vectors' `constants` stay as they are.
+ */
+export const MAINTAIN_CONSTANTS = {
+  /** The steady band: the trend within this of the centre is steady. */
+  bandKg: 1.5,
+  /** A nudge's calorie step, either way. */
+  stepKcal: 100,
+  /** The trend this far above the centre also offers going back to losing. */
+  restartKg: 3,
+  /** A nudge never raises the target more than this above the TDEE estimate (QA 3 on #1048). */
+  maxAboveTdeeKcal: 300,
+  /** At most one target change per this many days in maintain (Research). */
+  nudgeSpacingDays: 28,
+  /** The fast-loss offer's cap in maintain: TDEE + this (the target already is TDEE). */
+  fastCapAboveTdeeKcal: 200,
+  /** The deficit lose mode uses (computeTargets): restartLoss's target. */
+  loseDeficitKcal: 500,
+} as const;
+
+/**
  * Round to `dp` decimals for output only (thresholds compare raw values). It rounds the double's
  * exact decimal value (`toFixed`), not `value × 10^dp`: a mean of 1168.926 / 12 is the double
  * 97.41049999…, which the vectors record as 97.41 (`Math.round(97410.5…)` would give 97.411).

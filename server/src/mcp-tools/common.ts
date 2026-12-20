@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { AreaDenied, type OwnedReaders, type OwnedWriters } from '../lib/owned';
+import { MAINTAIN_CONSTANTS } from '../shared/checkin/constants';
 import { CALORIE_FLOOR, computeTargets, proteinDayFor, type FormulaBasis } from '../shared/targets';
 import { ToolError, type ToolContext } from '../plugins/end-users-mcp/server/services/registry';
 
@@ -61,13 +62,15 @@ export const localTime = (instant: unknown, tz: string): string | null => {
   return new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(d);
 };
 
-const PROFILE_FIELDS = ['timezone', 'formulaBasis', 'birthDate', 'heightCm', 'startWeightKg', 'goalWeightKg', 'activityLevel', 'calorieTarget', 'proteinTargetG', 'stepsTarget', 'units', 'targetsVersion', 'showBothUnits'];
+const PROFILE_FIELDS = ['timezone', 'formulaBasis', 'birthDate', 'heightCm', 'startWeightKg', 'goalWeightKg', 'activityLevel', 'calorieTarget', 'proteinTargetG', 'stepsTarget', 'units', 'targetsVersion', 'showBothUnits', 'goal', 'maintainWeightKg', 'maintainSince'];
 
 export interface UserSetup {
   timezone: string;
   units: 'imperial' | 'metric';
   showBothUnits: boolean;
   targets: { calories: number; proteinG: number; proteinDayG: number; stepsTarget: number | null };
+  /** maintenance.md §4: the goal (`lose` when absent), and in maintain the band's centre, since when, and its half-width. */
+  goal: { goal: 'lose' | 'maintain'; maintainWeightKg: number | null; maintainSince: string | null; maintainBandKg: number | null };
 }
 
 /**
@@ -109,7 +112,10 @@ export async function userSetup(ctx: Ctx): Promise<UserSetup> {
     goalWeightKg: Number(p.goalWeightKg),
     // targets-v2.md: the user's formula version, so Claude sees the same targets as the app
     targetsVersion: p.targetsVersion === 2 ? 2 : 1,
+    // maintenance.md §2: no deficit in maintain
+    goal: p.goal === 'maintain' ? 'maintain' : 'lose',
   });
+  const maintaining = p.goal === 'maintain';
   const proteinG = num(p.proteinTargetG) ?? computed.proteinG;
   // Read explicitly: computed access with a variable key is refused in tool code (SEC-036)
   const floor = basis === 'male' ? CALORIE_FLOOR.male : basis === 'female' ? CALORIE_FLOOR.female : CALORIE_FLOOR.average;
@@ -122,6 +128,12 @@ export async function userSetup(ctx: Ctx): Promise<UserSetup> {
       proteinG,
       proteinDayG: proteinDayFor(proteinG),
       stepsTarget: num(p.stepsTarget),
+    },
+    goal: {
+      goal: maintaining ? 'maintain' : 'lose',
+      maintainWeightKg: maintaining ? num(p.maintainWeightKg) : null,
+      maintainSince: maintaining && typeof p.maintainSince === 'string' ? p.maintainSince.slice(0, 10) : null,
+      maintainBandKg: maintaining ? MAINTAIN_CONSTANTS.bandKg : null,
     },
   };
 }

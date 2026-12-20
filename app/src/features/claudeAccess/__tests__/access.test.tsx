@@ -336,6 +336,25 @@ describe('Settings › Claude access, one connector', () => {
     expect(checked('claude-option-read_write_all')).toBe(false);
   });
 
+  it('Food preferences (mcp-food-profile.md §1): asked for only with foodProfileConnector, a health area no preset touches', async () => {
+    const FOOD_PROFILE: AreaRow = { id: 'food_profile', label: 'Food preferences', highest: 'write', presetHighest: 'none', health: true, readLine: 'See your food questions’ answers.', writeLine: 'Update your food questions’ answers.' };
+    server.apps = [app('g1', START)];
+    await renderIt();
+    await waitFor(() => expect(server.calls[0]).toMatchObject({ method: 'GET', path: '/api/me/connected-apps', search: '?include=foods' }));
+    server.calls.length = 0;
+    useAppConfig.setState({ foodProfileConnector: true });
+    server.table = [...TABLE, FOOD_PROFILE];
+    await renderIt();
+    expect(await screen.findByTestId('claude-area-food_profile')).toBeOnTheScreen();
+    expect(server.calls[0]).toMatchObject({ method: 'GET', path: '/api/me/connected-apps', search: '?include=foods,food_profile' });
+    expect(checked('claude-area-food_profile-none')).toBe(true);
+    await fireEvent.press(screen.getByTestId('claude-area-food_profile-read'));
+    await fireEvent.press(await screen.findByTestId('claude-raise-allow'));
+    await waitFor(() => expect(patches().at(-1)).toEqual({ areas: { food_profile: 'read' } }));
+    expect(server.calls.filter((c) => c.method === 'PATCH').every((c) => c.search === '?include=foods,food_profile')).toBe(true);
+    useAppConfig.setState({ foodProfileConnector: false });
+  });
+
   it('a new area in the server table gets its toggle, off, with no app release', async () => {
     server.table = [...TABLE, { id: 'sleep', label: 'Sleep', highest: 'read', presetHighest: 'read', health: false, readLine: 'See your sleep.', writeLine: null }];
     server.apps = [app('g1', START)];

@@ -43,10 +43,44 @@ export const PROFILE_FIELDS = [
   'targetsVersion',
   'stepRampCap',
   'pushupRung',
+  // maintenance.md §1 (#958); maintainSince is server-set (never from a client)
+  'goal',
+  'maintainWeightKg',
 ] as const;
 
 /** What /api/me reads of a profile: its fields plus documentId, updatedAt and the server's own. */
-export const PROFILE_READ_FIELDS = ['documentId', 'updatedAt', 'mcpSharing', 'stepsChangedWeekOf', 'pushupRungBy', 'preferences', 'preferencesUpdatedAt', ...PROFILE_FIELDS];
+/**
+ * maintenance.md §1 (#958): the goal's server rules on a write, against the stored profile merged
+ * with what's sent. Maintain needs a centre (else a 400); in maintain the server mirrors
+ * `goalWeightKg` to the centre on every write; `maintainSince` is stamped (today in the profile's
+ * timezone) on a switch to maintain and cleared on a switch back. Returns the extra fields to write,
+ * or the refusal's code.
+ */
+export function goalWrite(
+  stored: { goal?: unknown; maintainWeightKg?: unknown; timezone?: unknown } | null | undefined,
+  sent: Record<string, unknown>,
+  now: Date = new Date()
+): { ok: true; data: Record<string, unknown> } | { ok: false; code: 'maintain_needs_weight' } {
+  const was = stored?.goal === 'maintain' ? 'maintain' : 'lose';
+  const goal = 'goal' in sent ? (sent.goal === 'maintain' ? 'maintain' : 'lose') : was;
+  const rawCentre = 'maintainWeightKg' in sent ? sent.maintainWeightKg : stored?.maintainWeightKg;
+  // A decimal column can read back as a string
+  const centre = typeof rawCentre === 'string' && rawCentre.trim() !== '' ? Number(rawCentre) : rawCentre;
+  const data: Record<string, unknown> = {};
+  if (goal === 'maintain') {
+    if (typeof centre !== 'number' || !Number.isFinite(centre)) return { ok: false, code: 'maintain_needs_weight' };
+    data.goalWeightKg = centre;
+    if (was !== 'maintain') {
+      const tz = typeof sent.timezone === 'string' ? sent.timezone : typeof stored?.timezone === 'string' ? stored.timezone : 'UTC';
+      data.maintainSince = localDateOf(now, tz);
+    }
+  } else if (was === 'maintain') {
+    data.maintainSince = null;
+  }
+  return { ok: true, data };
+}
+
+export const PROFILE_READ_FIELDS = ['documentId', 'updatedAt', 'mcpSharing', 'stepsChangedWeekOf', 'pushupRungBy', 'preferences', 'preferencesUpdatedAt', 'maintainSince', ...PROFILE_FIELDS];
 
 /**
  * preferences.md §2: the stored object as answered, each key only with a value on its list (a key
@@ -133,6 +167,10 @@ export function toProfile(row: Row, { complete = false }: { complete?: boolean }
     // profile.md: the push-up ladder's surface, or null (not chosen); `mcp` while Claude set it
     pushupRung: (PUSHUP_RUNGS as readonly unknown[]).includes(row.pushupRung) ? (row.pushupRung as PushupRung) : null,
     pushupRungBy: row.pushupRungBy === 'mcp' ? 'mcp' : null,
+    // maintenance.md §1: the goal as stored (null reads as lose), its centre and when it began
+    goal: row.goal === 'maintain' || row.goal === 'lose' ? row.goal : null,
+    maintainWeightKg: row.maintainWeightKg === null || row.maintainWeightKg === undefined ? null : (num(row.maintainWeightKg) as number),
+    maintainSince: row.maintainSince ? day(row.maintainSince) : null,
     stepsChangedWeekOf: (row.stepsChangedWeekOf as string | null | undefined) ?? null,
     // preferences.md §2: always answered, `{}` when none is set
     preferences: preferencesOf(row.preferences),

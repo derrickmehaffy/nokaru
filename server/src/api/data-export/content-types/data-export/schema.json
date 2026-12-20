@@ -1,0 +1,50 @@
+{
+  "kind": "collectionType",
+  "collectionName": "data_exports",
+  "info": {
+    "singularName": "data-export",
+    "pluralName": "data-exports",
+    "displayName": "Data export",
+    "description": "One row per export (docs/contracts/export.md §1): status, bytes and row counts only, never contents. The daily limit and one-at-a-time read it."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {
+    "content-manager": {
+      "visible": false
+    },
+    "content-type-builder": {
+      "visible": false
+    },
+    "i18n": {
+      "localized": false
+    }
+  },
+  "attributes": {
+    "owner": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::end-users.user"
+    },
+    "status": {
+      "type": "enumeration",
+      "enum": ["running", "done", "failed", "too_large"],
+      "required": true
+    },
+    "photos": {
+      "type": "boolean",
+      "default": false
+    },
+    "bytes": {
+      "type": "integer",
+      "min": 0
+    },
+    "counts": {
+      "type": "json"
+    },
+    "finishedAt": {
+      "type": "datetime"
+    }
+  }
+}

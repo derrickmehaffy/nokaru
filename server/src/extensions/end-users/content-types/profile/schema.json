@@ -115,6 +115,16 @@
         "mcp"
       ]
     },
+    "goal": {
+      "type": "enumeration",
+      "enum": ["lose", "maintain"]
+    },
+    "maintainWeightKg": {
+      "type": "decimal"
+    },
+    "maintainSince": {
+      "type": "date"
+    },
     "targetsVersion": {
       "type": "integer",
       "min": 1,

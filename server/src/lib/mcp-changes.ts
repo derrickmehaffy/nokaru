@@ -5,9 +5,12 @@ import { MARKED_UIDS, type MarkedUid } from './mcp-marker';
 import { PUSHUP_RUNG_CHANGE, SETUP_NOTE_CHANGE, pushupRungLock } from './mcp-write';
 import { isLiftId } from '../shared/gym/lift-ids';
 import { RECIPE_LIST_CHANGE, recipeListItem, recipeListState, recipeListUndoable, undoRecipeListed, withRecipeListLock } from './mcp-recipe-lists';
-import { PUSHUP_RUNGS } from '../shared/schemas';
+import { PUSHUP_RUNGS, pruneSupersets } from '../shared/schemas';
 import { GYM_ROW_LOCK, acquireLocalLock, rowLockKey, sharedLockInTransaction } from './owner-lock';
 import { pastSetUserLock, setsFingerprint, type PastSetTouched } from './mcp-past-sets';
+import { FOOD_PROFILE_CHANGE, currentField, fieldFingerprint } from './mcp-food-profile';
+import { GOAL_CHANGE, GOAL_FIELDS, goalFieldsOf, goalFingerprint, goalLock } from './mcp-goal';
+import { getFoodProfile, patchFoodProfile } from './food-profile';
 
 /**
  * Claude's changes, for the app (M7b, docs/contracts/mcp-write.md §6, requirements 19, 20 and 22):
@@ -71,7 +74,7 @@ type ChangeRow = {
   id: number;
   createdAt: string | Date;
   tool: string;
-  type: ChangeType | 'gym' | 'pushup_rung' | typeof PAST_SET_CHANGE | typeof SETUP_NOTE_CHANGE | typeof RECIPE_LIST_CHANGE;
+  type: ChangeType | 'gym' | 'pushup_rung' | typeof PAST_SET_CHANGE | typeof SETUP_NOTE_CHANGE | typeof RECIPE_LIST_CHANGE | typeof FOOD_PROFILE_CHANGE | typeof GOAL_CHANGE;
   entryDocumentId: string;
   entryClientId: string | null;
   byClient: string | null;
@@ -89,7 +92,7 @@ export interface ChangeItem {
   id: number;
   at: string;
   tool: string;
-  type: ChangeType | 'pushup_rung' | typeof PAST_SET_CHANGE | typeof SETUP_NOTE_CHANGE | typeof RECIPE_LIST_CHANGE;
+  type: ChangeType | 'pushup_rung' | typeof PAST_SET_CHANGE | typeof SETUP_NOTE_CHANGE | typeof RECIPE_LIST_CHANGE | typeof FOOD_PROFILE_CHANGE | typeof GOAL_CHANGE;
   documentId: string;
   clientId: string | null;
   byClient: string | null;
@@ -112,6 +115,8 @@ export interface ChangeItem {
   setupNote?: { exerciseId: string };
   /** `recipe_list` items only (#960): which list, which recipe, and whether Claude put it in. Ids only. */
   recipeList?: { list: 'favorite' | 'hidden'; recipeId: string; on: boolean };
+  /** `food_profile` items only (mcp-food-profile.md §4): the question's key, never the answer. */
+  foodProfile?: { question: string };
 }
 
 /**
@@ -272,7 +277,7 @@ const itemOf = (row: ChangeRow, entryUpdatedAt: string | Date | undefined): Chan
 export async function listChanges(
   strapi: Core.Strapi,
   userId: number,
-  opts: { before?: unknown; limit?: unknown; gym?: boolean; water?: boolean; recipes?: boolean; pushupRung?: boolean; workoutSets?: boolean; savedMeals?: boolean; myFoods?: boolean; dayTags?: boolean; setupNotes?: boolean; recipeLists?: boolean },
+  opts: { before?: unknown; limit?: unknown; gym?: boolean; water?: boolean; recipes?: boolean; pushupRung?: boolean; workoutSets?: boolean; savedMeals?: boolean; myFoods?: boolean; dayTags?: boolean; setupNotes?: boolean; recipeLists?: boolean; foodProfile?: boolean; goal?: boolean },
   now = new Date()
 ): Promise<{ changes: Array<ChangeItem | GymChangeItem>; nextBefore: number | null }> {
   const before = typeof opts.before === 'string' && /^[1-9]\d{0,15}$/.test(opts.before) ? Number(opts.before) : null;
@@ -305,6 +310,10 @@ export async function listChanges(
               ...(opts.setupNotes === true ? [SETUP_NOTE_CHANGE] : []),
               // #960: only with `include=recipe_lists`
               ...(opts.recipeLists === true ? [RECIPE_LIST_CHANGE] : []),
+              // mcp-food-profile.md §4: only with `include=food_profile`
+              ...(opts.foodProfile === true ? [FOOD_PROFILE_CHANGE] : []),
+              // mcp-set-goal.md §4: only with `include=goal`
+              ...(opts.goal === true ? [GOAL_CHANGE] : []),
             ],
           },
         },
@@ -312,7 +321,7 @@ export async function listChanges(
       ],
     },
     // The rung's and the past set's items read their snapshot (ids only); others never select it
-    select: opts.pushupRung === true || opts.workoutSets === true || opts.setupNotes === true || opts.recipeLists === true ? RUNG_SELECT : SELECT,
+    select: opts.pushupRung === true || opts.workoutSets === true || opts.setupNotes === true || opts.recipeLists === true || opts.foodProfile === true || opts.goal === true ? RUNG_SELECT : SELECT,
     orderBy: [{ id: 'desc' }],
     limit: limit + 1,
   })) as ChangeRow[];
@@ -320,6 +329,8 @@ export async function listChanges(
   const entries = await entriesOf(strapi, userId, page);
   const pastSetSessions = await pastSetSessionsOf(strapi, userId, page);
   const notes = page.some((r) => r.type === SETUP_NOTE_CHANGE) ? await setupNoteStateOf(strapi, userId, page) : null;
+  const answers = page.some((r) => r.type === FOOD_PROFILE_CHANGE) ? await foodProfileStateOf(strapi, userId) : null;
+  const goals = page.some((r) => r.type === GOAL_CHANGE) ? await goalStateOf(strapi, userId) : null;
   const lists = page.some((r) => r.type === RECIPE_LIST_CHANGE) ? await recipeListState(strapi, userId, await userDocumentIdOf(strapi, userId)) : null;
   const rungs = page.some((r) => r.type === PUSHUP_RUNG_CHANGE) ? await rungStateOf(strapi, userId, await userDocumentIdOf(strapi, userId)) : null;
   return {
@@ -330,6 +341,10 @@ export async function listChanges(
           ? rungItemOf(r, rungUndoable(r, rungs?.profile ?? null, rungs?.newest ?? null))
           : r.type === SETUP_NOTE_CHANGE
             ? setupNoteItemOf(r, setupNoteUndoable(r, notes))
+          : r.type === FOOD_PROFILE_CHANGE
+            ? foodProfileItemOf(r, foodProfileUndoable(r, answers))
+          : r.type === GOAL_CHANGE
+            ? goalItemOf(r, goalUndoable(r, goals))
           : r.type === RECIPE_LIST_CHANGE
             ? recipeListItemOf(r, !!lists && recipeListUndoable(r, lists))
           : r.type === PAST_SET_CHANGE
@@ -370,6 +385,10 @@ const RESTORED: Record<MarkedUid, readonly string[]> = {
     'tags',
     'caloriesPerServing',
     'proteinPerServing',
+    // recipe-equipment.md §2 (#959)
+    'equipment',
+    'keepsDays',
+    'freezes',
     'estimate',
     'estimateKey',
     'deletedAt',
@@ -399,6 +418,8 @@ export async function undoChange(strapi: Core.Strapi, userId: number, id: unknow
   if (first && LEVELED[first.type] && !((await grantsReading(strapi, userId))[first.type] ?? []).includes(first.grantId ?? -1)) throw new UndoRefused('not_found');
   if (first?.type === PUSHUP_RUNG_CHANGE) return undoRung(strapi, userId, where, now);
   if (first?.type === SETUP_NOTE_CHANGE) return undoSetupNote(strapi, userId, where, now);
+  if (first?.type === FOOD_PROFILE_CHANGE) return undoFoodProfile(strapi, userId, where, now);
+  if (first?.type === GOAL_CHANGE) return undoGoal(strapi, userId, where, now);
   if (first?.type === RECIPE_LIST_CHANGE) return undoRecipeList(strapi, userId, where, now);
   if (first?.type === PAST_SET_CHANGE) return undoPastSet(strapi, userId, where, now);
   const uid = first ? UID_OF[first.type] : undefined;
@@ -536,7 +557,9 @@ async function undoPastSet(strapi: Core.Strapi, userId: number, where: Record<st
       const current = (Array.isArray(session.sets) ? session.sets : []) as Array<Record<string, unknown> | null>;
       const restored = keepHeartRates(before, current, touchedOf(row.snapshot));
       // gym.md `setsRev`: the undo changes the sets, so it moves the revision too
-      const updated = await strapi.documents(SESSION as never).update({ documentId: session.documentId, data: { sets: restored, setsRev: (Number(session.setsRev) || 0) + 1 } as never });
+      // supersets.md §3: the groups from before the edit come back with its sets (an edit that pruned one restores it)
+      const groups = row.snapshot && 'supersets' in row.snapshot ? { supersets: pruneSupersets(row.snapshot.supersets, restored as Array<Record<string, unknown>>) } : {};
+      const updated = await strapi.documents(SESSION as never).update({ documentId: session.documentId, data: { sets: restored, setsRev: (Number(session.setsRev) || 0) + 1, ...groups } as never });
       if (!updated) throw new UndoRefused('not_found');
       await strapi.db.query(CHANGE).update({ where: { id: row.id }, data: { undoneAt: now } });
       await strapi
@@ -706,4 +729,128 @@ async function undoRecipeList(strapi: Core.Strapi, userId: number, where: Record
     await strapi.plugin('end-users-mcp').service('audit').record({ userId, grantId: row.grantId, tool: 'undo', status: 'ok', entryDocumentId: row.entryDocumentId });
     return recipeListItemOf({ ...row, undoneAt: now }, false);
   });
+}
+
+// ——— mcp-food-profile.md §4: food-profile answers ———
+
+const answerKeyOf = (row: ChangeRow): string | null => (typeof row.snapshot?.question === 'string' ? (row.snapshot.question as string) : null);
+
+/** The user's answers now, and the newest change per question: Undo is for the newest only. */
+async function foodProfileStateOf(strapi: Core.Strapi, userId: number) {
+  const profile = await getFoodProfile(strapi, userId);
+  const all = (await strapi.db.query(CHANGE).findMany({ where: { owner: { id: userId }, type: FOOD_PROFILE_CHANGE }, select: ['id', 'snapshot'], orderBy: [{ id: 'desc' }] })) as ChangeRow[];
+  const newest = new Map<string, number>();
+  for (const r of all) {
+    const key = answerKeyOf(r);
+    if (key && !newest.has(key)) newest.set(key, r.id);
+  }
+  return { profile, newest };
+}
+
+/** Undoable while it's the newest for its question and the field still holds what it wrote. */
+const foodProfileUndoable = (row: ChangeRow, state: Awaited<ReturnType<typeof foodProfileStateOf>> | null): boolean => {
+  const key = answerKeyOf(row);
+  // A profile the user cleared in the app is gone: nothing comes back (not_found as changed_since)
+  if (row.undoneAt || !state || !key || !state.profile) return false;
+  return state.newest.get(key) === row.id && fieldFingerprint(currentField(state.profile, key)) === row.snapshot?.written;
+};
+
+const foodProfileItemOf = (row: ChangeRow, undoable: boolean): ChangeItem => ({
+  id: row.id,
+  at: iso(row.createdAt) as string,
+  tool: row.tool,
+  type: FOOD_PROFILE_CHANGE,
+  documentId: row.entryDocumentId,
+  clientId: null,
+  byClient: row.byClient,
+  undoable,
+  undoneAt: iso(row.undoneAt),
+  foodProfile: { question: answerKeyOf(row) ?? '' },
+});
+
+/**
+ * Undoes an `update_food_profile` change under the profile's own lock (the app's PATCH takes it
+ * too): stale is changed_since; otherwise the field's value before comes back.
+ */
+async function undoFoodProfile(strapi: Core.Strapi, userId: number, where: Record<string, unknown>, now: Date): Promise<ChangeItem> {
+  const row = (await strapi.db.query(CHANGE).findOne({ where, select: RUNG_SELECT })) as ChangeRow | null;
+  if (!row) throw new UndoRefused('not_found');
+  if (row.undoneAt) throw new UndoRefused('already_undone');
+  const key = answerKeyOf(row);
+  if (!key) throw new UndoRefused('not_found');
+  const outcome = await patchFoodProfile(strapi, userId, { [key]: row.snapshot?.before ?? null } as never, now, {
+    guard: async (held) => {
+      const state = await foodProfileStateOf(strapi, userId);
+      const fresh = (await strapi.db.query(CHANGE).findOne({ where: { id: row.id }, select: ['undoneAt'] })) as { undoneAt: unknown } | null;
+      if (fresh?.undoneAt) throw new UndoRefused('already_undone');
+      if (!foodProfileUndoable(row, { ...state, profile: held })) throw new UndoRefused('changed_since');
+    },
+    after: async () => {
+      await strapi.db.query(CHANGE).update({ where: { id: row.id }, data: { undoneAt: now } });
+    },
+  });
+  if (!outcome.ok) throw new UndoRefused('changed_since');
+  await strapi.plugin('end-users-mcp').service('audit').record({ userId, grantId: row.grantId, tool: 'undo', status: 'ok', entryDocumentId: row.entryDocumentId });
+  return foodProfileItemOf({ ...row, undoneAt: now }, false);
+}
+
+// ——— mcp-set-goal.md §4: weight-goal changes ———
+
+/** The user's goal fields now (with the profile's documentId and updatedAt), and their newest goal change. */
+async function goalStateOf(strapi: Core.Strapi, userId: number) {
+  const profile = (await strapi.db.query(PROFILE).findOne({ where: { user: { id: userId } }, select: ['documentId', 'updatedAt', ...GOAL_FIELDS] })) as Record<string, unknown> | null;
+  const newest = (await strapi.db.query(CHANGE).findOne({ where: { owner: { id: userId }, type: GOAL_CHANGE }, select: ['id'], orderBy: [{ id: 'desc' }] })) as { id: number } | null;
+  return { profile, newest: newest?.id ?? null };
+}
+
+/** Undoable while it's the user's newest goal change and the profile still holds what it wrote. */
+const goalUndoable = (row: ChangeRow, state: Awaited<ReturnType<typeof goalStateOf>> | null): boolean => {
+  if (row.undoneAt || !state?.profile || state.newest !== row.id) return false;
+  return goalFingerprint(goalFieldsOf(state.profile)) === row.snapshot?.written;
+};
+
+const goalItemOf = (row: ChangeRow, undoable: boolean): ChangeItem => ({
+  id: row.id,
+  at: iso(row.createdAt) as string,
+  tool: row.tool,
+  type: GOAL_CHANGE,
+  documentId: row.entryDocumentId,
+  clientId: null,
+  byClient: row.byClient,
+  undoable,
+  undoneAt: iso(row.undoneAt),
+});
+
+/**
+ * Undoes a `set_goal` change under the user's goal lock. The app's own PATCH doesn't take it, so the
+ * restore is a compare-and-set on the profile's updatedAt as read: 0 rows means the app wrote since,
+ * changed_since. The five fields come back exactly (a manual calorie target as its number, auto as null).
+ */
+async function undoGoal(strapi: Core.Strapi, userId: number, where: Record<string, unknown>, now: Date): Promise<ChangeItem> {
+  const release = await acquireLocalLock(goalLock(userId));
+  try {
+    return await strapi.db.transaction(async ({ trx, onCommit, onRollback }: { trx: never; onCommit(cb: () => void): void; onRollback(cb: () => void): void }) => {
+      await sharedLockInTransaction(strapi, trx, goalLock(userId));
+      onCommit(release);
+      onRollback(release);
+      const row = (await strapi.db.query(CHANGE).findOne({ where, select: RUNG_SELECT })) as ChangeRow | null;
+      if (!row) throw new UndoRefused('not_found');
+      if (row.undoneAt) throw new UndoRefused('already_undone');
+      const state = await goalStateOf(strapi, userId);
+      if (!state.profile) throw new UndoRefused('not_found');
+      if (!goalUndoable(row, state)) throw new UndoRefused('changed_since');
+      const before = goalFieldsOf((row.snapshot?.before ?? null) as Record<string, unknown> | null);
+      const { count } = (await strapi.db.query(PROFILE).updateMany({
+        where: { documentId: state.profile.documentId, updatedAt: state.profile.updatedAt },
+        data: { ...before, updatedAt: now },
+      })) as { count: number };
+      if (count !== 1) throw new UndoRefused('changed_since');
+      await strapi.db.query(CHANGE).update({ where: { id: row.id }, data: { undoneAt: now } });
+      await strapi.plugin('end-users-mcp').service('audit').record({ userId, grantId: row.grantId, tool: 'undo', status: 'ok', entryDocumentId: row.entryDocumentId });
+      return goalItemOf({ ...row, undoneAt: now }, false);
+    });
+  } catch (error) {
+    release();
+    throw error;
+  }
 }

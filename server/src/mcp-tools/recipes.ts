@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
-import { MAX_USER_RECIPES, RecipeTag } from '../shared/schemas';
+import { EQUIPMENT } from '../shared/kitchen';
+import { MAX_USER_RECIPES, RECIPE_KEEPS_MAX_DAYS, RecipeTag } from '../shared/schemas';
 import { RecipeFilter, filterRecipes, proteinPer100Kcal, type FilterableRecipe } from '../shared/recipe-filter';
 import { READ_SCOPE, TEXT_NOTE, ToolError, granted, num, userText, type Ctx } from './common';
 
@@ -13,8 +14,8 @@ import { READ_SCOPE, TEXT_NOTE, ToolError, granted, num, userText, type Ctx } fr
 
 const MINE = 'api::user-recipe.user-recipe';
 const MEAL = 'api::meal-entry.meal-entry';
-const MINE_FIELDS = ['documentId', 'title', 'summary', 'source', 'ingredients', 'steps', 'servings', 'prepMinutes', 'tags', 'caloriesPerServing', 'proteinPerServing', 'estimate', 'updatedAt'];
-const LIBRARY_FIELDS = ['documentId', 'title', 'summary', 'ingredients', 'steps', 'prepMinutes', 'servings', 'caloriesPerServing', 'proteinPerServing', 'tags'];
+const MINE_FIELDS = ['documentId', 'title', 'summary', 'source', 'ingredients', 'steps', 'servings', 'prepMinutes', 'tags', 'caloriesPerServing', 'proteinPerServing', 'estimate', 'updatedAt', 'equipment', 'keepsDays', 'freezes'];
+const LIBRARY_FIELDS = ['documentId', 'title', 'summary', 'ingredients', 'steps', 'prepMinutes', 'servings', 'caloriesPerServing', 'proteinPerServing', 'tags', 'equipment', 'keepsDays', 'freezes'];
 /** The food log rows read for "made before": a guard, not a page size. */
 const MAX_MEALS_READ = 5000;
 
@@ -35,6 +36,17 @@ const estimateStatusOf = (v: unknown): string | null => {
   return status === 'done' || status === 'low' || status === 'failed' ? status : null;
 };
 
+/**
+ * recipe-equipment.md §1 (Security on #1046, the closed-set rule from #1021): an answer echoes only
+ * EQUIPMENT values, at most EQUIPMENT.length of them; null stays null (not known).
+ */
+export const equipmentOut = (v: unknown): string[] | null =>
+  Array.isArray(v) ? [...new Set(v.filter((e): e is string => typeof e === 'string' && (EQUIPMENT as readonly string[]).includes(e)))].slice(0, EQUIPMENT.length) : null;
+const keepsOut = (v: unknown): number | null => (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= RECIPE_KEEPS_MAX_DAYS ? v : null);
+const freezesOut = (v: unknown): boolean | null => (typeof v === 'boolean' ? v : null);
+const keeping = (row: Row) => ({ equipment: equipmentOut(row.equipment), keepsDays: keepsOut(row.keepsDays), freezes: freezesOut(row.freezes) });
+const KeepingOut = { equipment: z.array(z.string()).nullable(), keepsDays: z.number().nullable(), freezes: z.boolean().nullable() };
+
 const listed = (row: Row, source: 'library' | 'mine'): Listed => ({
   documentId: String(row.documentId),
   source,
@@ -46,6 +58,10 @@ const listed = (row: Row, source: 'library' | 'mine'): Listed => ({
   proteinPerServing: num(row.proteinPerServing),
   ingredients: ingredientsOf(row.ingredients),
   estimateStatus: source === 'mine' ? estimateStatusOf(row.estimate) : null,
+  // The filter reads the stored strings as they are (an unknown need never fits: §2)
+  equipment: Array.isArray(row.equipment) ? (row.equipment as unknown[]).filter((e): e is string => typeof e === 'string') : null,
+  keepsDays: keepsOut(row.keepsDays),
+  freezes: freezesOut(row.freezes),
 });
 
 /** Times made and the last day, per recipe id, from the food log; undefined without `meals`. */
@@ -84,13 +100,14 @@ const Summary = z.object({
   estimateStatus: z.string().nullable().optional(),
   timesMade: z.number().optional(),
   lastMadeOn: z.string().nullable().optional(),
+  ...KeepingOut,
 });
 
 export const recipeTools = () => [
   {
     name: 'find_recipes',
     title: 'Find recipes',
-    description: `Search the recipe library and the user’s own recipes. Filters: \`search\` (words in the title or an ingredient), \`meal\` (any of breakfast, lunch, dinner, snack), \`tags\` (all of them), \`maxPrepMinutes\`, \`minKcal\`/\`maxKcal\` and \`minProteinG\` per serving, \`highProtein\` (at least 8 g protein per 100 kcal), \`includes\`/\`leaveOut\` (ingredient words), \`from\` (library, mine or all), \`madeBefore\`, and \`sort\`. Numbers are per serving; a recipe whose number is unknown never passes a filter on it. \`timesMade\` and \`lastMadeOn\` appear only when the food log is shared. Use get_recipe for ingredients and steps. ${TEXT_NOTE}`,
+    description: `Search the recipe library and the user’s own recipes. Filters: \`search\` (words in the title or an ingredient), \`meal\` (any of breakfast, lunch, dinner, snack), \`tags\` (all of them), \`maxPrepMinutes\`, \`minKcal\`/\`maxKcal\` and \`minProteinG\` per serving, \`highProtein\` (at least 8 g protein per 100 kcal), \`includes\`/\`leaveOut\` (ingredient words), \`equipment\` (what the user has: only recipes needing no more than that; a recipe whose needs aren't known never passes; an empty list is no filter), \`minKeepsDays\` (keeps in the fridge at least this many days), \`freezes\` (true: freezes well), \`from\` (library, mine or all), \`madeBefore\`, and \`sort\`. Numbers are per serving; a recipe whose number is unknown never passes a filter on it. \`timesMade\` and \`lastMadeOn\` appear only when the food log is shared. Use get_recipe for ingredients and steps. ${TEXT_NOTE}`,
     scope: READ_SCOPE,
     annotations: { readOnlyHint: true },
     inputSchema: FindInput,
@@ -122,6 +139,7 @@ export const recipeTools = () => [
             proteinPer100Kcal: proteinPer100Kcal(r),
             ...(r.source === 'mine' ? { estimateStatus: r.estimateStatus } : {}),
             ...(made ? { timesMade: m?.times ?? 0, lastMadeOn: m?.last || null } : {}),
+            ...keeping(r as unknown as Row),
           };
         }),
         total: hits.length,
@@ -156,6 +174,7 @@ export const recipeTools = () => [
         proteinPerServing: z.number().nullable(),
         proteinPer100Kcal: z.number().nullable(),
         estimateStatus: z.string().nullable().optional(),
+        ...KeepingOut,
       }),
     }),
     handler: async (args: { documentId: string; source: 'library' | 'mine' }, ctx: Ctx) => {
@@ -170,6 +189,7 @@ export const recipeTools = () => [
         caloriesPerServing: base.caloriesPerServing ?? null,
         proteinPerServing: base.proteinPerServing ?? null,
         proteinPer100Kcal: proteinPer100Kcal(base),
+        ...keeping(row),
       };
       if (args.source === 'mine') {
         return {

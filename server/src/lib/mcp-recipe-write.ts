@@ -23,7 +23,7 @@ import { getOwned, listOwned } from './owned';
 const RECIPE = 'api::user-recipe.user-recipe' as const;
 
 /** What `update_recipe` may change: the fields the app's edit sends, nothing else. */
-export const RECIPE_EDITABLE = ['title', 'summary', 'source', 'ingredients', 'steps', 'servings', 'prepMinutes', 'tags', 'caloriesPerServing', 'proteinPerServing'] as const;
+export const RECIPE_EDITABLE = ['title', 'summary', 'source', 'ingredients', 'steps', 'servings', 'prepMinutes', 'tags', 'caloriesPerServing', 'proteinPerServing', 'equipment', 'keepsDays', 'freezes'] as const;
 /** A recipe as it was before an MCP edit or delete: what undo restores. */
 const RECIPE_SNAPSHOT = [...RECIPE_EDITABLE, 'estimate', 'estimateKey', 'deletedAt', 'lastEditedBy', 'byClient'] as const;
 const NO_SUCH_RECIPE = 'No recipe with that id. Use find_recipes to look it up.';

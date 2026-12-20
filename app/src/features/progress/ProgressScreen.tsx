@@ -7,7 +7,7 @@ import { Button } from '@/auth/ui/kit';
 import { now } from '@/data/clock';
 import { useDb } from '@/data/DbProvider';
 import { useLive } from '@/data/live';
-import { lastWeighIns, weighInsSince, weighInWindow } from '@/data/queries';
+import { lastWeighIns, latestWeighIn, weighInsSince, weighInWindow } from '@/data/queries';
 import { dateLabel, HERO_MAX_SCALE } from '@/features/today/logic';
 import { useLocalDate } from '@/features/today/useTodayData';
 import { unitFor } from '@/features/water/units';
@@ -119,7 +119,8 @@ export function ProgressScreen() {
   const [typicalFrom, setTypicalFrom] = useState<ComponentProps<typeof TypicalSheet>['from'] | null>(null);
   const recent = useLive(() => lastWeighIns(db, 7), [db], ['weight_entries']);
   const summary = trendSummary(weights, profile?.startWeightKg ?? null, units, showBoth);
-  const latest = recent[0];
+  // The hero's scale line: the newest day's weigh-in by the shared pick, as the chart (#1036)
+  const latest = useLive(() => latestWeighIn(db), [db], ['weight_entries']);
   const trend90 = useMemo(() => emaTrend([...weights]), [weights]);
   const trendAll = useMemo(() => emaTrend([...allWeights]), [allWeights]);
   const weekKg = weekChangeKg(trend90);

@@ -1,0 +1,591 @@
+{
+  "version": "1.1",
+  "note": "maintenance.md \u00a73 (#958): goalCheckInDecision, both modes. Synthetic figures (#497). The app's tests read the same file. Each case is `base` with its overrides. v1.1 (#1049): the eating-disorder setting holds back offer.slow, decreaseKcal and restartLoss.",
+  "constants": {
+    "bandKg": 1.5,
+    "stepKcal": 100,
+    "restartKg": 3,
+    "maxAboveTdeeKcal": 300,
+    "nudgeSpacingDays": 28,
+    "fastCapAboveTdeeKcal": 200,
+    "loseDeficitKcal": 500
+  },
+  "base": {
+    "completeWeeks": 12,
+    "asOfDay": 100,
+    "windowFromDay": 79,
+    "formulaBasis": "female",
+    "target": 1900,
+    "tdee": 1903,
+    "stepsTarget": null,
+    "medicationMode": false,
+    "loggedDaysPerWeek": [
+      6,
+      6,
+      6
+    ],
+    "last7AvgKcal": 1850,
+    "prev7AvgKcal": 1880,
+    "rate": {
+      "status": "ok",
+      "lossPctPerWeek": 0,
+      "lossKgPerWeek": 0
+    },
+    "lastTargetChangeDay": null,
+    "lastDeclineDay": null,
+    "goal": "maintain",
+    "maintainWeightKg": 63,
+    "trendKg": 63.4,
+    "prevTrendKg": 63.1,
+    "maintainSinceDay": 40
+  },
+  "cases": [
+    {
+      "name": "maintain: in the band is steady",
+      "over": {},
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "steady"
+      }
+    },
+    {
+      "name": "maintain: above the band on one check-in only is steady",
+      "over": {
+        "trendKg": 64.8,
+        "prevTrendKg": 64.2
+      },
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "steady"
+      }
+    },
+    {
+      "name": "maintain: above on 2 in a row offers 100 kcal less",
+      "over": {
+        "trendKg": 64.9,
+        "prevTrendKg": 64.7
+      },
+      "expected": {
+        "messages": [],
+        "offer": {
+          "key": "offer.steady",
+          "options": [
+            {
+              "kind": "decreaseKcal",
+              "newTarget": 1800,
+              "delta": -100
+            }
+          ]
+        },
+        "noOfferReason": null
+      }
+    },
+    {
+      "name": "maintain: 3 kg above also offers going back to losing",
+      "over": {
+        "trendKg": 66.1,
+        "prevTrendKg": 65.0
+      },
+      "expected": {
+        "messages": [],
+        "offer": {
+          "key": "offer.steady",
+          "options": [
+            {
+              "kind": "decreaseKcal",
+              "newTarget": 1800,
+              "delta": -100
+            },
+            {
+              "kind": "restartLoss",
+              "newTarget": 1400
+            }
+          ]
+        },
+        "noOfferReason": null
+      }
+    },
+    {
+      "name": "maintain: exactly 3 kg above offers it too",
+      "over": {
+        "trendKg": 66.0,
+        "prevTrendKg": 65.0
+      },
+      "expected": {
+        "messages": [],
+        "offer": {
+          "key": "offer.steady",
+          "options": [
+            {
+              "kind": "decreaseKcal",
+              "newTarget": 1800,
+              "delta": -100
+            },
+            {
+              "kind": "restartLoss",
+              "newTarget": 1400
+            }
+          ]
+        },
+        "noOfferReason": null
+      }
+    },
+    {
+      "name": "maintain: exactly at the band's edge is steady",
+      "over": {
+        "trendKg": 64.5,
+        "prevTrendKg": 64.5
+      },
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "steady"
+      }
+    },
+    {
+      "name": "maintain: below on 2 in a row offers 100 kcal more",
+      "over": {
+        "trendKg": 61.2,
+        "prevTrendKg": 61.4
+      },
+      "expected": {
+        "messages": [],
+        "offer": {
+          "key": "offer.steady",
+          "options": [
+            {
+              "kind": "increaseKcal",
+              "newTarget": 2000,
+              "delta": 100
+            }
+          ]
+        },
+        "noOfferReason": null
+      }
+    },
+    {
+      "name": "maintain: an increase stops at TDEE + 300",
+      "over": {
+        "target": 2150,
+        "trendKg": 61.2,
+        "prevTrendKg": 61.4
+      },
+      "expected": {
+        "messages": [],
+        "offer": {
+          "key": "offer.steady",
+          "options": [
+            {
+              "kind": "increaseKcal",
+              "newTarget": 2200,
+              "delta": 50
+            }
+          ]
+        },
+        "noOfferReason": null
+      }
+    },
+    {
+      "name": "maintain: at TDEE + 300 there's no option left",
+      "over": {
+        "target": 2200,
+        "trendKg": 61.2,
+        "prevTrendKg": 61.4
+      },
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "noOptionLeft"
+      }
+    },
+    {
+      "name": "maintain: at the floor, above and under 3 kg, no option left",
+      "over": {
+        "target": 1200,
+        "trendKg": 64.9,
+        "prevTrendKg": 64.7
+      },
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "noOptionLeft"
+      }
+    },
+    {
+      "name": "maintain: a change 25 days ago waits (28-day spacing), though the window is clear",
+      "over": {
+        "lastTargetChangeDay": 75,
+        "trendKg": 64.9,
+        "prevTrendKg": 64.7
+      },
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "changeTooRecent"
+      }
+    },
+    {
+      "name": "maintain: a change exactly 28 days ago no longer waits",
+      "over": {
+        "lastTargetChangeDay": 72,
+        "trendKg": 64.9,
+        "prevTrendKg": 64.7
+      },
+      "expected": {
+        "messages": [],
+        "offer": {
+          "key": "offer.steady",
+          "options": [
+            {
+              "kind": "decreaseKcal",
+              "newTarget": 1800,
+              "delta": -100
+            }
+          ]
+        },
+        "noOfferReason": null
+      }
+    },
+    {
+      "name": "maintain: a switch to maintain 20 days ago waits too",
+      "over": {
+        "maintainSinceDay": 80,
+        "trendKg": 64.9,
+        "prevTrendKg": 64.7
+      },
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "changeTooRecent"
+      }
+    },
+    {
+      "name": "maintain: the later of the two counts",
+      "over": {
+        "lastTargetChangeDay": 50,
+        "maintainSinceDay": 85,
+        "trendKg": 64.9,
+        "prevTrendKg": 64.7
+      },
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "changeTooRecent"
+      }
+    },
+    {
+      "name": "maintain: medication mode offers no calorie or goal option",
+      "over": {
+        "medicationMode": true,
+        "trendKg": 66.1,
+        "prevTrendKg": 65.0
+      },
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "noOptionLeft"
+      }
+    },
+    {
+      "name": "maintain: no previous trend is never 2 in a row",
+      "over": {
+        "trendKg": 64.9,
+        "prevTrendKg": null
+      },
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "steady"
+      }
+    },
+    {
+      "name": "maintain: a water-shift tag holds the offer",
+      "over": {
+        "trendKg": 64.9,
+        "prevTrendKg": 64.7,
+        "contextTag": {
+          "tag": "saltyMeal",
+          "day": 98
+        }
+      },
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "contextTag"
+      }
+    },
+    {
+      "name": "maintain: a fast loss offers a real +200, capped at TDEE + 200",
+      "over": {
+        "rate": {
+          "status": "ok",
+          "lossPctPerWeek": 1.2,
+          "lossKgPerWeek": 0.75
+        }
+      },
+      "expected": {
+        "messages": [
+          {
+            "key": "safety.fast",
+            "offer": {
+              "kind": "increaseKcal",
+              "newTarget": 2100
+            }
+          }
+        ],
+        "offer": null,
+        "noOfferReason": "safetyFirst"
+      }
+    },
+    {
+      "name": "maintain: medication mode's fast loss is the med line, no offer",
+      "over": {
+        "medicationMode": true,
+        "rate": {
+          "status": "ok",
+          "lossPctPerWeek": 1.2,
+          "lossKgPerWeek": 0.75
+        }
+      },
+      "expected": {
+        "messages": [
+          {
+            "key": "safety.fast.med"
+          }
+        ],
+        "offer": null,
+        "noOfferReason": "safetyFirst"
+      }
+    },
+    {
+      "name": "maintain: a declined offer waits 14 days",
+      "over": {
+        "lastDeclineDay": 90,
+        "trendKg": 64.9,
+        "prevTrendKg": 64.7
+      },
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "declinedRecently"
+      }
+    },
+    {
+      "name": "lose: at goal on 2 check-ins in a row offers maintaining",
+      "over": {
+        "goal": "lose",
+        "maintainWeightKg": null,
+        "maintainSinceDay": null,
+        "goalWeightKg": 63,
+        "target": 1400,
+        "rate": {
+          "status": "ok",
+          "lossPctPerWeek": 0.1,
+          "lossKgPerWeek": 0.06
+        },
+        "trendKg": 62.8,
+        "prevTrendKg": 62.9
+      },
+      "expected": {
+        "messages": [],
+        "offer": {
+          "key": "offer.maintain",
+          "options": [
+            {
+              "kind": "startMaintenance",
+              "newTarget": 1900,
+              "centreKg": 62.8
+            }
+          ]
+        },
+        "noOfferReason": null
+      }
+    },
+    {
+      "name": "lose: at goal on one check-in only stays atGoal",
+      "over": {
+        "goal": "lose",
+        "maintainWeightKg": null,
+        "maintainSinceDay": null,
+        "goalWeightKg": 63,
+        "target": 1400,
+        "rate": {
+          "status": "ok",
+          "lossPctPerWeek": 0.1,
+          "lossKgPerWeek": 0.06
+        },
+        "trendKg": 62.8,
+        "prevTrendKg": 63.4
+      },
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "atGoal"
+      }
+    },
+    {
+      "name": "lose: at goal twice in medication mode stays atGoal",
+      "over": {
+        "goal": "lose",
+        "maintainWeightKg": null,
+        "maintainSinceDay": null,
+        "goalWeightKg": 63,
+        "target": 1400,
+        "rate": {
+          "status": "ok",
+          "lossPctPerWeek": 0.1,
+          "lossKgPerWeek": 0.06
+        },
+        "medicationMode": true,
+        "trendKg": 62.8,
+        "prevTrendKg": 62.9
+      },
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "atGoal"
+      }
+    },
+    {
+      "name": "lose: still losing on track at goal is onTrack, as before",
+      "over": {
+        "goal": "lose",
+        "maintainWeightKg": null,
+        "maintainSinceDay": null,
+        "goalWeightKg": 63,
+        "target": 1400,
+        "rate": {
+          "status": "ok",
+          "lossPctPerWeek": 0.4,
+          "lossKgPerWeek": 0.25
+        },
+        "trendKg": 62.8,
+        "prevTrendKg": 62.9
+      },
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "onTrack"
+      }
+    },
+    {
+      "name": "#1049 lose: a slow week makes no offer.slow with the setting on, steps-only included",
+      "over": {
+        "goal": "lose",
+        "maintainWeightKg": null,
+        "maintainSinceDay": null,
+        "goalWeightKg": 63,
+        "target": 1400,
+        "rate": {
+          "status": "ok",
+          "lossPctPerWeek": 0.1,
+          "lossKgPerWeek": 0.06
+        },
+        "eatingDisorderSafe": true,
+        "trendKg": 66.0,
+        "prevTrendKg": 66.2,
+        "stepsTarget": 6000,
+        "stepRampAction": "hold",
+        "stepsTwoWeekAvg": 7000
+      },
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "eatingDisorderSafe"
+      }
+    },
+    {
+      "name": "#1049 lose: at goal twice still offers maintaining (a raise) with the setting on",
+      "over": {
+        "goal": "lose",
+        "maintainWeightKg": null,
+        "maintainSinceDay": null,
+        "goalWeightKg": 63,
+        "target": 1400,
+        "rate": {
+          "status": "ok",
+          "lossPctPerWeek": 0.1,
+          "lossKgPerWeek": 0.06
+        },
+        "eatingDisorderSafe": true,
+        "trendKg": 62.8,
+        "prevTrendKg": 62.9
+      },
+      "expected": {
+        "messages": [],
+        "offer": {
+          "key": "offer.maintain",
+          "options": [
+            {
+              "kind": "startMaintenance",
+              "newTarget": 1900,
+              "centreKg": 62.8
+            }
+          ]
+        },
+        "noOfferReason": null
+      }
+    },
+    {
+      "name": "#1049 maintain: above the band, no decrease and no restart with the setting on",
+      "over": {
+        "eatingDisorderSafe": true,
+        "trendKg": 66.1,
+        "prevTrendKg": 65.0
+      },
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "eatingDisorderSafe"
+      }
+    },
+    {
+      "name": "#1049 maintain: below the band still offers 100 kcal more with the setting on",
+      "over": {
+        "eatingDisorderSafe": true,
+        "trendKg": 61.2,
+        "prevTrendKg": 61.4
+      },
+      "expected": {
+        "messages": [],
+        "offer": {
+          "key": "offer.steady",
+          "options": [
+            {
+              "kind": "increaseKcal",
+              "newTarget": 2000,
+              "delta": 100
+            }
+          ]
+        },
+        "noOfferReason": null
+      }
+    },
+    {
+      "name": "#1049 maintain: the fast-loss +200 is unchanged with the setting on",
+      "over": {
+        "eatingDisorderSafe": true,
+        "rate": {
+          "status": "ok",
+          "lossPctPerWeek": 1.2,
+          "lossKgPerWeek": 0.75
+        }
+      },
+      "expected": {
+        "messages": [
+          {
+            "key": "safety.fast",
+            "offer": {
+              "kind": "increaseKcal",
+              "newTarget": 2100
+            }
+          }
+        ],
+        "offer": null,
+        "noOfferReason": "safetyFirst"
+      }
+    }
+  ]
+}

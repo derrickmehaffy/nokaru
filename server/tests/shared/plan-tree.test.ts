@@ -21,10 +21,16 @@ describe('the templates (§3)', () => {
     expect(new Set(PLAN_TEMPLATES.map((t) => t.id)).size).toBe(20);
   });
 
-  it('the four on main are present with id, name, summary, equipment and plan unchanged', () => {
+  // #1003's week values (plan.lighterLoadPct, a lift's repsByWeek and lighterLoadPct) are added on top,
+  // and checked in plan-week-templates.test.ts: the plans are compared without them
+  const withoutWeekValues = (plan: PlanTemplate['plan']) => {
+    const { lighterLoadPct: _pct, ...rest } = plan;
+    return { ...rest, days: rest.days.map((d) => ({ ...d, lifts: d.lifts.map(({ repsByWeek: _reps, lighterLoadPct: _liftPct, ...l }) => l) })) };
+  };
+  it('the four on main are present with id, name, summary, equipment and plan unchanged (beside #1003’s week values)', () => {
     for (const before of BEFORE as Array<Record<string, unknown>>) {
       const now = byId.get(before.id as string);
-      expect([before.id, now && { id: now.id, name: now.name, summary: now.summary, equipment: now.equipment, plan: now.plan }]).toEqual([before.id, before]);
+      expect([before.id, now && { id: now.id, name: now.name, summary: now.summary, equipment: now.equipment, plan: withoutWeekValues(now.plan) }]).toEqual([before.id, before]);
     }
   });
 

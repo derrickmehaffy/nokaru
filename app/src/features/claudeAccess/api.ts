@@ -8,7 +8,7 @@ import { PushupRungSchema } from '@nokaru/shared';
 
 import { ApiError, apiFetch } from '@/api/client';
 
-import { serverHasLiveCommands, serverHasMcpRecipes, serverHasMcpWater, serverHasClaudeFoodChanges, serverHasPastSetChanges, serverHasPushupRung } from '@/features/appConfig/appConfig';
+import { serverHasLiveCommands, serverHasMcpRecipes, serverHasMcpWater, serverHasClaudeFoodChanges, serverHasFoodProfileConnector, serverHasPastSetChanges, serverHasPushupRung } from '@/features/appConfig/appConfig';
 import { parseAreaTable, parseLevels, type AreaRow, type Levels, type Preset } from './areas';
 
 /** The __DEV__-only demo (devDemo.ts): required only in development, so release bundles drop it. */
@@ -40,6 +40,12 @@ export type ConnectedApp = Omit<ConnectedAppWire, 'areas' | 'connector' | 'stops
   stopsAt: string | null;
 };
 
+/**
+ * The opt-in areas this app asks for: My foods always, and Food preferences (a health area, never in
+ * a preset) only while the server announces `foodProfileConnector` (mcp-food-profile.md §1, §5).
+ */
+export const optInAreas = (): string => (serverHasFoodProfileConnector() ? 'foods,food_profile' : 'foods');
+
 const ListSchema = z.object({ sharing: z.boolean(), apps: z.array(z.unknown()), areaTable: z.unknown().optional() });
 
 export interface ConnectedApps {
@@ -53,8 +59,9 @@ export interface ConnectedApps {
 export async function fetchConnectedApps(): Promise<ConnectedApps> {
   if (demo && inDemo()) return demo.demoFetch();
   // `include=foods` (mcp-food-tools.md §1): this app caps every preset at the area's presetHighest, so
-  // the server may list the foods area to it (a shipped app's "Read only" would raise it)
-  const body = await apiFetch('/api/me/connected-apps?include=foods', { schema: ListSchema });
+  // the server may list the foods area to it (a shipped app's "Read only" would raise it); Food
+  // preferences only while the server offers it (mcp-food-profile.md §1)
+  const body = await apiFetch(`/api/me/connected-apps?include=${optInAreas()}`, { schema: ListSchema });
   const apps: ConnectedApp[] = [];
   for (const a of body.apps) {
     const r = ConnectedAppSchema.safeParse(a);
@@ -108,7 +115,7 @@ export async function setAccess(id: string, body: { areas?: Levels; preset?: Pre
   if (demo && inDemo()) return demo.demoSetAccess(id, body);
   try {
     // `include=foods`: the server takes a change to the foods area only from an app that asked (mcp-food-tools.md §1)
-    const res = await apiFetch(`/api/me/connected-apps/${encodeURIComponent(id)}?include=foods`, {
+    const res = await apiFetch(`/api/me/connected-apps/${encodeURIComponent(id)}?include=${optInAreas()}`, {
       method: 'PATCH',
       body: JSON.stringify(body),
       schema: z.object({ areas: z.unknown() }).passthrough(),
@@ -164,7 +171,8 @@ const ChangeSchema = z.object({
   // 'pushup_rung': the push-up surface set by Claude (profile.md pushupRung), only with ?include=pushup_rung
   // 'workout_set': a past session's set added, changed or removed (mcp-past-sets.md §4), only with ?include=workout_sets
   // 'saved_meal' / 'my_food': a usual or leftover, or a My food, changed by Claude (mcp-food-tools.md §5), only with ?include=saved_meals,my_foods
-  type: z.enum(['meal', 'weight', 'day_off', 'gym', 'recipe', 'water', 'pushup_rung', 'workout_set', 'saved_meal', 'my_food']),
+  // 'food_profile': one food-question answer changed by Claude (mcp-food-profile.md §4), only with ?include=food_profile
+  type: z.enum(['meal', 'weight', 'day_off', 'gym', 'recipe', 'water', 'pushup_rung', 'workout_set', 'saved_meal', 'my_food', 'food_profile']),
   documentId: z.string().nullable(),
   clientId: z.string().nullable(),
   byClient: z.string().max(255).nullable(),
@@ -195,6 +203,8 @@ const ChangeSchema = z.object({
     .nullable()
     .optional()
     .catch(null),
+  /** Food-preferences items only (mcp-food-profile.md §4): the question's key, never the answer. */
+  foodProfile: z.object({ question: z.string().min(1).max(40) }).nullable().optional().catch(null),
 });
 export type ClaudeChange = z.infer<typeof ChangeSchema>;
 /** The server's page size cap (requirement 22). */
@@ -219,6 +229,8 @@ export async function fetchClaudeChanges(before?: string): Promise<{ changes: Cl
     ...(serverHasPastSetChanges() ? ['workout_sets'] : []),
     // Usuals and My foods changed by Claude (mcp-food-tools.md §5): only while the server lists them
     ...(serverHasClaudeFoodChanges() ? ['saved_meals', 'my_foods'] : []),
+    // Food-question answers Claude changed (mcp-food-profile.md §4): only while the server offers the area
+    ...(serverHasFoodProfileConnector() ? ['food_profile'] : []),
   ].join(',');
   const q = new URLSearchParams({ limit: String(CHANGES_PAGE), ...(before ? { before } : {}), ...(include ? { include } : {}) });
   const body = await apiFetch(`/api/me/claude-changes?${q.toString()}`, { schema: ChangesPage });

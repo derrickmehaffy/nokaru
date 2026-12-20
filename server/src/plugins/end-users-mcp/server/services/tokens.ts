@@ -105,6 +105,11 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
       await strapi.plugin('end-users-mcp').service('oauth').revokeUser(grant.user.id, now);
       return null;
     }
+    // Only a stored null is the legacy grant; anything else that isn't a plain object (a string,
+    // an array) is malformed and reads as no areas at all: fail closed, never open (security)
+    const stored = grant.areas === null || grant.areas === undefined ? null : typeof grant.areas === 'object' && !Array.isArray(grant.areas) ? (grant.areas as Record<string, string>) : {};
+    // mcp-food-profile.md §2: the app's per-user filter, before anything else sees the grant
+    const areas = (await strapi.plugin('end-users-mcp').service('registry').filterAreas(grant.user.id, stored)) as Record<string, string> | null;
     return {
       userId: grant.user.id,
       userDocumentId: grant.user.documentId,
@@ -113,9 +118,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
       clientHost: String(grant.clientHost ?? '').slice(0, 255),
       scope: (row.scope ?? '').split(' ').filter(Boolean),
       includeHealthConnect: Boolean(grant.includeHealthConnect),
-      // Only a stored null is the legacy grant; anything else that isn't a plain object (a string,
-      // an array) is malformed and reads as no areas at all: fail closed, never open (security)
-      areas: grant.areas === null || grant.areas === undefined ? null : typeof grant.areas === 'object' && !Array.isArray(grant.areas) ? (grant.areas as Record<string, string>) : {},
+      areas,
       consentVersion: typeof grant.consentVersion === 'string' ? grant.consentVersion : null,
       connector,
     };
