@@ -1,12 +1,14 @@
 name: Feature request
-description: An idea for the app, the server or the website.
+description: A new idea for the app, the server or the website.
 title: "feat: "
-labels: []
+labels: ["type:feature", "triage"]
 body:
   - type: markdown
     attributes:
       value: |
         Thanks for the idea. Nokaru stays small on purpose, so some good ideas will be left out to keep it calm and simple. Describing the problem helps most, even if the solution ends up different.
+
+        Issues are public, so please include no personal or health data: use made-up figures in examples. To change something that already exists, use **Enhancement** instead.
   - type: dropdown
     id: area
     attributes:
@@ -16,6 +18,8 @@ body:
         - Server
         - Website
         - Claude connector (MCP)
+        - Shared code
+        - CI and releases
         - Not sure
     validations:
       required: true
@@ -34,9 +38,15 @@ body:
     validations:
       required: true
   - type: textarea
-    id: alternatives
+    id: who
     attributes:
-      label: Anything you've tried instead
+      label: Who it's for
+      description: Who would use it, and when.
+  - type: textarea
+    id: out-of-scope
+    attributes:
+      label: Out of scope
+      description: What this idea doesn't need to cover.
   - type: checkboxes
     id: checks
     attributes:

@@ -15,6 +15,9 @@ it('spokenText says bpm and min in words, one as singular', () => {
   expect(spokenText('Finisher · 1 min easy bike')).toBe('Finisher · 1 minute easy bike');
   // A word that starts with "min" is left alone
   expect(spokenText('3 minutes left, 2 mins')).toBe('3 minutes left, 2 mins');
+  // The gym's estimates (QA 2 on #930): "~" said as "about"
+  expect(spokenText('~70 min · 8 lifts')).toBe('about 70 minutes · 8 lifts');
+  expect(spokenText('Top ~5%')).toBe('Top about 5%');
 });
 
 it('a workout’s heart-rate line is labelled in words', async () => {
