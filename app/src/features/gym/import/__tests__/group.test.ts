@@ -48,8 +48,15 @@ it('groups by session, lifts in first-seen order, the end from the duration; the
 
 it('skips and counts cardio, sets over the limits and rows with no date; a warm-up never carries a tag', () => {
   const g = groupRows([row({ cardio: true }), row({ reps: 51 }), row({ weight: 2500 }), row({ start: 'soon' }), row({ warmup: true, tag: 'drop' })], 'strong', 'lb', 'acct');
-  expect(g.skipped).toEqual({ cardio: 1, overLimits: 2, noDate: 1 });
+  expect(g.skipped).toEqual({ cardio: 1, overLimits: 2, noDate: 1, outOfRange: 0 });
   expect(g.sessions[0]!.lifts[0]!.sets).toEqual([{ warmup: true, tag: null, weight: 27.9, unit: 'lb', reps: 10, rpe: null }]);
+});
+
+it('only the server\'s window: from 2010-01-01 to two days ahead; outside, counted', () => {
+  const now = new Date(2025, 5, 1).getTime();
+  const g = groupRows([row({ start: '2009-12-31 10:00:00', sessionKey: 'a' }), row({ start: '2025-06-10 10:00:00', sessionKey: 'b' }), row({ start: '2010-01-01 10:00:00', sessionKey: 'c' })], 'strong', 'kg', 'acct', now);
+  expect(g.skipped.outOfRange).toBe(2);
+  expect(g.sessions.map((s) => s.localDate)).toEqual(['2010-01-01']);
 });
 
 it('the same rows twice give the same ids (a re-import adds nothing)', () => {

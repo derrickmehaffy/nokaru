@@ -12,6 +12,9 @@ import type { ImportRow, ImportSource } from './formats';
 export const MAX_FILE_BYTES = 5 * 1024 * 1024; // Security's cap (#955 pre-check)
 export const MAX_ROWS = 50_000;
 export const MAX_SESSIONS = 3_000;
+/** The server's window for an import (gym.md "Imported sessions", #1041): 2010-01-01 to today + 2 days. */
+export const IMPORT_EARLIEST = new Date(2010, 0, 1).getTime();
+export const IMPORT_AHEAD_MS = 2 * 86_400_000;
 
 export interface ImportSet {
   warmup: boolean;
@@ -35,7 +38,7 @@ export interface ImportSession {
 
 export interface Grouped {
   sessions: ImportSession[];
-  skipped: { cardio: number; overLimits: number; noDate: number };
+  skipped: { cardio: number; overLimits: number; noDate: number; outOfRange: number };
 }
 
 const MONTHS: Record<string, number> = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
@@ -77,8 +80,8 @@ export function stableClientId(text: string): string {
  * Groups `rows` into sessions. `unit`: Strong's unit, which its file doesn't say (the user picks);
  * Hevy's rows carry their own. `account`: in the id, so another account on the phone imports its own.
  */
-export function groupRows(rows: readonly ImportRow[], source: ImportSource, unit: 'kg' | 'lb', account: string): Grouped {
-  const skipped = { cardio: 0, overLimits: 0, noDate: 0 };
+export function groupRows(rows: readonly ImportRow[], source: ImportSource, unit: 'kg' | 'lb', account: string, now = Date.now()): Grouped {
+  const skipped = { cardio: 0, overLimits: 0, noDate: 0, outOfRange: 0 };
   const byKey = new Map<string, { rows: ImportRow[]; start: number }>();
   for (const r of rows) {
     if (r.cardio) {
@@ -88,6 +91,11 @@ export function groupRows(rows: readonly ImportRow[], source: ImportSource, unit
     const start = parseLocal(r.start);
     if (start === null) {
       skipped.noDate++;
+      continue;
+    }
+    // Outside the server's window: counted, never sent (it would refuse the batch)
+    if (start < IMPORT_EARLIEST || start > now + IMPORT_AHEAD_MS) {
+      skipped.outOfRange++;
       continue;
     }
     const g = byKey.get(r.sessionKey) ?? { rows: [], start };
