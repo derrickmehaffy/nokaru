@@ -1,0 +1,38 @@
+name: issue-link
+
+# Advisory: a feat or fix PR should link the issue it closes (`Closes #N`, or `Refs #N` for partial
+# work). docs, test, ci, chore and the other types may say "None". The job never fails: a missing
+# link is a warning and a line in the step summary. It is not a required check; making it one is the
+# owner's call once it has run cleanly for a week (docs/superpowers roadmap design, 2026-12-19).
+# PRs opened before ISSUE_LINK_SINCE are exempt, as are release PRs and Dependabot's.
+#
+# Security: `pull_request` only, never `pull_request_target`. The title and body are untrusted input,
+# read from the event file by the script, never interpolated into a shell command.
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  pull-requests: read
+
+concurrency:
+  group: issue-link-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  issue-link:
+    name: issue-link
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      ISSUE_LINK_SINCE: '2026-12-20T00:00:00Z'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: Check the PR links an issue
+        run: node .github/scripts/issue-link.mjs
