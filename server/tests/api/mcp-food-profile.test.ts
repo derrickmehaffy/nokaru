@@ -6,9 +6,11 @@
  */
 import { randomUUID } from 'node:crypto';
 
+import { FOOD_PROFILE_LIVE } from '../../src/lib/food-profile';
 import { FOOD_PROFILE_CONNECTOR, legacyAreas, startingLevels } from '../../src/lib/mcp-areas';
 import { FOOD_QUESTIONS } from '../../src/shared/food-profile-questions';
 import { foodProfileConnector } from '../helpers/food-profile-connector';
+import { foodProfileLive } from '../helpers/food-profile-live';
 import { WRITE_ALL, callTool, issueGrant, listTools, okOf, q, seedUser, type McpUser, type RpcAnswer } from '../helpers/mcp';
 import { request, setupStrapi, teardownStrapi } from '../helpers/strapi';
 import { as } from '../helpers/users';
@@ -24,11 +26,16 @@ const SETTING_WORDS = /eating|disorder|hidesomefood|hide some food|eatingDisorde
 beforeAll(async () => {
   await setupStrapi();
 });
+// The shipped values back after (FOOD_PROFILE_LIVE ships on since #1071; the connector ships off)
 afterAll(async () => {
-  foodProfileConnector(false);
+  foodProfileConnector(FOOD_PROFILE_CONNECTOR);
+  foodProfileLive(FOOD_PROFILE_LIVE);
   await teardownStrapi();
 });
-beforeEach(() => foodProfileConnector(true));
+beforeEach(() => {
+  foodProfileLive(true);
+  foodProfileConnector(true);
+});
 
 const AT = (level: string) => ({ ...WRITE_ALL, food_profile: level });
 const grantAt = async (u: McpUser, level: string) => (await issueGrant(u, AT(level))).raw;
