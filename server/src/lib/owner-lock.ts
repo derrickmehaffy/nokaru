@@ -165,4 +165,6 @@ export const acquireLocalLock = (key: string): Promise<() => void> => queue(key)
  * `rowLockKey(SESSION, 'arrays', documentId)`, taken by the app's PUT of `sets`, its heart-rate
  * patches and the connector's past-set edits (mcp-past-sets.md §2), so none of them interleave.
  */
+/** The gym row lock's purpose: plates, equipment and setup notes (gym.md), taken by the app's PUT and Claude's writes. */
+export const GYM_ROW_LOCK = 'plates';
 export const rowLockKey = (uid: string, purpose: string, documentId: string): string => `${uid}:${purpose}:${documentId}`;

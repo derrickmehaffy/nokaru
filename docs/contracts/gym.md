@@ -665,6 +665,47 @@ in a **new top-level gym field**, not in `equipment`. Every family in `Equipment
 with the rules above. Without it, the app hides every plate control and never sends the key
 (notices.md, app-config).
 
+### Setup notes (additive)
+
+How the user sets up a lift's machine at this gym ("Seat 4 · pin 7 · handles wide"), one note per
+lift per gym (App 1's plan, option A: on the gym, synced).
+
+- **The field:** `setupNotes` on `gyms`, `Nullable(SetupNotes)` in `@nokaru/shared`:
+  - **Keys** are a closed set (`isLiftId`): a library exercise's id, one of its swaps', or a
+    catalogue lift's (`isLiftId`, shared/gym/lift-ids.ts). A key outside it is 400; `__proto__` is
+    dropped by the parser, never stored.
+  - **Values:** trimmed, 1–80 characters (`SETUP_NOTE_MAX`), one plain line: no `UNSAFE_TEXT`
+    character (control, zero-width, bidi, line separators: the routine-name set).
+  - At most 150 entries (`SETUP_NOTES_MAX`), above today's 135 lift ids, so a guard for later.
+  - A PUT without the field leaves it as is; the app writes the whole map, as for `plates`. `null`
+    clears every note.
+- **Locking:** a PUT of `setupNotes` takes the gym's row lock (the `plates` one), and so do
+  `set_setup_note` and its undo, so they never interleave.
+- **Privacy:** free text the user typed about a machine, stored like the gym's `notes`: never logged,
+  never in a notification, a share or the live-gym snapshot. Export: with the gym. Site's privacy
+  line is #1009.
+  - **Change records:** a `set_setup_note` change keeps the note before and the note written
+    (`{ exerciseId, before, written }`) in its owner-only snapshot, because undo restores it. Like
+    every change record ("before-values"), it's kept 30 days and deleted with the account. The
+    Changes by Claude list and audit rows never carry the text.
+- **The connector** (gym area):
+  - `get_gym` answers `setupNotes` for the default gym, re-parsed on read and each note cleaned as
+    user text (an invalid stored map reads as `{}`).
+  - **`set_setup_note`** `{ exerciseId, note | null }` at `gym: write`: sets or clears one lift's note
+    on the **default gym** only. `status: "unchanged"` when it's already that note (nothing written).
+    No default gym: a tool error, nothing written. A note that breaks the rules, or a map that would
+    pass 150: a tool error, nothing written.
+  - Each change is in "Changes by Claude" as type `setup_note` with `?include=setup_notes`
+    (`setupNote: { exerciseId }`, never the text). Undo restores the note before (none removes the
+    key) while the change is the newest for that lift on that gym and the note is still the one
+    Claude wrote; otherwise `changed_since`.
+- **Announced:** `GET /api/app-config` answers **`setupNotes: true`**. The app sends and reads the
+  field only then. Older apps never send it, and a PUT from them leaves it as is.
+- **Design review:** the server can't tell a note the app wrote from one Claude wrote except by the
+  change log; older apps keep working (the field is optional and kept on their PUTs); offline edits
+  replace the whole map (last write wins, as for `plates`); abuse is bounded by the caps above and
+  the connector's daily write limit; privacy as above.
+
 ## Shared gym rules (`@nokaru/shared`)
 
 These are pure functions, so the app, the server and (later) the MCP use one implementation. Every
