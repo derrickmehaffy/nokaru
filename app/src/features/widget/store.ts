@@ -10,6 +10,8 @@ import { requestWidgetUpdate } from 'react-native-android-widget';
 import type { AuthStatus } from '@/auth/state';
 
 import { QUICK_LOG_WIDGET, renderQuickLog, type WidgetMode } from './QuickLogWidget';
+import { updateLeftTodayWidgets } from './leftTodayDraw';
+import { writeLeftSnapshot } from './leftToday';
 import { ensureWidgetToken, rotateWidgetToken } from './token';
 
 export const WIDGET_MODE_KEY = 'widget.mode';
@@ -58,7 +60,10 @@ export function setWidgetMode(mode: WidgetMode, { force = false }: { force?: boo
   } catch (e) {
     console.warn('widget: could not store the widget mode', e);
   }
-  if (changed) void updateQuickLogWidget();
+  if (changed) {
+    void updateQuickLogWidget();
+    void updateLeftTodayWidgets();
+  }
 }
 
 /**
@@ -67,6 +72,8 @@ export function setWidgetMode(mode: WidgetMode, { force = false }: { force?: boo
  */
 export function resetWidgetForSignOut(): void {
   rotateWidgetToken();
+  // The "left today" numbers belong to the account (#951): gone, and its widgets drawn without one
+  writeLeftSnapshot(null);
   setWidgetMode('signedOut', { force: true });
 }
 
