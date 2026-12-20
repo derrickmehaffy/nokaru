@@ -676,7 +676,7 @@ function MealEditor({
               testID="items-collapsed"
               accessibilityRole="button"
               accessibilityState={{ expanded: false }}
-              accessibilityLabel={`${collapsedLine(draft.items.length, total)}. Show the items`}
+              accessibilityLabel={`${collapsedLine(draft.items.length, total, true)}. Show the items`}
               onPress={() => setItemsOpen(true)}
               style={styles.collapsed}
             >
@@ -1450,11 +1450,14 @@ function ToggleRow({
 export const COLLAPSE_OVER = 3;
 /** Whether a meal's items open collapsed: many of them, and not built by hand. */
 export const collapsesItems = (m: Pick<MealRow, 'items' | 'source'>): boolean => (m.items?.length ?? 0) > COLLAPSE_OVER && m.source !== 'manual';
-/** "5 items · 640 kcal · 38 g protein" (a number not set is left out). */
-export function collapsedLine(n: number, total: { calories: number | null; proteinG: number | null }): string {
+/**
+ * "5 items · 640 kcal · 38 g protein" (a number not set is left out). `spoken`: the same parts with
+ * commas, as other spoken labels have them (QA 2 on #1095).
+ */
+export function collapsedLine(n: number, total: { calories: number | null; proteinG: number | null }, spoken = false): string {
   return [`${n} items`, total.calories != null ? `${groupThousands(total.calories)} kcal` : null, total.proteinG != null ? `${total.proteinG} g protein` : null]
     .filter(Boolean)
-    .join(' · ');
+    .join(spoken ? ', ' : ' · ');
 }
 
 const styles = StyleSheet.create({
