@@ -54,6 +54,13 @@ export type CheckInDecisionInput = {
    * `contextTagFor`. Optional for older callers: left out or `null`, no tag holds anything.
    */
   contextTag?: ContextTag | null;
+  /**
+   * #1049 (PM, 2026-12-20): the eating-disorder setting. On, the check-in never offers eating less,
+   * moving more to lose, or going back to losing: no `offer.slow` (its steps-only form included), no
+   * `decreaseKcal`, no `restartLoss`. Raises, holds, `offer.maintain` and the safety messages are
+   * unchanged. Optional: left out (an older caller), it's off.
+   */
+  eatingDisorderSafe?: boolean;
 };
 
 /**
@@ -97,8 +104,12 @@ export type NoOfferReason =
   | 'atGoal'
   | 'noOptionLeft'
   | 'contextTag';
-/** maintenance.md §3b: `steady`, the trend in the band (or out of it on only one check-in). */
-export type GoalNoOfferReason = NoOfferReason | 'steady';
+/**
+ * maintenance.md §3b: `steady`, the trend in the band (or out of it on only one check-in).
+ * #1049: `eatingDisorderSafe`, the setting held back an offer to eat less or to lose again.
+ * `checkInDecision`, with its older types, reports that as `noOptionLeft`.
+ */
+export type GoalNoOfferReason = NoOfferReason | 'steady' | 'eatingDisorderSafe';
 
 export type CheckInDecision = {
   messages: SafetyMessage[];
@@ -193,8 +204,10 @@ function slowOptions(input: CheckInDecisionInput): OfferOption[] {
  * Pass the unrounded rate (`lossRateExact`): thresholds compare raw values (A5).
  */
 export function checkInDecision(input: CheckInDecisionInput): CheckInDecision {
-  // Without a goal, decide() never answers a goal kind, key or reason (maintenance.md §3)
-  return decide({ ...input, goal: undefined }) as CheckInDecision;
+  // Without a goal, decide() never answers a goal kind, key or reason (maintenance.md §3); the one
+  // newer reason it can reach (#1049's) reads as noOptionLeft in these older types
+  const d = decide({ ...input, goal: undefined });
+  return (d.noOfferReason === 'eatingDisorderSafe' ? { ...d, noOfferReason: 'noOptionLeft' } : d) as CheckInDecision;
 }
 
 /**
@@ -230,6 +243,8 @@ function decide(input: DecideInput): GoalCheckInDecision {
     return none('atGoal');
   }
 
+  // #1049: the slow offer asks to eat less or move more to lose; with the setting on it's never made
+  if (input.eatingDisorderSafe === true) return none('eatingDisorderSafe');
   const options = slowOptions(input);
   if (options.length === 0) return none('noOptionLeft');
   if (input.contextTag) return none('contextTag');
@@ -257,6 +272,8 @@ function maintainDecision(input: DecideInput, messages: SafetyMessage[], none: (
   const above = trend > centre + M.bandKg && prev > centre + M.bandKg;
   const below = trend < centre - M.bandKg && prev < centre - M.bandKg;
   if (!above && !below) return none('steady');
+  // #1049: above the band the options are to eat less or lose again; with the setting on, none
+  if (above && input.eatingDisorderSafe === true) return none('eatingDisorderSafe');
   const options: GoalOfferOption[] = [];
   if (!input.medicationMode) {
     const floor = C.calorieFloor[input.formulaBasis];
