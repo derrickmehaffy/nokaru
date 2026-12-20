@@ -45,7 +45,8 @@ PlanLift.lighterLoadPct?:     int 50–95 | null   // a lift's own, overriding t
   lighterWeight(W, pct, inc) = W − k × inc,   k = max(1, ceil(W × (1 − pct/100) / inc))
   ```
   The step count is computed on the quotient rounded to 9 decimals first, so floating-point noise
-  (4.0000001) never adds a step. So it's the fewest whole steps that reach `W × pct/100` or below, and **always at least one step**
+  (4.0000001) never adds a step. `W` is the working weight: `progressionHint`'s `nextWeight` for the
+  lift, as it would be **without** `lighterPct` (App 1). So it's the fewest whole steps that reach `W × pct/100` or below, and **always at least one step**
   below `W` (Research's "one step below if it would round back"). It works from `W` itself, so a
   working weight that isn't a multiple of the increment stays on its own steps.
   - **The floor:** when `W ≤ inc` (or the result would be 0 or less), there's no weight drop, and
@@ -70,6 +71,9 @@ PlanLift.lighterLoadPct?:     int 50–95 | null   // a lift's own, overriding t
 - **A lighter week with no `lighterLoadPct`** (null on the lift and the plan) is today's, unchanged:
   sets-only, its sets **not** `eased`, and they count for progression as they do now (QA 3).
 - **`lighterLoadOf(plan, lift)`** (shared): the lift's value, else the plan's, else null.
+- **`dropsOnLighterWeek(lift)`** (shared, App 1): true only for an external-load lift with
+  `progression: 'double'`. Assisted lifts, `progression: 'reps'` and `progression: 'none'` are
+  false. The app and the connector both use it, so they agree which lifts drop.
 
 ### 2a. The hint and progression
 
@@ -78,7 +82,9 @@ PlanLift.lighterLoadPct?:     int 50–95 | null   // a lift's own, overriding t
   `repMax`. It **never** says `addWeight` on a lighter week. Without it, today's hint, unchanged
   (the existing vectors pin this).
 - **Lighter weeks never count for move-up checks** (Research 39, note 3). The phone saves a lighter
-  week's reduced working sets as `eased` (eased-sets.md, whose definition this widens: a lighter set
+  week's working set as `eased` **only when its weight is below `W`** (App 1). A set the user typed
+  back up to full weight counts as a normal set, and so does the floor case (no drop). So the reduced
+  sets are `eased` (eased-sets.md, whose definition this widens: a lighter set
   the user chose, **or** one of a scheduled lighter week with a weight drop), so progression, "last time" and the next
   hint skip them, exactly as a sore day's sets. The next normal week uses **the working weight from
   before the lighter week**: reps done at 85–90% are never read as progress. **No new session
@@ -87,7 +93,9 @@ PlanLift.lighterLoadPct?:     int 50–95 | null   // a lift's own, overriding t
   is **lower** than the last full session's. "Lower" means this week's `repMax` is below the
   `repMax` of the range that session was done under (`repsInWeek` at that session's
   `planWeekNo`). Only a drop in `repMax` is a block change; a range that rises or stays the same
-  isn't (QA 3). There, the hint adds **one weight step** only if that
+  isn't (QA 3).
+  - **A last full session without `planWeekNo`** (built-in, a repeat or an import) passes no
+    `previousRange`, so today's rule applies (App 1). There, the hint adds **one weight step** only if that
   session's top set reached the **top of its old range**. Otherwise it keeps the weight, and the
   user rebuilds reps in the new range. The lighter week between blocks doesn't count; the last
   *full* session decides. `progressionHint` gains an optional `previousRange` for this; without it,
@@ -141,7 +149,9 @@ PlanLift.lighterLoadPct?:     int 50–95 | null   // a lift's own, overriding t
   - the existing gym-logic vectors pass unchanged without `lighterPct`;
   - `lighterWeight` against §2's vectors, the floor included;
   - on a lighter week, `type: 'lighter'`, never `addWeight`;
-  - an assisted lift's lighter week has no weight drop;
+  - an assisted lift's lighter week has no weight drop, and `dropsOnLighterWeek` is false for
+    assisted, `reps` and `none`;
+  - with no `previousRange` (a session without `planWeekNo`), today's hint;
   - a lighter week with no pct is unchanged, and its sets still count;
   - a block change only on a `repMax` drop;
   - at a block change: one step up when the last full session topped the old range, otherwise the
