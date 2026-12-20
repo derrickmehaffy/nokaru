@@ -16,6 +16,7 @@ import { ownedWriters } from './lib/mcp-write';
 import { LIVE_TOOL_WRITERS, liveWriters } from './lib/mcp-live';
 import { PAST_SET_TOOL_WRITERS, pastSetWriters } from './lib/mcp-past-sets';
 import { FOOD_PROFILE_TOOL_WRITERS, foodProfileWriters } from './lib/mcp-food-profile';
+import { GOAL_TOOL_WRITERS, goalWriters } from './lib/mcp-goal';
 import { nokaruTools } from './mcp-tools';
 import { needsLine, toolAreaOff, toolListed } from './lib/mcp-tool-areas';
 import { ONE_CONNECTOR_WORDING, startingLevels } from './lib/mcp-areas';
@@ -121,23 +122,26 @@ export default {
     const pastSets = pastSetWriters(strapi);
     // mcp-food-profile.md §4: Claude's one-question food-profile writes
     const foodProfile = foodProfileWriters(strapi);
+    // mcp-set-goal.md §3: Claude's weight-goal switch
+    const goal = goalWriters(strapi);
     const has = (map: object, tool: string) => Object.prototype.hasOwnProperty.call(map, tool);
     registry.setWriters((grant: never, tool: string) =>
-      has(LIVE_TOOL_WRITERS, tool) ? live(grant, tool) : has(PAST_SET_TOOL_WRITERS, tool) ? pastSets(grant, tool) : has(FOOD_PROFILE_TOOL_WRITERS, tool) ? foodProfile(grant, tool) : owned(grant, tool)
+      has(LIVE_TOOL_WRITERS, tool) ? live(grant, tool) : has(PAST_SET_TOOL_WRITERS, tool) ? pastSets(grant, tool) : has(FOOD_PROFILE_TOOL_WRITERS, tool) ? foodProfile(grant, tool) : has(GOAL_TOOL_WRITERS, tool) ? goal(grant, tool) : owned(grant, tool)
     );
     // mcp-one-connector.md §4: every tool is listed; a call to an area that's off is refused
     registry.setAreaCheck(toolAreaOff);
     registry.setListCheck(toolListed);
-    // mcp-food-profile.md §2 (Security on #1067): with the user's eating-disorder setting on, the
-    // food-profile area is dropped from the grant on every token check, before anything else sees
-    // it. So the tools act exactly as at none (left out of the list, the one area-off answer), at a
-    // confirm too, and nothing says why. Read every time, never cached
+    // mcp-food-profile.md §2 (Security on #1067) and mcp-set-goal.md §2 (Security on #1090): with the
+    // user's eating-disorder setting on, the food-profile and weight-goal areas are dropped from the
+    // grant on every token check, before anything else sees it. So their tools act exactly as at none
+    // (left out of the list, the one area-off answer), at a confirm too, and nothing says why. Read
+    // every time, never cached
+    const HIDDEN_WHILE_SAFE = ['food_profile', 'goal'];
     registry.setAreasFilter(async (userId: number, areas: Record<string, string> | null) => {
-      if (!areas || !areas.food_profile || areas.food_profile === 'none') return areas;
+      if (!areas || !HIDDEN_WHILE_SAFE.some((a) => areas[a] && areas[a] !== 'none')) return areas;
       const row = (await strapi.db.query('plugin::end-users.profile').findOne({ where: { user: { id: userId } }, select: ['eatingDisorderSafe'] })) as { eatingDisorderSafe?: boolean } | null;
       if (row?.eatingDisorderSafe !== true) return areas;
-      const { food_profile: _hidden, ...rest } = areas;
-      return rest;
+      return Object.fromEntries(Object.entries(areas).filter(([a]) => !HIDDEN_WHILE_SAFE.includes(a)));
     });
     // §2: a plain connect with no choices, at the starting levels, logged as draft-G
     registry.setPlainConsent(() => ({ areas: startingLevels(), wording: ONE_CONNECTOR_WORDING, healthConnect: false }));
