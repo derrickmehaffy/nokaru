@@ -112,6 +112,20 @@ export const setGoalConnector = (on: boolean): void => {
 };
 export const goalConnectorOn = (): boolean => goalConnector;
 
+/**
+ * mcp-plan-break.md §1 (Security on #1104): Claude's break writes (`plan_break`) stay off until Site's
+ * privacy line no longer says Claude can't add or change a planned break; then on in their own PR. A
+ * code switch, never an env flag. Off, `plan_break` isn't listed and a call gets the area-off answer;
+ * `list_breaks` works.
+ */
+export const BREAK_WRITES_LIVE = false;
+let breakWrites: boolean = BREAK_WRITES_LIVE;
+/** Tests only: switch break writes on in this module copy (tests/helpers/break-writes.ts does both copies). */
+export const setBreakWrites = (on: boolean): void => {
+  breakWrites = on;
+};
+export const breakWritesOn = (): boolean => breakWrites;
+
 /** An area's highest level on a connector, or null when the connector never offers it. */
 export const highestOn = (connector: Connector, area: Area): Level | null => {
   if (area === 'food_profile' && !foodProfileConnectorOn()) return null;
