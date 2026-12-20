@@ -5,7 +5,7 @@
 import { z } from 'zod';
 
 import { EquipmentProfile, PRESET_IDS, SLOTS } from './gym/equipment';
-import { isCatalogLift } from './gym/library';
+import { EXERCISE_LIBRARY, isCatalogLift } from './gym/library';
 import { FOOD_UNITS, MAX_QUANTITY } from './portion';
 import { CALORIE_FLOOR } from './targets';
 
@@ -1207,6 +1207,33 @@ export const GymPlates = z
   .strict();
 export type GymPlates = z.infer<typeof GymPlates>;
 
+/** A setup note's longest (gym.md "Setup notes"): one short line, "Seat 4 · pin 7 · handles wide". */
+export const SETUP_NOTE_MAX = 80;
+/** The most setup notes one gym keeps. */
+export const SETUP_NOTES_MAX = 150;
+const SETUP_NOTE_LIFTS: ReadonlySet<string> = new Set(
+  (EXERCISE_LIBRARY.exercises as ReadonlyArray<{ id: string; swaps?: ReadonlyArray<{ id: string }> }>).flatMap((e) => [e.id, ...(e.swaps ?? []).map((s) => s.id)]),
+);
+
+/**
+ * A gym's setup notes (gym.md "Setup notes", Research 38 item 3): per lift at this gym, one line the
+ * user typed ("Seat 4 · pin 7"). Keys are a library exercise, a swap or a catalogue lift only (a
+ * closed set: no `__proto__`, no free key); values are trimmed, 1–80 characters, one plain line.
+ */
+export const SetupNotes = z
+  .record(
+    z.string().refine((id) => SETUP_NOTE_LIFTS.has(id) || isCatalogLift(id), 'Not a library lift'),
+    z
+      .string()
+      .trim()
+      .min(1)
+      .max(SETUP_NOTE_MAX)
+      // One line, nothing hidden: no control, zero-width or bidi character (UNSAFE_TEXT)
+      .refine((s) => !UNSAFE_TEXT.test(s), 'One plain line'),
+  )
+  .refine((r) => Object.keys(r).length <= SETUP_NOTES_MAX, `At most ${SETUP_NOTES_MAX} notes`);
+export type SetupNotes = z.infer<typeof SetupNotes>;
+
 /** `available`, as the server stores it: high to low. */
 export const sortedPlates = (available: readonly number[]): number[] => [...available].sort((a, b) => b - a);
 
@@ -1232,6 +1259,8 @@ export const GymInput = z.object({
   notes: Nullable(z.string().trim().max(500)),
   /** v1.5, additive: plates and plate-loaded machines (gym.md "Plates"); a PUT without it leaves it as is. */
   plates: Nullable(GymPlates),
+  /** Additive (gym.md "Setup notes"): a lift's setup at this gym; a PUT without it leaves it as is. */
+  setupNotes: Nullable(SetupNotes),
 });
 export type GymInput = z.input<typeof GymInput>;
 

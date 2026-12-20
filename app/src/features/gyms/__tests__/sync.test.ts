@@ -96,8 +96,8 @@ describe('gyms sync wiring', () => {
     await pull(db, server.api, 'gyms');
     await pull(db, server.api, 'gyms');
     const [first, second] = gets('/api/gyms');
-    // Without app-config `gymPlates` (as here), `plates` is never asked for.
-    const fields = Object.fromEntries(ENTITY_FIELDS.gyms.filter((f) => f !== 'plates').map((f, i) => [`fields[${i}]`, f]));
+    // Without app-config `gymPlates` or `setupNotes` (as here), neither `plates` nor `setupNotes` is asked for.
+    const fields = Object.fromEntries(ENTITY_FIELDS.gyms.filter((f) => f !== 'plates' && f !== 'setupNotes').map((f, i) => [`fields[${i}]`, f]));
     expect(first.query).toEqual({
       'sort[0]': 'updatedAt:asc',
       'sort[1]': 'documentId:asc',

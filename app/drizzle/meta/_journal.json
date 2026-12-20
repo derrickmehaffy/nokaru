@@ -225,6 +225,13 @@
       "when": 1797527602862,
       "tag": "0031_training_plans",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "6",
+      "when": 1797725488278,
+      "tag": "0032_gym_setup_notes",
+      "breakpoints": true
     }
   ]
 }
