@@ -6160,10 +6160,3 @@ export const catalogEntry = (id: string): CatalogLift | null => (CATALOG_BY_ID.g
 
 /** True for every id in the lift catalogue: the ids an added slot or a kept lift may use. */
 export const isCatalogLift = (id: string): boolean => CATALOG_BY_ID.has(id);
-
-const MAIN_AND_SWAP_IDS: ReadonlySet<string> = new Set(
-  (EXERCISE_LIBRARY.exercises as ReadonlyArray<{ id: string; swaps?: ReadonlyArray<{ id: string }> }>).flatMap((e) => [e.id, ...(e.swaps ?? []).map((s) => s.id)]),
-);
-
-/** A closed set: a library exercise's id, one of its swaps', or a catalogue lift's (gym.md "Setup notes"). */
-export const isLiftId = (id: string): boolean => MAIN_AND_SWAP_IDS.has(id) || CATALOG_BY_ID.has(id);

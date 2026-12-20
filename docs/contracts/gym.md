@@ -672,7 +672,8 @@ lift per gym (App 1's plan, option A: on the gym, synced).
 
 - **The field:** `setupNotes` on `gyms`, `Nullable(SetupNotes)` in `@nokaru/shared`:
   - **Keys** are a closed set (`isLiftId`): a library exercise's id, one of its swaps', or a
-    catalogue lift's. A key outside it (`__proto__` included) is 400.
+    catalogue lift's (`isLiftId`, shared/gym/lift-ids.ts). A key outside it is 400; `__proto__` is
+    dropped by the parser, never stored.
   - **Values:** trimmed, 1–80 characters (`SETUP_NOTE_MAX`), one line: no `\r`, `\n`, U+2028 or U+2029.
   - At most 150 entries (`SETUP_NOTES_MAX`), above today's 135 lift ids, so a guard for later.
   - A PUT without the field leaves it as is; the app writes the whole map, as for `plates`. `null`

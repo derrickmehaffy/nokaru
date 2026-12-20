@@ -33,10 +33,14 @@ const changes = (u: McpUser, query = '?include=setup_notes') => request().get(`/
 describe('the shared schema', () => {
   it('keys are a closed set of lift ids; notes are trimmed, one line, 1–80 characters; at most 150', () => {
     expect(SetupNotes.parse({ 'leg-press': '  Seat 4 · pin 7  ', 'goblet-squat': 'Use the 20s' })).toEqual({ 'leg-press': 'Seat 4 · pin 7', 'goblet-squat': 'Use the 20s' });
-    for (const bad of [{ 'not-a-lift': 'x' }, JSON.parse('{"__proto__": "x"}'), { 'leg-press': '' }, { 'leg-press': '   ' }, { 'leg-press': 'x'.repeat(81) }, { 'leg-press': 'a\nb' }, { 'leg-press': 'a b' }, { 'leg-press': 'a\rb' }]) {
+    for (const bad of [{ 'not-a-lift': 'x' }, { 'leg-press': '' }, { 'leg-press': '   ' }, { 'leg-press': 'x'.repeat(81) }, { 'leg-press': 'a\nb' }, { 'leg-press': 'a b' }, { 'leg-press': 'a\rb' }]) {
       expect(SetupNotes.safeParse(bad).success).toBe(false);
     }
     expect(SetupNotes.safeParse({ 'leg-press': 'x'.repeat(80) }).success).toBe(true);
+    // `__proto__` is dropped, never stored (and never reaches a prototype)
+    const proto = SetupNotes.parse(JSON.parse('{"__proto__": "x", "leg-press": "Seat 4"}'));
+    expect(Object.keys(proto)).toEqual(['leg-press']);
+    expect(Object.getPrototypeOf(proto)).toBe(Object.prototype);
     expect(SETUP_NOTES_MAX).toBe(150);
   });
 });

@@ -8,7 +8,8 @@ import { z } from 'zod';
 
 import { ClientId, IsoDateTime, MAX_SETS } from '../schemas';
 import { EQUIPMENT_DATA } from './equipment-data';
-import { EXERCISE_LIBRARY, catalogEntry, isCatalogLift, isLiftId } from './library';
+import { EXERCISE_LIBRARY, catalogEntry, isCatalogLift } from './library';
+import { isLiftId } from './lift-ids';
 
 /** At most this many queued sets, exercises, and sets per exercise in a snapshot. */
 export const LIVE_MAX_QUEUE = 60;

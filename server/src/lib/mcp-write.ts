@@ -13,7 +13,7 @@ import { allows, connectorOf, effectiveAreas, type Area, type Areas } from './mc
 import { MARKED_UIDS, type MarkedUid } from './mcp-marker';
 import { getOwnProfile, getOwned, listOwned, type MealAnswer, type SetupNoteAnswer, type OwnedWriters, type PushupRungAnswer, type WaterAnswer, type WriteAnswer } from './owned';
 import { GYM_ROW_LOCK, acquireLocalLock, rowLockKey, sharedLockInTransaction } from './owner-lock';
-import { isLiftId } from '../shared/gym/library';
+import { isLiftId } from '../shared/gym/lift-ids';
 import { withFoodMemory } from './food-memory';
 import type { MemoryFrom } from '../shared/food-memory';
 import { recipeWriters } from './mcp-recipe-write';

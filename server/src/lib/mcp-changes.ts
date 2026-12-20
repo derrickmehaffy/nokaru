@@ -3,7 +3,7 @@ import type { Core } from '@strapi/strapi';
 import { allows, connectorOf, effectiveAreas, type Area } from './mcp-areas';
 import { MARKED_UIDS, type MarkedUid } from './mcp-marker';
 import { PUSHUP_RUNG_CHANGE, SETUP_NOTE_CHANGE, pushupRungLock } from './mcp-write';
-import { isLiftId } from '../shared/gym/library';
+import { isLiftId } from '../shared/gym/lift-ids';
 import { PUSHUP_RUNGS } from '../shared/schemas';
 import { GYM_ROW_LOCK, acquireLocalLock, rowLockKey, sharedLockInTransaction } from './owner-lock';
 import { pastSetUserLock, setsFingerprint, type PastSetTouched } from './mcp-past-sets';

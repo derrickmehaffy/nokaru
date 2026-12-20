@@ -5,7 +5,8 @@
 import { z } from 'zod';
 
 import { EquipmentProfile, PRESET_IDS, SLOTS } from './gym/equipment';
-import { isCatalogLift, isLiftId } from './gym/library';
+import { isCatalogLift } from './gym/library';
+import { isLiftId } from './gym/lift-ids';
 import { FOOD_UNITS, MAX_QUANTITY } from './portion';
 import { CALORIE_FLOOR } from './targets';
 
