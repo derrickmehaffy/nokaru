@@ -105,7 +105,12 @@ class WorkoutTrackingSpecTest {
     assertFalse(Regex("""-?\d+\.\d{4,}""").containsMatchIn(spec.title + spec.body)) // no coordinate-like number
   }
 
-  // --- the gym session card (Research 38, item 2) ---
+}
+
+class SessionCardSpecTest {
+  private val now = 1_800_000_000_000L
+
+  // The gym session card (Research 38, item 2)
 
   @Test
   fun aRestCardTakesRestDonesTagAndIdSoRestDoneReplacesItInPlace() {
