@@ -47,6 +47,8 @@ supersets?: Array<{ keys: PlanKey[]; restBetweenSec: int; restAfterSec: int }>
   - the rest after A3 B3 is still `restAfterSec`, since the round ended;
   - then B4 onward runs alone, with **B's own `restSec`** between its sets (App 1).
   - Optional sets extend the same way.
+  - **In a tri-set,** the two lifts left keep alternating at `restBetweenSec` and `restAfterSec`. A
+    lift runs alone only when it's the last one left (App 1).
 - **Order follows the ticks, not a forced sequence** (App 1). The queue offers the next untaken
   set in round order. Ticking B2 before A2 just makes A2 next.
 - **Progression stays per lift:** `progression`, `repMin`/`repMax`, the hint and "last time" are
@@ -71,11 +73,13 @@ supersets?: Array<{ keys: PlanKey[]; restBetweenSec: int; restAfterSec: int }>
     session, so within a session each `exerciseId` is one lift.
   - **Each id is the `exerciseId` of at least one done working set in the session.**
   - **Each id appears in at most one group.**
-  - **A group with fewer than 2 done lifts is refused (400 `superset_needs_two`).** The phone drops
-    such a group (a partner skipped or never ticked) before saving, so the rule is the same
-    everywhere (App 1).
+  - **A group with fewer than 2 done lifts is refused (400 `superset_needs_two`).** Before saving,
+    the phone drops each id with no done working set, then drops a group left with fewer than 2
+    ids (a partner skipped or never ticked). So the rule is the same everywhere (App 1).
   - **Omit-keeps on PUT**, through `keepSessionExtras`, so an older app's PUT never clears the
-    groups; `null` clears them. "Do this again" copies them.
+    groups; `null` clears them.
+  - **"Do this again"** copies a group only for the lifts the new session has, with the same
+    under-2 rule (App 1).
 - A session started from a grouped plan day records the plan's groups the same way, so History keeps
   them whatever the plan later becomes.
 
