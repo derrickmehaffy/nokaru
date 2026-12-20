@@ -102,13 +102,22 @@ describe('nokaru_heavy_lock', () => {
     let err = '';
     child.stdout.on('data', (d) => { out += d; });
     child.stderr.on('data', (d) => { err += d; });
-    await new Promise((r) => setTimeout(r, 300));
+    // Release only once the script has said it's waiting: no fixed sleep, so a slow start under
+    // load can't find the lock already free (QA 3 on #949)
+    const exited = new Promise((r) => child.once('exit', r));
+    const deadline = Date.now() + 15_000;
+    while (!/waiting for it/.test(err)) {
+      if (Date.now() > deadline || child.exitCode !== null) {
+        await release();
+        assert.fail(`the script never said it was waiting (exit ${child.exitCode}): ${err}`);
+      }
+      await new Promise((r) => setTimeout(r, 20));
+    }
     assert.equal(out, '', 'still waiting while held');
     await release();
-    const status = await new Promise((r) => child.once('exit', r));
+    const status = await exited;
     assert.equal(status, 0, err);
     assert.equal(out, 'ran\n');
-    assert.match(err, /waiting for it/);
   });
 
   it('goes straight on under a caller\'s `flock <lock> <cmd>`, however deep', () => {
