@@ -53,7 +53,12 @@ const PACKAGE = {
   notes: null,
 };
 const photos = { panel: new Uint8Array([1]), panelSmaller: new Uint8Array([2]), front: new Uint8Array([3]) };
-const partsOf = (body: unknown) => (body as { _parts: [string, unknown][] })._parts.map(([k]) => k);
+/** The form's parts as [name, value] (the test runtime's FormData, or React Native's `_parts`). */
+const entriesOf = (body: unknown): [string, unknown][] => {
+  const b = body as { entries?: () => Iterable<[string, unknown]>; _parts?: [string, unknown][] };
+  return typeof b.entries === 'function' ? [...b.entries()] : (b._parts ?? []);
+};
+const partsOf = (body: unknown) => entriesOf(body).map(([k]) => k);
 
 let db: Db;
 let api: jest.SpyInstance;
@@ -98,7 +103,7 @@ describe('readPackagePhotos', () => {
     const r = await readPackagePhotos(photos, CODE);
     expect(api.mock.calls[0][0]).toBe('/api/estimate/photo');
     expect(partsOf(api.mock.calls[0][1].body)).toEqual(['mode', 'image', 'front']);
-    expect(JSON.stringify(api.mock.calls[0][1].body)).not.toContain(CODE);
+    expect(entriesOf(api.mock.calls[0][1].body).map(([, v]) => String(v))).not.toContainEqual(expect.stringContaining(CODE));
     expect(r).toMatchObject({ ok: true, read: { check: ['sugarG'] } });
   });
 
@@ -167,7 +172,7 @@ describe('from a miss to a My food with the barcode', () => {
     await fireEvent.press(screen.getByRole('button', { name: PACKAGE_COPY.skip }));
 
     expect(await screen.findByLabelText('Name')).toHaveDisplayValue('Oat bar, cocoa');
-    expect(screen.getByTestId('food-package-note')).toHaveTextContent('Pack: 6 × 40 g');
+    expect(screen.getByTestId('food-package-note')).toHaveTextContent('Pack: 6 × 40 g', { exact: false });
     expect(screen.getAllByTestId('food-check')).toHaveLength(1);
     expect(screen.getByLabelText('Sugar, g')).toHaveDisplayValue('6');
 
