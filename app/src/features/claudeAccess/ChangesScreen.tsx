@@ -10,6 +10,7 @@ import { useDb } from '@/data/DbProvider';
 import { dayOffs, mealEntries, savedMeals, weightEntries } from '@/data/schema';
 import { myFoods } from '@/features/foods/schema';
 import { syncAll } from '@/data/sync';
+import { refreshFoodProfile } from '@/features/foodProfile/store';
 import { loadRung, rungAt } from '@/features/gym/pushupLadder';
 import { userRecipes } from '@/features/recipes/mine/schema';
 import { Section, SettingsScreen } from '@/features/settings/ui';
@@ -59,6 +60,8 @@ export const changesCopy = {
   update_food: 'Edited a food in My foods',
   delete_food: 'Deleted a food from My foods',
   log_food: 'Logged a food from My foods',
+  // App copy, new for sign-off: a food-question answer changed by Claude (mcp-food-profile.md §5)
+  update_food_profile: 'Changed a food preferences answer',
   pastSetN: 'set {n}',
   pastSetWarmup: 'warm-up',
   // Voice-logged gym commands (mcp-live-gym.md §8a, wording with App 1): no numbers, no exercise
@@ -112,6 +115,7 @@ export const changesCopy = {
   confirm_update_food: 'Put the food back as it was?',
   confirm_delete_food: 'Bring back the food Claude deleted?',
   confirm_log_food: 'Remove the meal Claude logged?',
+  confirm_update_food_profile: 'Put your answer back as it was?',
   confirm_other: 'Undo this change?',
   confirmNote: 'This can’t be redone.',
   cancel: 'Cancel',
@@ -149,19 +153,44 @@ const TOOL: Record<string, keyof typeof changesCopy> = {
   update_food: 'update_food',
   delete_food: 'delete_food',
   log_food: 'log_food',
+  update_food_profile: 'update_food_profile',
+};
+
+/**
+ * The question a food-preferences change was for, by its key (mcp-food-profile.md §4: the key only,
+ * never the answer): the form's own short names. A key the app doesn't know names nothing.
+ */
+export const FOOD_QUESTION_NAME: Record<string, string> = {
+  cuisines: 'Cuisines',
+  proteins: 'Proteins',
+  dairy: 'Dairy',
+  avoid: 'Foods you avoid',
+  textures: 'Textures',
+  spice: 'Spice',
+  weeknightMinutes: 'Weeknight cooking time',
+  equipment: 'What you cook with',
+  batchStyle: 'How you like to cook',
+  lunchRepeat: 'Same lunch most days',
+  notes: 'Your note',
 };
 
 /** The entry's own words, from the phone (the list never carries entry text or numbers): a meal's description, a weight, an amount of water, a date. */
-export function localDetail(db: Db, c: Pick<ClaudeChange, 'type' | 'clientId' | 'documentId' | 'pushupRung' | 'pastSet'>, units: 'imperial' | 'metric'): string | null {
+export function localDetail(db: Db, c: Pick<ClaudeChange, 'type' | 'clientId' | 'documentId' | 'pushupRung' | 'pastSet' | 'foodProfile'>, units: 'imperial' | 'metric'): string | null {
   return localEntry(db, c, units).detail;
 }
 
 /** The local row for a change: its words, and whether it's there, deleted, or not on this phone. */
 export function localEntry(
   db: Db,
-  c: Pick<ClaudeChange, 'type' | 'clientId' | 'documentId' | 'pushupRung' | 'pastSet'>,
+  c: Pick<ClaudeChange, 'type' | 'clientId' | 'documentId' | 'pushupRung' | 'pastSet' | 'foodProfile'>,
   units: 'imperial' | 'metric',
 ): { detail: string | null; state: 'live' | 'deleted' | 'unknown' } {
+  // One food profile per account, kept on the server: the row names the question, never the answer
+  if (c.type === 'food_profile') {
+    const key = c.foodProfile?.question;
+    // Own keys only: a key like "toString" never reads an inherited property (QA 2)
+    return { detail: key && Object.hasOwn(FOOD_QUESTION_NAME, key) ? FOOD_QUESTION_NAME[key] : null, state: 'live' };
+  }
   // A past workout's set (mcp-past-sets.md §4): found by the session's documentId only
   if (c.type === 'workout_set') return pastSetEntry(db, c);
   const state = (row: { deletedAt: string | null } | undefined) => (!row ? 'unknown' : row.deletedAt ? 'deleted' : 'live');
@@ -290,6 +319,9 @@ export function ChangesScreen() {
         refreshAuth()
           .then(() => setChanges((cur) => (cur ? [...cur] : cur)))
           .catch((e: unknown) => console.warn('changes: refresh after undo failed', errorKind(e)));
+      } else if (r === 'undone' && c.type === 'food_profile') {
+        // The food profile isn't a synced type: read the server's copy again (mcp-food-profile.md §4)
+        refreshFoodProfile(apiFetch).catch((e: unknown) => console.warn('changes: food profile refresh after undo failed', errorKind(e)));
       } else if (r === 'undone') {
         syncAll(db, apiFetch, { onForbidden: () => handleForbidden() })
           .then(() => setChanges((cur) => (cur ? [...cur] : cur)))
