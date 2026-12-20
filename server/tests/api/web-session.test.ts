@@ -321,6 +321,8 @@ describe('app-only routes are refused for a web session (deny by default)', () =
     ['POST', '/api/me/live-commands/abc/result'],
     ['GET', '/api/me/live-start-request'],
     ['DELETE', '/api/me/live-start-request'],
+    // export.md §1
+    ['POST', '/api/me/export'],
   ];
 
   it('the lift-history import (gym.md "Imported sessions") answers 403 WEB_NOT_ALLOWED, outside /api/me', async () => {
