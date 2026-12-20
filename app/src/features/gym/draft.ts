@@ -21,10 +21,12 @@ import {
   type SlotOutcome,
   type WeightUnit,
   canDo,
+  pruneSupersets,
 } from '@nokaru/shared';
 
 import type { EquipmentProfileValue, GymRow } from '@/features/gyms/schema';
 import { doneWorkingSets } from './setCount';
+import { storedGroups, type DraftGroup } from './supersets';
 import type { LastWeight, SessionDraftInput } from './data';
 import { copy } from './copy';
 import { candidatesFor, exerciseInfo, FINISHER_MINUTES, liftInfo, liftName, swapInfo, WARMUP_MINUTES, type SlotId } from './library';
@@ -369,6 +371,12 @@ export interface GymDraft {
    * advances the plan (PM).
    */
   repeatOf?: string;
+  /**
+   * Supersets (supersets.md, #956): the lifts done in alternating rounds this session, by their keys.
+   * From a grouped plan day at Start, a repeat's source, or "Pair with next lift"; saved pruned to
+   * done lifts (toSessionInput). Absent: none.
+   */
+  groups?: DraftGroup[];
   /** How the repeat was built (set with repeatOf): the header, and the re-picks after a gym change. */
   repeat?: RepeatPlan;
   /**
@@ -1682,13 +1690,17 @@ export function toSessionInput(
       ...(Number.isFinite(t.startedAt) ? { startedAt: isoWithOffset(t.startedAt!) } : {}),
     });
   }
+  const saved = capSets(sets);
+  // Each group pruned to lifts with a done working set (supersets.md §3); sync sends it only with `supersets`
+  const supersets = pruneSupersets((draft.groups ?? []).map((g) => ({ exerciseIds: g.lifts })), saved);
   return {
     clientId: draft.clientId,
     localDate: draft.localDate,
     startedAt: draft.startedAt,
     endedAt: new Date(now).toISOString(),
     sequenceNo: draft.sequenceNo,
-    sets: capSets(sets),
+    sets: saved,
+    ...(supersets.length > 0 ? { supersets } : {}),
     cardio,
     gymId: draft.gymClientId,
     // A repeat names its source (gym-repeats.md §1); sync sends it only with `gymRepeats`
@@ -1906,8 +1918,9 @@ export function upgradeDraft(raw: unknown): GymDraft | null {
       if (!e) return null;
       exercises[slot] = e;
     }
-    const { startNow: storedChoice, putOff, repeatOf, repeat, lighter, live, notif, added: storedAdded, tierNoted: _tierNoted, plan: _plan, ...v2 } = raw;
+    const { startNow: storedChoice, putOff, repeatOf, repeat, lighter, live, notif, added: storedAdded, tierNoted: _tierNoted, plan: _plan, groups: storedGroupsRaw, ...v2 } = raw;
     const added = addedOf(storedAdded);
+    const groups = storedGroups(storedGroupsRaw, new Set([...keys, ...added.map((a) => a.id)]));
     const liveState = liveDraftOf(live);
     const notifState = notifDraftOf(notif, keys);
     return {
@@ -1924,6 +1937,7 @@ export function upgradeDraft(raw: unknown): GymDraft | null {
       busy: Array.isArray(raw.busy) ? raw.busy.filter((b): b is string => typeof b === 'string') : [],
       exercises,
       ...(added.length > 0 ? { added } : {}),
+      ...(groups.length > 0 ? { groups } : {}),
       ...(Array.isArray(raw.tierNoted) ? { tierNoted: raw.tierNoted.filter((x): x is string => typeof x === 'string').slice(0, MAX_ADDED_LIFTS * 4) } : {}),
       order: isOrder(raw.order, keys) ? raw.order : undefined,
       warmup: isTimer(raw.warmup) ? raw.warmup : idleTimer(),

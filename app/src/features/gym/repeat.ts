@@ -9,7 +9,7 @@
  * (buildRepeatDraft) once the readiness gate has passed, exactly where a plan session's draft is
  * built (initDraft), so the readiness check, its hold and the stop signs run as for a plan session.
  */
-import { serverHasLiftLibrary } from '@/features/appConfig/appConfig';
+import { serverHasLiftLibrary, serverHasSupersets } from '@/features/appConfig/appConfig';
 import { liveKeptLifts } from './keptLifts';
 import { router } from 'expo-router';
 import { SLOTS, isCatalogLift, sessionKind } from '@nokaru/shared';
@@ -23,6 +23,7 @@ import { newId } from './ids';
 import { shortDate } from './plan';
 import { startInputs } from './preview';
 import { sessionById } from './reviewData';
+import { groupsForRepeat, liftRestSec } from './supersets';
 import type { WorkoutSessionRow } from './schema';
 import { requestStart } from './sessionStart';
 
@@ -92,7 +93,7 @@ export function buildRepeatDraft(db: Db, req: RepeatRequest, now: number = clock
   if (sequenceNo < 1) return null;
   // Lift library: added and kept lifts only while the server takes them (`slots` never reach one without)
   const library = serverHasLiftLibrary();
-  return createRepeatDraft({
+  const draft = createRepeatDraft({
     source: source!,
     fill: req.fill,
     clientId: newId(),
@@ -101,6 +102,9 @@ export function buildRepeatDraft(db: Db, req: RepeatRequest, now: number = clock
     withAdded: library,
     kept: library ? liveKeptLifts(db).map((r) => r.exerciseId) : [],
   });
+  // supersets.md §3: the source's groups, for the lifts this repeat has (only while the server takes them)
+  const groups = serverHasSupersets() ? groupsForRepeat(source!.supersets, draft, (k) => liftRestSec(draft, k)) : [];
+  return groups.length > 0 ? { ...draft, groups } : draft;
 }
 
 /** Above this font scale the repeat header drops its date, so it stays one line on the cover (PM). 1.1, not
