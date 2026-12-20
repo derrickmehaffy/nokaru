@@ -217,8 +217,8 @@ describe('plain consent (mcp-one-connector.md §2): the grant stores the startin
       'delete_usual', 'list_usuals', 'log_usual', 'save_usual', 'update_usual',
       // day-tags.md §4
       'get_day_tags', 'tag_day', 'untag_day',
-      // mcp-plan-break.md §1: list_breaks is served; plan_break only with BREAK_WRITES_LIVE
-      'list_breaks',
+      // mcp-plan-break.md §1: both served, BREAK_WRITES_LIVE being on
+      'list_breaks', 'plan_break',
     ].sort();
     const names = async (at: string) => (await listTools(at)).map((t) => t.name).sort();
     /** Authorize (no `scope` param when undefined), consent with `fields`, exchange: the token answer. */
