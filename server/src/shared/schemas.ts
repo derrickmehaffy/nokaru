@@ -235,7 +235,7 @@ export type MealEntry = z.infer<typeof MealEntry>;
  * What the photo endpoints are asked to read. `auto`: the model decides. `receipt` (v1.5, photo.md
  * "Receipt photos"): the order receipt; `auto` answers `receipt` only with `allowReceipt=1`.
  */
-export const PhotoMode = z.enum(['auto', 'meal', 'label', 'scale', 'receipt', 'recipe']);
+export const PhotoMode = z.enum(['auto', 'meal', 'label', 'scale', 'receipt', 'recipe', 'package']);
 export type PhotoMode = z.infer<typeof PhotoMode>;
 export const Confidence = z.enum(['high', 'medium', 'low']);
 const PhotoNotes = z.string().max(2000).nullable();
@@ -433,7 +433,14 @@ export type MyFood = z.infer<typeof MyFood>;
  * `POST /api/foods/barcode`'s body (foods-barcode.md §1): the digits only. `.strict()`: another key is
  * 400 `invalid_barcode`, unlike per-user inputs, whose unknown keys are dropped (QA on #404).
  */
-export const BarcodeLookupInput = z.object({ code: Gtin }).strict();
+/**
+ * `myFoods` (package-photos.md §3a): the caller's own My foods are checked first. Sent only with
+ * app-config `packagePhoto`; an older server's strict input refuses it.
+ */
+export const BarcodeLookupInput = z.object({ code: Gtin, myFoods: z.literal(true).optional() }).strict();
+/** package-photos.md §3a: a hit among the caller's own My foods, by its id only. */
+export const BarcodeMyFoodResult = z.object({ found: z.literal(true), barcode: Gtin, myFood: z.object({ documentId: z.string().min(1).max(64) }) });
+export type BarcodeMyFoodResult = z.infer<typeof BarcodeMyFoodResult>;
 
 const per = (kcalMax: number, proteinMax: number) =>
   z.object({
@@ -1480,6 +1487,75 @@ export const RecipePhotoEstimate = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('unknown'), wanted: z.literal('recipe'), reason: z.string().max(500).optional() }),
 ]);
 export type RecipePhotoEstimate = z.infer<typeof RecipePhotoEstimate>;
+
+/**
+ * package-photos.md §2 (#952): the fields a package read may flag for the user to check, the closed
+ * set of `unclear`: the name, brand, serving, kcal, protein and the `Nutrients` keys.
+ */
+export const PACKAGE_UNCLEAR = ['name', 'brand', 'servingSize', 'kcal', 'proteinG', ...NUTRIENT_KEYS] as const;
+export type PackageUnclear = (typeof PACKAGE_UNCLEAR)[number];
+/** package-photos.md §2: one printed column, per serving or per 100 g. */
+export const PackageColumn = z.object({
+  kcal: z.int().min(0).max(5000),
+  proteinG: z.number().min(0).max(500),
+  nutrients: Nutrients.optional(),
+});
+export type PackageColumn = z.infer<typeof PackageColumn>;
+/**
+ * `POST /api/estimate/photo` with `mode=package` (package-photos.md §2): a nutrition panel, and
+ * optionally the front of the pack, read into a draft My food for the user to review. Each column
+ * read as printed; `unclear` names what to check; `unknown` when the panel image shows no panel.
+ */
+export const PackagePhotoEstimate = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('package'),
+    name: z.string().min(1).max(200).nullable(),
+    brand: z.string().min(1).max(100).nullable(),
+    packageSize: z.string().min(1).max(100).nullable(),
+    servingSize: LabelValues.shape.servingSize,
+    servingGrams: z.number().positive().max(2000).nullable(),
+    perServing: PackageColumn,
+    per100g: PackageColumn.nullable(),
+    confidence: Confidence,
+    unclear: z
+      .array(z.enum(PACKAGE_UNCLEAR))
+      .max(PACKAGE_UNCLEAR.length)
+      .refine((u) => new Set(u).size === u.length, 'Each once'),
+    notes: PhotoNotes,
+  }),
+  z.object({ kind: z.literal('unknown'), wanted: z.literal('package'), reason: z.string().max(500).optional() }),
+]);
+export type PackagePhotoEstimate = z.infer<typeof PackagePhotoEstimate>;
+
+/**
+ * The app's read of a package answer (App 2 on #1064): the same shape, tolerant where a later server
+ * may add values, so an older app never fails to parse a good read. `unclear` is any short key, and
+ * a column's nutrients any short key with a number; the app ignores keys it doesn't know (and sends
+ * only known `Nutrients` keys when it saves the food). The server checks its own output with the
+ * strict {@link PackagePhotoEstimate}.
+ */
+const ReadColumn = z.object({
+  kcal: z.number().min(0),
+  proteinG: z.number().min(0),
+  nutrients: z.record(z.string().max(32), z.number().min(0)).optional(),
+});
+export const PackagePhotoRead = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('package'),
+    name: z.string().max(200).nullable(),
+    brand: z.string().max(100).nullable(),
+    packageSize: z.string().max(100).nullable(),
+    servingSize: z.string().max(100),
+    servingGrams: z.number().positive().nullable(),
+    perServing: ReadColumn,
+    per100g: ReadColumn.nullable(),
+    confidence: z.string().max(16),
+    unclear: z.array(z.string().max(32)).max(64),
+    notes: z.string().max(2000).nullable(),
+  }),
+  z.object({ kind: z.literal('unknown'), wanted: z.string().max(32).optional(), reason: z.string().max(500).optional() }),
+]);
+export type PackagePhotoRead = z.infer<typeof PackagePhotoRead>;
 
 /** `POST /api/recipes/import`'s body (recipe-import.md §5.1): the address only. */
 export const RecipeImportInput = z.object({ url: z.string().min(1).max(2_048) }).strict();

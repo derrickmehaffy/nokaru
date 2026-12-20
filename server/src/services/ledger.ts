@@ -153,7 +153,14 @@ export const isRefusal = (r: Reservation | Refusal): r is Refusal => typeof r ==
  */
 export async function reserve(
   strapi: Core.Strapi,
-  { ownerId, clientId, model, mcp, maxOutputTokens = MAX_TOKENS }: { ownerId: number; clientId: string | null; model: string; mcp?: McpLimits; maxOutputTokens?: number },
+  {
+    ownerId,
+    clientId,
+    model,
+    mcp,
+    maxOutputTokens = MAX_TOKENS,
+    kind,
+  }: { ownerId: number; clientId: string | null; model: string; mcp?: McpLimits; maxOutputTokens?: number; kind?: 'package' },
 ): Promise<Reservation | Refusal> {
   const usage = strapi.db.query(USAGE);
   return exclusive(ownerId, async () => {
@@ -193,6 +200,8 @@ export async function reserve(
           costUsd(model, RESERVED_INPUT_TOKENS, maxOutputTokens) + (hasFallbacks(model) ? dearestCostUsd(RESERVED_INPUT_TOKENS, maxOutputTokens) : 0),
         model,
         channel: mcp ? 'mcp' : null,
+        // package-photos.md §4: marks a package read, so its real cost per call can be summed later
+        kind: kind ?? null,
       },
     })) as Reservation;
   });
