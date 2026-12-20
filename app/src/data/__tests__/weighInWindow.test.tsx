@@ -3,7 +3,7 @@
  * date-bounded window through `weighInWindow`, so for the same end date they see the same rows.
  */
 import { renderHook } from '@testing-library/react-native';
-import type { Profile } from '@nokaru/shared';
+import { dailyWeighIns, type Profile } from '@nokaru/shared';
 
 import { createDb, type Db } from '@/data/db';
 import { setDbChangeSource } from '@/data/live';
@@ -17,7 +17,7 @@ let db: Db;
 let seq = 0;
 const id = () => `00000000-0000-4000-8000-${String(++seq).padStart(12, '0')}`;
 
-function addWeight(localDate: string, weightKg: number, time = '07:00', deletedAt: string | null = null) {
+function addWeight(localDate: string, weightKg: number, time = '07:00', deletedAt: string | null = null, source: 'manual' | 'health_connect' = 'manual') {
   db.insert(weightEntries)
     .values({
       clientId: id(),
@@ -26,7 +26,7 @@ function addWeight(localDate: string, weightKg: number, time = '07:00', deletedA
       measuredAt: `${localDate}T${time}:00.000Z`,
       localDate,
       weightKg,
-      source: 'manual',
+      source,
     })
     .run();
 }
@@ -59,20 +59,38 @@ afterEach(() => {
 });
 
 describe('weighInWindow', () => {
-  it('reads the 90 days ending on the date, one weigh-in per date (the later wins), oldest first', () => {
+  it('reads the 90 days ending on the date, one weigh-in per date (the shared pick, A2), oldest first', () => {
     expect(WEIGH_IN_WINDOW_DAYS).toBe(90);
     addWeight('2026-10-05', 68); // the 91st day back: outside
     addWeight('2026-10-06', 67.9); // day 1 of the window (Jan 3 is day 90)
-    addWeight('2026-12-10', 64.2, '07:00');
-    addWeight('2026-12-10', 64.0, '21:00'); // same date, later: wins
+    addWeight('2026-12-10', 64.2, '07:00'); // same date, both manual: the earlier wins (A2, #1036)
+    addWeight('2026-12-10', 64.0, '21:00');
     addWeight('2026-12-11', 63.0, '07:00', '2027-01-01T00:00:00.000Z'); // tombstone
     addWeight('2027-01-03', 62.5);
     addWeight('2027-01-04', 62.4); // after the end date: outside
     expect(weighInWindow(db, '2027-01-03')).toEqual([
       { localDate: '2026-10-06', weightKg: 67.9 },
-      { localDate: '2026-12-10', weightKg: 64.0 },
+      { localDate: '2026-12-10', weightKg: 64.2 },
       { localDate: '2027-01-03', weightKg: 62.5 },
     ]);
+  });
+
+  it('a manual weigh-in beats an earlier Health Connect import on the same date (A2, #1036)', () => {
+    addWeight('2027-01-02', 63.1, '06:00', null, 'health_connect');
+    addWeight('2027-01-02', 63.4, '09:00');
+    addWeight('2027-01-03', 62.9, '06:00', null, 'health_connect'); // the only one that day: kept
+    expect(weighInWindow(db, '2027-01-03')).toEqual([
+      { localDate: '2027-01-02', weightKg: 63.4 },
+      { localDate: '2027-01-03', weightKg: 62.9 },
+    ]);
+  });
+
+  it('Progress, Today and the month review pick the same weigh-in for a day (#1036)', () => {
+    addWeight('2027-01-02', 63.4, '07:00');
+    addWeight('2027-01-02', 63.0, '20:00');
+    const picked = queries.weighInsSince(db, '2027-01-01', '2027-01-03');
+    expect(picked).toEqual([{ localDate: '2027-01-02', weightKg: 63.4 }]);
+    expect(dailyWeighIns(queries.weighInsRaw(db, '2027-01-01', '2027-01-03')).map((w) => w.weightKg)).toEqual([63.4]);
   });
 
   it('the check-in trend and Today read the same rows for the same end date', async () => {

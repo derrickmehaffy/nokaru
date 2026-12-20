@@ -6,7 +6,7 @@
 import { and, asc, between, eq, isNull, sql } from 'drizzle-orm';
 
 import type { Db } from '@/data/db';
-import { dayOffsBetween } from '@/data/queries';
+import { dayOffsBetween, weighInsSince } from '@/data/queries';
 import { mealEntries, weightEntries } from '@/data/schema';
 import { activitySessions } from '@/features/activity/schema';
 import { checkIns } from '@/features/checkin/schema';
@@ -69,15 +69,9 @@ export function mealDays(db: Db, from: string, to: string): MealDayAggregate[] {
   }));
 }
 
-/** The last live weigh-in of each date in the range (the later `measuredAt` wins, A1). */
+/** Each date's weigh-in in the range, by the shared pick (A2: manual first, then the earliest; #1036). */
 export function weighInsBetween(db: Db, from: string, to: string): Map<string, number> {
-  const rows = db
-    .select({ localDate: weightEntries.localDate, weightKg: weightEntries.weightKg })
-    .from(weightEntries)
-    .where(and(isNull(weightEntries.deletedAt), between(weightEntries.localDate, from, to)))
-    .orderBy(asc(weightEntries.localDate), asc(weightEntries.measuredAt))
-    .all();
-  return new Map(rows.map((r) => [r.localDate, r.weightKg]));
+  return new Map(weighInsSince(db, from, to).map((r) => [r.localDate, r.weightKg]));
 }
 
 /** Dates in the range with a live workout: a gym session or an ad-hoc workout (1.4.0). */

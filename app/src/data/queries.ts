@@ -3,7 +3,7 @@
  * columns the screen shows. Never a whole table.
  */
 import { and, asc, between, desc, eq, gt, isNull, or, sql } from 'drizzle-orm';
-import { isManualWeighIn } from '@nokaru/shared';
+import { dailyWeighIns, isManualWeighIn } from '@nokaru/shared';
 
 import { AHEAD_OF_SERVER, NOT_ON_SERVER_STATUSES } from './ahead';
 import type { Db } from './db';
@@ -136,26 +136,21 @@ const daysBefore = (date: string, days: number): string => {
  * The one weigh-in read behind every trend (QA, PR 16): Today's trend chip and the check-in's
  * hero, rate and "since you started" all call this, so for the same end date they see the same
  * rows and can never disagree. Date-bounded: the `days` days ending with `endDate` (inclusive),
- * live rows only, one per date (the later `measuredAt` wins, A1), oldest first.
+ * live rows only, one per date by the shared pick ({@link weighInsSince}), oldest first.
  */
 export function weighInWindow(db: Db, endDate: string, days: number = WEIGH_IN_WINDOW_DAYS): { localDate: string; weightKg: number }[] {
   return weighInsSince(db, daysBefore(endDate, days - 1), endDate);
 }
 
 /**
- * Live weigh-ins from `from` to `to` (inclusive), one per date (the later `measuredAt` wins, A1),
- * oldest first. Progress's "All" range and its best-so-far read it from the profile's start date.
+ * Live weigh-ins from `from` to `to` (inclusive), one per date, oldest first. The day's weigh-in is
+ * the shared pick (weight-trend.md A2, `dailyWeighIns`): a manual entry beats a Health Connect
+ * import, then the earliest of the day. The month review and the connector use the same pick, so
+ * Progress, Today and the check-in agree with them (#1036). Progress's "All" range and its
+ * best-so-far read it from the profile's start date.
  */
 export function weighInsSince(db: Db, from: string, to: string): { localDate: string; weightKg: number }[] {
-  const rows = db
-    .select({ localDate: weightEntries.localDate, weightKg: weightEntries.weightKg })
-    .from(weightEntries)
-    .where(and(isNull(weightEntries.deletedAt), between(weightEntries.localDate, from, to)))
-    .orderBy(asc(weightEntries.localDate), asc(weightEntries.measuredAt))
-    .all();
-  const byDate = new Map<string, number>();
-  for (const r of rows) byDate.set(r.localDate, r.weightKg);
-  return [...byDate].map(([localDate, weightKg]) => ({ localDate, weightKg }));
+  return dailyWeighIns(weighInsRaw(db, from, to)).map(({ localDate, weightKg }) => ({ localDate, weightKg }));
 }
 
 /**
