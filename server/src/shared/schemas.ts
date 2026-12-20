@@ -1343,7 +1343,7 @@ export const UserRecipeIngredient = z.object({
  * many days it keeps in the fridge (0 eat fresh) and whether it freezes. Writes take the list only.
  */
 export const RECIPE_KEEPS_MAX_DAYS = 7;
-const RecipeEquipment = z
+export const RecipeEquipment = z
   .array(z.enum(EQUIPMENT))
   .max(EQUIPMENT.length)
   .refine((e) => new Set(e).size === e.length, 'Each once');

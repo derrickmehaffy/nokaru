@@ -59,8 +59,11 @@ describe('the schemas', () => {
   it('reads are tolerant: an unknown value or a row cached before the fields still parses', () => {
     const lib = { documentId: 'abc123', title: 'T', summary: '', ingredients: [], steps: [], prepMinutes: 1, servings: 1, caloriesPerServing: 100, proteinPerServing: 5, tags: [] };
     expect(Recipe.safeParse(lib).success).toBe(true);
-    expect(Recipe.safeParse({ ...lib, equipment: ['sousVide'] }).success).toBe(true);
-    expect(UserRecipe.safeParse({ ...base, documentId: 'abc123', equipment: ['sousVide'] }).success).toBe(true);
+    expect(Recipe.parse({ ...lib, equipment: ['sousVide'] }).equipment).toEqual(['sousVide']);
+    // A full synced row (QA 3 on #1050): the unknown value comes back as it was
+    const synced = { ...base, documentId: 'abc123', updatedAt: '2026-12-20T10:00:00.000Z', deletedAt: null };
+    expect(UserRecipe.parse({ ...synced, equipment: ['sousVide'] }).equipment).toEqual(['sousVide']);
+    expect(UserRecipe.safeParse(synced).success).toBe(true);
   });
 });
 

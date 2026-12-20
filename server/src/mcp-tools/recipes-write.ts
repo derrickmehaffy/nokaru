@@ -1,7 +1,6 @@
 import { z } from 'zod';
 
-import { EQUIPMENT } from '../shared/kitchen';
-import { MAX_USER_RECIPES, RECIPE_KEEPS_MAX_DAYS, RecipeTag, USER_RECIPE_LIMITS as L } from '../shared/schemas';
+import { MAX_USER_RECIPES, RECIPE_KEEPS_MAX_DAYS, RecipeEquipment, RecipeTag, USER_RECIPE_LIMITS as L } from '../shared/schemas';
 import { CONFIRM_NOTE, ClientIdArg, TEXT_NOTE, ToolError, WRITE_SCOPE, type Ctx } from './common';
 
 /**
@@ -26,7 +25,8 @@ const Fields = {
   caloriesPerServing: z.number().int().min(1).max(L.caloriesPerServing).nullable(),
   proteinPerServing: z.number().min(0).max(L.proteinPerServing).nullable(),
   // recipe-equipment.md §1 (#959): what it needs ([] none), fridge days, freezes; null is not known
-  equipment: z.array(z.enum(EQUIPMENT)).max(EQUIPMENT.length).nullable(),
+  // The shared write schema, each value once (Security on #1050)
+  equipment: RecipeEquipment.nullable(),
   keepsDays: z.number().int().min(0).max(RECIPE_KEEPS_MAX_DAYS).nullable(),
   freezes: z.boolean().nullable(),
 };
