@@ -46,6 +46,11 @@ export const AREAS = {
   // Recipes (owner decision on #575, mcp-recipes.md): the user's own recipes and the shared library.
   // Write (mcp-recipes.md §4): create, update and delete the user's own recipes, never the library
   recipes: 'write',
+  // day-tags.md §4: the neutral day tags (travel, a short night…): tag and untag a day. Health
+  // (never in a preset); `read` until DAY_TAG_WRITES_LIVE (highestOn)
+  day_tags: 'write',
+  // day-tags.md §4: the sensitive day tags (new medicine, alcohol): health, read only (Security on #572)
+  sensitive_tags: 'read',
 } as const satisfies Record<string, Level>;
 export type Area = keyof typeof AREAS;
 
@@ -61,11 +66,26 @@ export const GYM_CONNECTOR_AREAS = { gym: 'write' } as const satisfies Partial<R
 const CONNECTOR_AREAS: Record<Connector, Partial<Record<Area, Level>>> = { main: AREAS, gym: GYM_CONNECTOR_AREAS };
 /** The connector a grant is for: its stored key, and the main one for anything else (every grant from before). */
 export const connectorOf = (value: unknown): Connector => (value === 'gym' ? 'gym' : 'main');
+/**
+ * day-tags.md §4, Security's condition 5: Claude's day-tag writes stayed off until Site's reworded
+ * privacy line was live (#938, 2026-12-19); on since. A code switch, never an env flag. When off,
+ * `day_tags` tops out at `read` (a stored `write` reads as `read`, and the app offers no write).
+ */
+export const DAY_TAG_WRITES_LIVE = true;
+let dayTagWrites: boolean = DAY_TAG_WRITES_LIVE;
+/** Tests only: switch the day-tag writes on in this module copy (tests/helpers/day-tag-writes.ts does both copies). */
+export const setDayTagWrites = (on: boolean): void => {
+  dayTagWrites = on;
+};
+
 /** An area's highest level on a connector, or null when the connector never offers it. */
-export const highestOn = (connector: Connector, area: Area): Level | null => CONNECTOR_AREAS[connector][area] ?? null;
+export const highestOn = (connector: Connector, area: Area): Level | null => {
+  const highest = CONNECTOR_AREAS[connector][area] ?? null;
+  return area === 'day_tags' && highest === 'write' && !dayTagWrites ? 'read' : highest;
+};
 
 /** Health-sensitive areas: `none` by default and never in a preset (mcp-one-connector.md §3). */
-export const HEALTH_AREAS: readonly Area[] = ['health_connect', 'hurt_reports', 'body'];
+export const HEALTH_AREAS: readonly Area[] = ['health_connect', 'hurt_reports', 'body', 'day_tags', 'sensitive_tags'];
 
 /**
  * The area of every per-user type. A type with no entry is `none` for every grant (an unmapped type
@@ -98,6 +118,9 @@ export const UID_AREA: Partial<Record<GatedUid, Area>> = {
   [LIVE_SESSION]: 'gym',
   [LIVE_COMMAND]: 'gym',
   [LIVE_START]: 'gym',
+  // day-tags.md §4: readable with day_tags **or** sensitive_tags; lib/owned.ts filters each row's
+  // key to the areas the grant reads (readableDayTags)
+  'api::day-tag.day-tag': 'day_tags',
 };
 
 export type Areas = Partial<Record<Area, Level>>;
@@ -120,7 +143,7 @@ const isLevel = (value: unknown): value is Level => typeof value === 'string' &&
  * foods (security, on #273), body measurements (body-measurements.md §3), and recipes (security on
  * #598: find_recipes).
  */
-export const NOT_IN_LEGACY: readonly Area[] = ['water', 'checkins', 'foods', 'body', 'recipes'];
+export const NOT_IN_LEGACY: readonly Area[] = ['water', 'checkins', 'foods', 'body', 'recipes', 'day_tags', 'sensitive_tags'];
 
 /**
  * The legacy grant (from before areas, or consented on the read-only screen): every non-health
@@ -280,7 +303,7 @@ export function planAreaChange(input: {
 export function ceilingForOlderApps(connector: Connector, current: Areas): Areas {
   if (connector === 'gym') return { ...GYM_CONNECTOR_AREAS };
   const out: Areas = {};
-  for (const area of Object.keys(AREAS) as Area[]) out[area] = AREAS[area];
+  for (const area of Object.keys(AREAS) as Area[]) out[area] = highestOn('main', area) as Level;
   // An older app never offers an opt-in area (mcp-food-tools.md §1)
   for (const area of OPT_IN_AREAS) out[area] = 'none';
   out.gym = RANK[levelOf(current, 'gym')] >= RANK.read ? 'read' : 'none';
@@ -320,6 +343,9 @@ export const AREA_TABLE: ReadonlyArray<{ id: Area; label: string; readLine: stri
     health: true,
   },
   { id: 'hurt_reports', label: '“Something hurt” notes', readLine: 'See whether something hurt during a workout, where, and your short note.', writeLine: null, health: true },
+  // day-tags.md §4 (Security, 2026-12-19): both tag areas are health areas, each its own switch
+  { id: 'day_tags', label: 'Day tags', readLine: 'See your day tags, like travel or a short night.', writeLine: 'Tag or untag a day for you (not medicine or alcohol).', health: true },
+  { id: 'sensitive_tags', label: 'Medicine and alcohol tags', readLine: 'See your New medicine and Alcohol day tags.', writeLine: null, health: true },
 ];
 
 /** Whether the app has a toggle for an area on a connector: the area table's rows on the main one. */

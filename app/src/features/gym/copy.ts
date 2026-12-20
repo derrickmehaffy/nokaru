@@ -192,6 +192,12 @@ export const copy = {
   'lift.row.done': '{machine} · {n} of {sets} · {weight}',
   'lift.row.partial': '{machine} · {n} of {sets} · {weight}',
   'lift.row.current': '{machine} · set {n} of {sets}',
+  // The session card (Research 38, item 2; PM 2026-12-19): the lock and cover screens' one notification
+  'card.warmup': '{machine} · warm-up',
+  'card.rest': 'Rest',
+  'card.upNext': 'Up next',
+  'card.public.rest': 'Gym session · resting',
+  'card.public': 'Gym session',
   // A lift's setup at this gym (gym.md "Setup notes", Research 38 item 3)
   'setupNote.add': 'Add setup note',
   'setupNote.add.a11y': 'Add a setup note for {machine} at this gym',

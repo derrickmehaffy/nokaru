@@ -2,9 +2,10 @@ import type { Core } from '@strapi/strapi';
 
 import { allows, connectorOf, effectiveAreas, type Area } from './mcp-areas';
 import { MARKED_UIDS, type MarkedUid } from './mcp-marker';
-import { PUSHUP_RUNG_CHANGE, pushupRungLock } from './mcp-write';
+import { PUSHUP_RUNG_CHANGE, SETUP_NOTE_CHANGE, pushupRungLock } from './mcp-write';
+import { isLiftId } from '../shared/gym/lift-ids';
 import { PUSHUP_RUNGS } from '../shared/schemas';
-import { acquireLocalLock, rowLockKey, sharedLockInTransaction } from './owner-lock';
+import { GYM_ROW_LOCK, acquireLocalLock, rowLockKey, sharedLockInTransaction } from './owner-lock';
 import { pastSetUserLock, setsFingerprint, type PastSetTouched } from './mcp-past-sets';
 
 /**
@@ -32,6 +33,7 @@ const UID_OF: Record<string, MarkedUid> = {
   recipe: 'api::user-recipe.user-recipe',
   saved_meal: 'api::saved-meal.saved-meal',
   my_food: 'api::my-food.my-food',
+  day_tag: 'api::day-tag.day-tag',
 };
 
 /**
@@ -61,14 +63,14 @@ async function grantsReading(strapi: Core.Strapi, userId: number): Promise<Recor
  * with `include=recipes` (mcp-recipes.md §4).
  */
 const ENTRY_TYPES = ['meal', 'weight', 'day_off'];
-type ChangeType = 'meal' | 'weight' | 'day_off' | 'water' | 'recipe' | 'saved_meal' | 'my_food';
+type ChangeType = 'meal' | 'weight' | 'day_off' | 'water' | 'recipe' | 'saved_meal' | 'my_food' | 'day_tag';
 
 /** A row of the change log, as stored. */
 type ChangeRow = {
   id: number;
   createdAt: string | Date;
   tool: string;
-  type: ChangeType | 'gym' | 'pushup_rung' | typeof PAST_SET_CHANGE;
+  type: ChangeType | 'gym' | 'pushup_rung' | typeof PAST_SET_CHANGE | typeof SETUP_NOTE_CHANGE;
   entryDocumentId: string;
   entryClientId: string | null;
   byClient: string | null;
@@ -86,7 +88,7 @@ export interface ChangeItem {
   id: number;
   at: string;
   tool: string;
-  type: ChangeType | 'pushup_rung' | typeof PAST_SET_CHANGE;
+  type: ChangeType | 'pushup_rung' | typeof PAST_SET_CHANGE | typeof SETUP_NOTE_CHANGE;
   documentId: string;
   clientId: string | null;
   byClient: string | null;
@@ -102,6 +104,11 @@ export interface ChangeItem {
    * say "Changed set 2 of Leg press" from its own copy of the session. Null on rows from before it.
    */
   pastSet?: PastSetTouched | null;
+  /**
+   * `setup_note` items only (gym.md "Setup notes"): the lift's id, so the app can say "Setup note:
+   * Leg press". Never the note's text.
+   */
+  setupNote?: { exerciseId: string };
 }
 
 /**
@@ -262,7 +269,7 @@ const itemOf = (row: ChangeRow, entryUpdatedAt: string | Date | undefined): Chan
 export async function listChanges(
   strapi: Core.Strapi,
   userId: number,
-  opts: { before?: unknown; limit?: unknown; gym?: boolean; water?: boolean; recipes?: boolean; pushupRung?: boolean; workoutSets?: boolean; savedMeals?: boolean; myFoods?: boolean },
+  opts: { before?: unknown; limit?: unknown; gym?: boolean; water?: boolean; recipes?: boolean; pushupRung?: boolean; workoutSets?: boolean; savedMeals?: boolean; myFoods?: boolean; dayTags?: boolean; setupNotes?: boolean },
   now = new Date()
 ): Promise<{ changes: Array<ChangeItem | GymChangeItem>; nextBefore: number | null }> {
   const before = typeof opts.before === 'string' && /^[1-9]\d{0,15}$/.test(opts.before) ? Number(opts.before) : null;
@@ -289,6 +296,10 @@ export async function listChanges(
               ...(opts.pushupRung === true ? [PUSHUP_RUNG_CHANGE] : []),
               // mcp-past-sets.md §4: only with `include=workout_sets`
               ...(opts.workoutSets === true ? [PAST_SET_CHANGE] : []),
+              // day-tags.md §4: only with `include=day_tags`
+              ...(opts.dayTags === true ? ['day_tag'] : []),
+              // gym.md "Setup notes": only with `include=setup_notes`
+              ...(opts.setupNotes === true ? [SETUP_NOTE_CHANGE] : []),
             ],
           },
         },
@@ -296,13 +307,14 @@ export async function listChanges(
       ],
     },
     // The rung's and the past set's items read their snapshot (ids only); others never select it
-    select: opts.pushupRung === true || opts.workoutSets === true ? RUNG_SELECT : SELECT,
+    select: opts.pushupRung === true || opts.workoutSets === true || opts.setupNotes === true ? RUNG_SELECT : SELECT,
     orderBy: [{ id: 'desc' }],
     limit: limit + 1,
   })) as ChangeRow[];
   const page = rows.slice(0, limit);
   const entries = await entriesOf(strapi, userId, page);
   const pastSetSessions = await pastSetSessionsOf(strapi, userId, page);
+  const notes = page.some((r) => r.type === SETUP_NOTE_CHANGE) ? await setupNoteStateOf(strapi, userId, page) : null;
   const rungs = page.some((r) => r.type === PUSHUP_RUNG_CHANGE) ? await rungStateOf(strapi, userId, await userDocumentIdOf(strapi, userId)) : null;
   return {
     changes: page.map((r) =>
@@ -310,6 +322,8 @@ export async function listChanges(
         ? gymItemOf(r)
         : r.type === PUSHUP_RUNG_CHANGE
           ? rungItemOf(r, rungUndoable(r, rungs?.profile ?? null, rungs?.newest ?? null))
+          : r.type === SETUP_NOTE_CHANGE
+            ? setupNoteItemOf(r, setupNoteUndoable(r, notes))
           : r.type === PAST_SET_CHANGE
             ? pastSetItemOf(r, pastSetUndoable(r, entries.get(`${r.type}:${r.entryDocumentId}`), pastSetSessions.get(r.entryDocumentId)))
             : itemOf(r, entries.get(`${r.type}:${r.entryDocumentId}`))
@@ -331,6 +345,8 @@ const RESTORED: Record<MarkedUid, readonly string[]> = {
   'api::meal-entry.meal-entry': ['calories', 'proteinG', 'description', 'slot', 'eatenAt', 'localDate', 'estimateExact', 'deletedAt', 'lastEditedBy', 'byClient', 'items'],
   'api::weight-entry.weight-entry': ['deletedAt', 'lastEditedBy', 'byClient'],
   'api::day-off.day-off': ['deletedAt', 'lastEditedBy', 'byClient'],
+  // day-tags.md §4: an untag's undo brings the row back (the live-key rule runs again)
+  'api::day-tag.day-tag': ['deletedAt', 'lastEditedBy', 'byClient'],
   'api::water-entry.water-entry': ['deletedAt', 'lastEditedBy', 'byClient'],
   // mcp-food-tools.md §5: the fields Claude's writes change (lib/mcp-food-write.ts snapshots them)
   'api::saved-meal.saved-meal': ['name', 'description', 'items', 'calories', 'proteinG', 'deletedAt', 'lastEditedBy', 'byClient'],
@@ -374,6 +390,7 @@ export async function undoChange(strapi: Core.Strapi, userId: number, id: unknow
   // mcp-food-tools.md §1: a change whose grant can no longer read its area answers as unknown
   if (first && LEVELED[first.type] && !((await grantsReading(strapi, userId))[first.type] ?? []).includes(first.grantId ?? -1)) throw new UndoRefused('not_found');
   if (first?.type === PUSHUP_RUNG_CHANGE) return undoRung(strapi, userId, where, now);
+  if (first?.type === SETUP_NOTE_CHANGE) return undoSetupNote(strapi, userId, where, now);
   if (first?.type === PAST_SET_CHANGE) return undoPastSet(strapi, userId, where, now);
   const uid = first ? UID_OF[first.type] : undefined;
   if (!uid || !(MARKED_UIDS as readonly string[]).includes(uid)) throw new UndoRefused('not_found');
@@ -557,4 +574,95 @@ export async function purgeChanges(strapi: Core.Strapi, now = new Date()): Promi
 /** Deletes the changes of an entry that is itself deleted for good (req. 19: "deleted with the entry"). */
 export async function deleteChangesOf(strapi: Core.Strapi, type: ChangeType, documentId: string): Promise<void> {
   await strapi.db.query(CHANGE).deleteMany({ where: { type, entryDocumentId: documentId } });
+}
+
+const GYM = 'api::gym.gym';
+/** A setup-note row's lift id, re-read as stored: null when absent or odd. */
+const noteLiftOf = (row: ChangeRow): string | null => {
+  const id = row.snapshot?.exerciseId;
+  return typeof id === 'string' && isLiftId(id) ? id : null;
+};
+const noteOrNull = (v: unknown): string | null => (typeof v === 'string' ? v : null);
+
+/**
+ * The current notes of the gyms on a page's `setup_note` rows, and the newest change per (gym, lift):
+ * a row is undoable only while it is the newest for its lift and the note is still the one written.
+ */
+async function setupNoteStateOf(strapi: Core.Strapi, userId: number, rows: ChangeRow[]) {
+  const gyms = [...new Set(rows.filter((r) => r.type === SETUP_NOTE_CHANGE).map((r) => r.entryDocumentId))];
+  const notes = new Map<string, Record<string, unknown>>();
+  for (const documentId of gyms) {
+    const gym = (await strapi.db.query(GYM).findOne({ where: { documentId, owner: { id: userId }, deletedAt: null }, select: ['setupNotes'] })) as { setupNotes?: unknown } | null;
+    if (gym) notes.set(documentId, gym.setupNotes && typeof gym.setupNotes === 'object' ? (gym.setupNotes as Record<string, unknown>) : {});
+  }
+  const all = (await strapi.db.query(CHANGE).findMany({ where: { owner: { id: userId }, type: SETUP_NOTE_CHANGE, entryDocumentId: { $in: gyms } }, select: ['id', 'entryDocumentId', 'snapshot'], orderBy: [{ id: 'desc' }] })) as ChangeRow[];
+  const newest = new Map<string, number>();
+  for (const r of all) {
+    const key = `${r.entryDocumentId}:${String(r.snapshot?.exerciseId)}`;
+    if (!newest.has(key)) newest.set(key, r.id);
+  }
+  return { notes, newest };
+}
+
+const setupNoteUndoable = (row: ChangeRow, state: Awaited<ReturnType<typeof setupNoteStateOf>> | null): boolean => {
+  const lift = noteLiftOf(row);
+  if (row.undoneAt || !state || !lift) return false;
+  const gym = state.notes.get(row.entryDocumentId);
+  if (!gym) return false;
+  return state.newest.get(`${row.entryDocumentId}:${lift}`) === row.id && noteOrNull(gym[lift]) === noteOrNull(row.snapshot?.written);
+};
+
+const setupNoteItemOf = (row: ChangeRow, undoable: boolean): ChangeItem => ({
+  id: row.id,
+  at: iso(row.createdAt) as string,
+  tool: row.tool,
+  type: SETUP_NOTE_CHANGE,
+  documentId: row.entryDocumentId,
+  clientId: null,
+  byClient: row.byClient,
+  undoable,
+  undoneAt: iso(row.undoneAt),
+  setupNote: { exerciseId: noteLiftOf(row) ?? '' },
+});
+
+/**
+ * Undoes a `set_setup_note` change (gym.md "Setup notes") under the gym's row lock, which the app's
+ * PUT of `setupNotes` takes too: stale (setupNoteUndoable) is changed_since; otherwise the note
+ * before is restored exactly (none removes the key).
+ */
+async function undoSetupNote(strapi: Core.Strapi, userId: number, where: Record<string, unknown>, now: Date): Promise<ChangeItem> {
+  const first = (await strapi.db.query(CHANGE).findOne({ where, select: ['entryDocumentId'] })) as { entryDocumentId: string } | null;
+  if (!first) throw new UndoRefused('not_found');
+  const key = rowLockKey(GYM, GYM_ROW_LOCK, first.entryDocumentId);
+  const release = await acquireLocalLock(key);
+  try {
+    return await strapi.db.transaction(async ({ trx, onCommit, onRollback }: { trx: never; onCommit(cb: () => void): void; onRollback(cb: () => void): void }) => {
+      await sharedLockInTransaction(strapi, trx, key);
+      onCommit(release);
+      onRollback(release);
+      const row = (await strapi.db.query(CHANGE).findOne({ where, select: RUNG_SELECT })) as ChangeRow | null;
+      if (!row) throw new UndoRefused('not_found');
+      if (row.undoneAt) throw new UndoRefused('already_undone');
+      const lift = noteLiftOf(row);
+      const state = await setupNoteStateOf(strapi, userId, [row]);
+      const gym = state.notes.get(row.entryDocumentId);
+      if (!lift || !gym) throw new UndoRefused('not_found');
+      if (!setupNoteUndoable(row, state)) throw new UndoRefused('changed_since');
+      const next: Record<string, unknown> = { ...gym };
+      const before = noteOrNull(row.snapshot?.before);
+      if (before === null) delete next[lift];
+      else next[lift] = before;
+      const updated = await strapi.documents(GYM as never).update({ documentId: row.entryDocumentId, data: { setupNotes: Object.keys(next).length > 0 ? next : null } as never });
+      if (!updated) throw new UndoRefused('not_found');
+      await strapi.db.query(CHANGE).update({ where: { id: row.id }, data: { undoneAt: now } });
+      await strapi
+        .plugin('end-users-mcp')
+        .service('audit')
+        .record({ userId, grantId: row.grantId, tool: 'undo', status: 'ok', entryDocumentId: row.entryDocumentId });
+      return setupNoteItemOf({ ...row, undoneAt: now }, false);
+    });
+  } catch (error) {
+    release();
+    throw error;
+  }
 }

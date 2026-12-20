@@ -48,7 +48,9 @@
         "pushup_rung",
         "workout_set",
         "saved_meal",
-        "my_food"
+        "my_food",
+        "day_tag",
+        "setup_note"
       ],
       "required": true
     },

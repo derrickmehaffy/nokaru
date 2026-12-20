@@ -1,0 +1,895 @@
+{
+  "version": "1.1",
+  "date": "2026-12-19",
+  "source": "docs/contracts/day-tags.md \u00a73",
+  "constants": {
+    "sinceDays": 28,
+    "recentDays": 7
+  },
+  "contextTagFor": [
+    {
+      "name": "no tags",
+      "input": {
+        "tags": [],
+        "completeWeeks": 4
+      },
+      "expected": null
+    },
+    {
+      "name": "creatine 27 days before the window's end holds",
+      "input": {
+        "tags": [
+          {
+            "tag": "creatine",
+            "day": 1
+          }
+        ],
+        "completeWeeks": 4
+      },
+      "expected": {
+        "tag": "creatine",
+        "day": 1
+      }
+    },
+    {
+      "name": "creatine 28 days before the window's end doesn't",
+      "input": {
+        "tags": [
+          {
+            "tag": "creatine",
+            "day": 0
+          }
+        ],
+        "completeWeeks": 4
+      },
+      "expected": null
+    },
+    {
+      "name": "creatine on the window's last day holds",
+      "input": {
+        "tags": [
+          {
+            "tag": "creatine",
+            "day": 28
+          }
+        ],
+        "completeWeeks": 4
+      },
+      "expected": {
+        "tag": "creatine",
+        "day": 28
+      }
+    },
+    {
+      "name": "creatine after the window (the check-in day) doesn't",
+      "input": {
+        "tags": [
+          {
+            "tag": "creatine",
+            "day": 29
+          }
+        ],
+        "completeWeeks": 4
+      },
+      "expected": null
+    },
+    {
+      "name": "a new medicine holds like creatine",
+      "input": {
+        "tags": [
+          {
+            "tag": "newMedicine",
+            "day": 10
+          }
+        ],
+        "completeWeeks": 4
+      },
+      "expected": {
+        "tag": "newMedicine",
+        "day": 10
+      }
+    },
+    {
+      "name": "creatine before the start date still holds within 28 days",
+      "input": {
+        "tags": [
+          {
+            "tag": "creatine",
+            "day": -3
+          }
+        ],
+        "completeWeeks": 3
+      },
+      "expected": {
+        "tag": "creatine",
+        "day": -3
+      }
+    },
+    {
+      "name": "travel in the window's last 7 days holds",
+      "input": {
+        "tags": [
+          {
+            "tag": "travel",
+            "day": 22
+          }
+        ],
+        "completeWeeks": 4
+      },
+      "expected": {
+        "tag": "travel",
+        "day": 22
+      }
+    },
+    {
+      "name": "travel 7 days before the window's end doesn't",
+      "input": {
+        "tags": [
+          {
+            "tag": "travel",
+            "day": 21
+          }
+        ],
+        "completeWeeks": 4
+      },
+      "expected": null
+    },
+    {
+      "name": "period in the last week holds",
+      "input": {
+        "tags": [
+          {
+            "tag": "period",
+            "day": 25
+          }
+        ],
+        "completeWeeks": 4
+      },
+      "expected": {
+        "tag": "period",
+        "day": 25
+      }
+    },
+    {
+      "name": "a salty meal on the window's last day holds",
+      "input": {
+        "tags": [
+          {
+            "tag": "saltyMeal",
+            "day": 28
+          }
+        ],
+        "completeWeeks": 4
+      },
+      "expected": {
+        "tag": "saltyMeal",
+        "day": 28
+      }
+    },
+    {
+      "name": "a salty meal on the check-in day doesn't",
+      "input": {
+        "tags": [
+          {
+            "tag": "saltyMeal",
+            "day": 29
+          }
+        ],
+        "completeWeeks": 4
+      },
+      "expected": null
+    },
+    {
+      "name": "3 complete weeks: travel on day 21 holds",
+      "input": {
+        "tags": [
+          {
+            "tag": "travel",
+            "day": 21
+          }
+        ],
+        "completeWeeks": 3
+      },
+      "expected": {
+        "tag": "travel",
+        "day": 21
+      }
+    },
+    {
+      "name": "3 complete weeks: travel on day 22 doesn't",
+      "input": {
+        "tags": [
+          {
+            "tag": "travel",
+            "day": 22
+          }
+        ],
+        "completeWeeks": 3
+      },
+      "expected": null
+    },
+    {
+      "name": "tags that aren't water-shift never hold",
+      "input": {
+        "tags": [
+          {
+            "tag": "alcohol",
+            "day": 27
+          },
+          {
+            "tag": "lateMeal",
+            "day": 27
+          },
+          {
+            "tag": "shortNight",
+            "day": 27
+          },
+          {
+            "tag": "sore",
+            "day": 27
+          }
+        ],
+        "completeWeeks": 4
+      },
+      "expected": null
+    },
+    {
+      "name": "the latest holding tag wins",
+      "input": {
+        "tags": [
+          {
+            "tag": "creatine",
+            "day": 10
+          },
+          {
+            "tag": "travel",
+            "day": 24
+          },
+          {
+            "tag": "alcohol",
+            "day": 26
+          }
+        ],
+        "completeWeeks": 4
+      },
+      "expected": {
+        "tag": "travel",
+        "day": 24
+      }
+    },
+    {
+      "name": "on one day, the display order wins (period before travel)",
+      "input": {
+        "tags": [
+          {
+            "tag": "travel",
+            "day": 24
+          },
+          {
+            "tag": "period",
+            "day": 24
+          }
+        ],
+        "completeWeeks": 4
+      },
+      "expected": {
+        "tag": "period",
+        "day": 24
+      }
+    },
+    {
+      "name": "on one day, creatine before a salty meal",
+      "input": {
+        "tags": [
+          {
+            "tag": "saltyMeal",
+            "day": 24
+          },
+          {
+            "tag": "creatine",
+            "day": 24
+          }
+        ],
+        "completeWeeks": 4
+      },
+      "expected": {
+        "tag": "creatine",
+        "day": 24
+      }
+    },
+    {
+      "name": "a held tag beats a later one that doesn't hold",
+      "input": {
+        "tags": [
+          {
+            "tag": "creatine",
+            "day": 20
+          },
+          {
+            "tag": "sore",
+            "day": 28
+          },
+          {
+            "tag": "travel",
+            "day": 29
+          }
+        ],
+        "completeWeeks": 4
+      },
+      "expected": {
+        "tag": "creatine",
+        "day": 20
+      }
+    },
+    {
+      "name": "a day that isn't a whole number is ignored",
+      "input": {
+        "tags": [
+          {
+            "tag": "travel",
+            "day": 24.5
+          }
+        ],
+        "completeWeeks": 4
+      },
+      "expected": null
+    },
+    {
+      "name": "on one day, the display order wins with the winner listed first (period, then travel)",
+      "input": {
+        "tags": [
+          {
+            "tag": "period",
+            "day": 24
+          },
+          {
+            "tag": "travel",
+            "day": 24
+          }
+        ],
+        "completeWeeks": 4
+      },
+      "expected": {
+        "tag": "period",
+        "day": 24
+      }
+    },
+    {
+      "name": "the latest holding tag wins when listed before an earlier one",
+      "input": {
+        "tags": [
+          {
+            "tag": "travel",
+            "day": 24
+          },
+          {
+            "tag": "creatine",
+            "day": 10
+          }
+        ],
+        "completeWeeks": 4
+      },
+      "expected": {
+        "tag": "travel",
+        "day": 24
+      }
+    }
+  ],
+  "checkIn": [
+    {
+      "name": "slow, no tag: the offer as before",
+      "input": {
+        "completeWeeks": 4,
+        "asOfDay": 29,
+        "windowFromDay": 8,
+        "formulaBasis": "average",
+        "target": 1500,
+        "tdee": 1854.9,
+        "stepsTarget": 6000,
+        "medicationMode": false,
+        "loggedDaysPerWeek": [
+          6,
+          7,
+          5
+        ],
+        "last7AvgKcal": 1750,
+        "prev7AvgKcal": 1800,
+        "rate": {
+          "status": "ok",
+          "lossPctPerWeek": 0.2,
+          "lossKgPerWeek": 0.139
+        },
+        "lastTargetChangeDay": null,
+        "lastDeclineDay": null,
+        "stepRampAction": "hold",
+        "stepsTwoWeekAvg": 6500,
+        "contextTag": null
+      },
+      "expected": {
+        "messages": [],
+        "offer": {
+          "key": "offer.slow",
+          "options": [
+            {
+              "kind": "decreaseKcal",
+              "newTarget": 1350,
+              "delta": -150
+            },
+            {
+              "kind": "increaseSteps",
+              "newStepsTarget": 9000,
+              "delta": 3000
+            }
+          ]
+        },
+        "noOfferReason": null
+      }
+    },
+    {
+      "name": "slow, creatine holds: no offer, contextTag",
+      "input": {
+        "completeWeeks": 4,
+        "asOfDay": 29,
+        "windowFromDay": 8,
+        "formulaBasis": "average",
+        "target": 1500,
+        "tdee": 1854.9,
+        "stepsTarget": 6000,
+        "medicationMode": false,
+        "loggedDaysPerWeek": [
+          6,
+          7,
+          5
+        ],
+        "last7AvgKcal": 1750,
+        "prev7AvgKcal": 1800,
+        "rate": {
+          "status": "ok",
+          "lossPctPerWeek": 0.2,
+          "lossKgPerWeek": 0.139
+        },
+        "lastTargetChangeDay": null,
+        "lastDeclineDay": null,
+        "stepRampAction": "hold",
+        "stepsTwoWeekAvg": 6500,
+        "contextTag": {
+          "tag": "creatine",
+          "day": 10
+        }
+      },
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "contextTag"
+      }
+    },
+    {
+      "name": "slow, travel holds: no offer, contextTag",
+      "input": {
+        "completeWeeks": 4,
+        "asOfDay": 29,
+        "windowFromDay": 8,
+        "formulaBasis": "average",
+        "target": 1500,
+        "tdee": 1854.9,
+        "stepsTarget": 6000,
+        "medicationMode": false,
+        "loggedDaysPerWeek": [
+          6,
+          7,
+          5
+        ],
+        "last7AvgKcal": 1750,
+        "prev7AvgKcal": 1800,
+        "rate": {
+          "status": "ok",
+          "lossPctPerWeek": 0.2,
+          "lossKgPerWeek": 0.139
+        },
+        "lastTargetChangeDay": null,
+        "lastDeclineDay": null,
+        "stepRampAction": "hold",
+        "stepsTwoWeekAvg": 6500,
+        "contextTag": {
+          "tag": "travel",
+          "day": 24
+        }
+      },
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "contextTag"
+      }
+    },
+    {
+      "name": "on track wins over a tag",
+      "input": {
+        "completeWeeks": 4,
+        "asOfDay": 29,
+        "windowFromDay": 8,
+        "formulaBasis": "average",
+        "target": 1500,
+        "tdee": 1854.9,
+        "stepsTarget": 6000,
+        "medicationMode": false,
+        "loggedDaysPerWeek": [
+          6,
+          7,
+          5
+        ],
+        "last7AvgKcal": 1750,
+        "prev7AvgKcal": 1800,
+        "rate": {
+          "status": "ok",
+          "lossPctPerWeek": 0.5,
+          "lossKgPerWeek": 0.351
+        },
+        "lastTargetChangeDay": null,
+        "lastDeclineDay": null,
+        "stepRampAction": "hold",
+        "stepsTwoWeekAvg": 6500,
+        "contextTag": {
+          "tag": "creatine",
+          "day": 10
+        }
+      },
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "onTrack"
+      }
+    },
+    {
+      "name": "a tag never hides a safety message: fast loss",
+      "input": {
+        "completeWeeks": 4,
+        "asOfDay": 29,
+        "windowFromDay": 8,
+        "formulaBasis": "average",
+        "target": 1350,
+        "tdee": 1854.9,
+        "stepsTarget": 6000,
+        "medicationMode": false,
+        "loggedDaysPerWeek": [
+          6,
+          7,
+          5
+        ],
+        "last7AvgKcal": 1750,
+        "prev7AvgKcal": 1800,
+        "rate": {
+          "status": "ok",
+          "lossPctPerWeek": 1.2,
+          "lossKgPerWeek": 0.82
+        },
+        "lastTargetChangeDay": null,
+        "lastDeclineDay": null,
+        "stepRampAction": "hold",
+        "stepsTwoWeekAvg": 6500,
+        "contextTag": {
+          "tag": "creatine",
+          "day": 10
+        }
+      },
+      "expected": {
+        "messages": [
+          {
+            "key": "safety.fast",
+            "offer": {
+              "kind": "increaseKcal",
+              "newTarget": 1550
+            }
+          }
+        ],
+        "offer": null,
+        "noOfferReason": "safetyFirst"
+      }
+    },
+    {
+      "name": "a tag never hides a safety message: low intake, then the hold",
+      "input": {
+        "completeWeeks": 4,
+        "asOfDay": 29,
+        "windowFromDay": 8,
+        "formulaBasis": "average",
+        "target": 1500,
+        "tdee": 1854.9,
+        "stepsTarget": 6000,
+        "medicationMode": false,
+        "loggedDaysPerWeek": [
+          6,
+          7,
+          5
+        ],
+        "last7AvgKcal": 1100,
+        "prev7AvgKcal": 1800,
+        "rate": {
+          "status": "ok",
+          "lossPctPerWeek": 0.2,
+          "lossKgPerWeek": 0.139
+        },
+        "lastTargetChangeDay": null,
+        "lastDeclineDay": null,
+        "stepRampAction": "hold",
+        "stepsTwoWeekAvg": 6500,
+        "contextTag": {
+          "tag": "creatine",
+          "day": 10
+        }
+      },
+      "expected": {
+        "messages": [
+          {
+            "key": "safety.lowWeek"
+          }
+        ],
+        "offer": null,
+        "noOfferReason": "contextTag"
+      }
+    },
+    {
+      "name": "not enough logging wins over a tag",
+      "input": {
+        "completeWeeks": 4,
+        "asOfDay": 29,
+        "windowFromDay": 8,
+        "formulaBasis": "average",
+        "target": 1500,
+        "tdee": 1854.9,
+        "stepsTarget": 6000,
+        "medicationMode": false,
+        "loggedDaysPerWeek": [
+          6,
+          4,
+          5
+        ],
+        "last7AvgKcal": 1750,
+        "prev7AvgKcal": 1800,
+        "rate": {
+          "status": "ok",
+          "lossPctPerWeek": 0.2,
+          "lossKgPerWeek": 0.139
+        },
+        "lastTargetChangeDay": null,
+        "lastDeclineDay": null,
+        "stepRampAction": "hold",
+        "stepsTwoWeekAvg": 6500,
+        "contextTag": {
+          "tag": "creatine",
+          "day": 10
+        }
+      },
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "notEnoughLogging"
+      }
+    },
+    {
+      "name": "declined recently wins over a tag",
+      "input": {
+        "completeWeeks": 4,
+        "asOfDay": 29,
+        "windowFromDay": 8,
+        "formulaBasis": "average",
+        "target": 1500,
+        "tdee": 1854.9,
+        "stepsTarget": 6000,
+        "medicationMode": false,
+        "loggedDaysPerWeek": [
+          6,
+          7,
+          5
+        ],
+        "last7AvgKcal": 1750,
+        "prev7AvgKcal": 1800,
+        "rate": {
+          "status": "ok",
+          "lossPctPerWeek": 0.2,
+          "lossKgPerWeek": 0.139
+        },
+        "lastTargetChangeDay": null,
+        "lastDeclineDay": 20,
+        "stepRampAction": "hold",
+        "stepsTwoWeekAvg": 6500,
+        "contextTag": {
+          "tag": "creatine",
+          "day": 10
+        }
+      },
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "declinedRecently"
+      }
+    },
+    {
+      "name": "at goal wins over a tag",
+      "input": {
+        "completeWeeks": 4,
+        "asOfDay": 29,
+        "windowFromDay": 8,
+        "formulaBasis": "average",
+        "target": 1500,
+        "tdee": 1854.9,
+        "stepsTarget": 6000,
+        "medicationMode": false,
+        "loggedDaysPerWeek": [
+          6,
+          7,
+          5
+        ],
+        "last7AvgKcal": 1750,
+        "prev7AvgKcal": 1800,
+        "rate": {
+          "status": "ok",
+          "lossPctPerWeek": 0.2,
+          "lossKgPerWeek": 0.139
+        },
+        "lastTargetChangeDay": null,
+        "lastDeclineDay": null,
+        "stepRampAction": "hold",
+        "stepsTwoWeekAvg": 6500,
+        "contextTag": {
+          "tag": "creatine",
+          "day": 10
+        },
+        "goalWeightKg": 68,
+        "trendKg": 67.5
+      },
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "atGoal"
+      }
+    },
+    {
+      "name": "no option left wins over a tag",
+      "input": {
+        "completeWeeks": 4,
+        "asOfDay": 29,
+        "windowFromDay": 8,
+        "formulaBasis": "average",
+        "target": 1500,
+        "tdee": 1854.9,
+        "stepsTarget": 6000,
+        "medicationMode": true,
+        "loggedDaysPerWeek": [
+          6,
+          7,
+          5
+        ],
+        "last7AvgKcal": 1750,
+        "prev7AvgKcal": 1800,
+        "rate": {
+          "status": "ok",
+          "lossPctPerWeek": 0.2,
+          "lossKgPerWeek": 0.139
+        },
+        "lastTargetChangeDay": null,
+        "lastDeclineDay": null,
+        "stepRampAction": "raise",
+        "stepsTwoWeekAvg": 6500,
+        "contextTag": {
+          "tag": "creatine",
+          "day": 10
+        }
+      },
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "noOptionLeft"
+      }
+    },
+    {
+      "name": "too early wins over a tag",
+      "input": {
+        "completeWeeks": 3,
+        "asOfDay": 22,
+        "windowFromDay": 1,
+        "formulaBasis": "average",
+        "target": 1500,
+        "tdee": 1854.9,
+        "stepsTarget": 6000,
+        "medicationMode": false,
+        "loggedDaysPerWeek": [
+          6,
+          7,
+          5
+        ],
+        "last7AvgKcal": 1750,
+        "prev7AvgKcal": 1800,
+        "rate": {
+          "status": "tooEarly"
+        },
+        "lastTargetChangeDay": null,
+        "lastDeclineDay": null,
+        "stepRampAction": "hold",
+        "stepsTwoWeekAvg": 6500,
+        "contextTag": {
+          "tag": "creatine",
+          "day": 10
+        }
+      },
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "tooEarly"
+      }
+    },
+    {
+      "name": "not enough data wins over a tag",
+      "input": {
+        "completeWeeks": 4,
+        "asOfDay": 29,
+        "windowFromDay": 8,
+        "formulaBasis": "average",
+        "target": 1500,
+        "tdee": 1854.9,
+        "stepsTarget": 6000,
+        "medicationMode": false,
+        "loggedDaysPerWeek": [
+          6,
+          7,
+          5
+        ],
+        "last7AvgKcal": 1750,
+        "prev7AvgKcal": 1800,
+        "rate": {
+          "status": "notEnoughData"
+        },
+        "lastTargetChangeDay": null,
+        "lastDeclineDay": null,
+        "stepRampAction": "hold",
+        "stepsTwoWeekAvg": 6500,
+        "contextTag": {
+          "tag": "creatine",
+          "day": 10
+        }
+      },
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "notEnoughData"
+      }
+    },
+    {
+      "name": "a change too recent wins over a tag",
+      "input": {
+        "completeWeeks": 4,
+        "asOfDay": 29,
+        "windowFromDay": 8,
+        "formulaBasis": "average",
+        "target": 1500,
+        "tdee": 1854.9,
+        "stepsTarget": 6000,
+        "medicationMode": false,
+        "loggedDaysPerWeek": [
+          6,
+          7,
+          5
+        ],
+        "last7AvgKcal": 1750,
+        "prev7AvgKcal": 1800,
+        "rate": {
+          "status": "ok",
+          "lossPctPerWeek": 0.2,
+          "lossKgPerWeek": 0.139
+        },
+        "lastTargetChangeDay": 10,
+        "lastDeclineDay": null,
+        "stepRampAction": "hold",
+        "stepsTwoWeekAvg": 6500,
+        "contextTag": {
+          "tag": "creatine",
+          "day": 10
+        }
+      },
+      "expected": {
+        "messages": [],
+        "offer": null,
+        "noOfferReason": "changeTooRecent"
+      }
+    }
+  ]
+}

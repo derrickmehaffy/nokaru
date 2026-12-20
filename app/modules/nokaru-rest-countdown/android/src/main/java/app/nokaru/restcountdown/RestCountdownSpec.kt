@@ -28,6 +28,16 @@ data class RestCountdownSpec(
    * ignores it on a channel the app creates.
    */
   val visibility: Int,
+  /**
+   * The session card (Research 38, item 2): posted under the tag of the scheduled "Rest done"
+   * (expo-notifications posts with tag = its identifier and id 0), so "Rest done" replaces the card
+   * in place at the rest's end. Null: our own id, no tag.
+   */
+  val tag: String? = null,
+  /** What a secure lock screen shows instead (the card's publicVersion): no lift name. Null: none. */
+  val publicTitle: String? = null,
+  /** Android 16+: a Live Update (requestPromotedOngoing), the status-bar chip and always-on display. */
+  val promoted: Boolean = false,
 )
 
 object RestCountdownSpecs {
@@ -56,6 +66,47 @@ object RestCountdownSpecs {
       visibility = VISIBILITY_PRIVATE,
     )
   }
+}
+
+/**
+ * The gym session card (Research 38, item 2; PM 2026-12-19): the rest countdown grown into the
+ * session's one notification. Resting (or a warm-up or finisher running), a countdown to its end,
+ * timed out there; between sets, "Up next" with no time. Always PRIVATE, with a public version
+ * that names no lift. No action of its own: at the rest's end "Rest done" (with its Log as planned)
+ * replaces it under the same tag and id, so the locked action stays exactly today's.
+ */
+object SessionCardSpecs {
+  /** expo-notifications' id for every notification it posts (ExpoPresentationDelegate). */
+  const val EXPO_NOTIFY_ID = 0
+
+  /** Null when the time is already up: clear instead. */
+  fun counting(endAtMs: Long, nowMs: Long, title: String, body: String, publicTitle: String, tag: String?): RestCountdownSpec? {
+    val base = RestCountdownSpecs.build(endAtMs, nowMs, title, body) ?: return null
+    return base.copy(
+      notificationId = if (tag != null) EXPO_NOTIFY_ID else RestCountdownSpecs.NOTIFICATION_ID,
+      tag = tag,
+      publicTitle = publicTitle,
+      promoted = true,
+    )
+  }
+
+  /** Between sets: what's next, no time, no timeout (cleared by the app). */
+  fun upNext(title: String, body: String, publicTitle: String) = RestCountdownSpec(
+    channelId = RestCountdownSpecs.CHANNEL_ID,
+    notificationId = RestCountdownSpecs.NOTIFICATION_ID,
+    title = title,
+    body = body,
+    whenMs = 0,
+    timeoutAfterMs = 0,
+    ongoing = true,
+    usesChronometer = false,
+    chronometerCountDown = false,
+    showWhen = false,
+    onlyAlertOnce = true,
+    silent = true,
+    visibility = RestCountdownSpecs.VISIBILITY_PRIVATE,
+    publicTitle = publicTitle,
+  )
 }
 
 /**

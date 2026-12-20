@@ -8,11 +8,13 @@ import { isRefusal, reserve, settle } from '../services/ledger';
 import { applyEstimate } from '../middlewares/meal-estimate';
 import { totalsOf } from '../middlewares/validate-input';
 import { defaultSlot, localDateOf } from '../shared/dates';
-import { DayOffInput, IsoDateTime, LocalDate, MAX_WATER_ENTRIES_PER_DAY, MealEntryInput, PUSHUP_RUNGS, PushupRungSchema, WaterEntryInput, WeightEntryInput, type MealItem, type PushupRung } from '../shared/schemas';
+import { DayOffInput, DayTagInput, IsoDateTime, LocalDate, MAX_WATER_ENTRIES_PER_DAY, MealEntryInput, PUSHUP_RUNGS, PushupRungSchema, SETUP_NOTE_MAX, SETUP_NOTES_MAX, SetupNote, SetupNotes, WaterEntryInput, WeightEntryInput, type MealItem, type PushupRung } from '../shared/schemas';
 import { allows, connectorOf, effectiveAreas, type Area, type Areas } from './mcp-areas';
 import { MARKED_UIDS, type MarkedUid } from './mcp-marker';
-import { getOwnProfile, getOwned, listOwned, type MealAnswer, type OwnedWriters, type PushupRungAnswer, type WaterAnswer, type WriteAnswer } from './owned';
-import { acquireLocalLock, sharedLockInTransaction } from './owner-lock';
+import { NEUTRAL_DAY_TAGS, type NeutralDayTag } from '../shared/day-tags';
+import { getOwnProfile, getOwned, listOwned, type DayTagAnswer, type MealAnswer, type OwnedWriters, type PushupRungAnswer, type SetupNoteAnswer, type WaterAnswer, type WriteAnswer } from './owned';
+import { GYM_ROW_LOCK, acquireLocalLock, rowLockKey, sharedLockInTransaction } from './owner-lock';
+import { isLiftId } from '../shared/gym/lift-ids';
 import { withFoodMemory } from './food-memory';
 import type { MemoryFrom } from '../shared/food-memory';
 import { recipeWriters } from './mcp-recipe-write';
@@ -37,6 +39,8 @@ import { foodWriters } from './mcp-food-write';
 
 const WEIGHT = 'api::weight-entry.weight-entry';
 const DAY_OFF = 'api::day-off.day-off';
+const DAY_TAG = 'api::day-tag.day-tag';
+const GYM = 'api::gym.gym';
 const MEAL = 'api::meal-entry.meal-entry';
 const WATER = 'api::water-entry.water-entry';
 const CHANGE = 'api::mcp-change.mcp-change';
@@ -65,7 +69,7 @@ const NO_SUCH_MEAL = 'No such meal.';
 export const MAX_DAYS_BACK = 30;
 
 /** The type of each marked uid, as the change log and the app's history name it. */
-export type ChangeType = 'meal' | 'weight' | 'day_off' | 'water' | 'recipe' | 'saved_meal' | 'my_food';
+export type ChangeType = 'meal' | 'weight' | 'day_off' | 'water' | 'recipe' | 'saved_meal' | 'my_food' | 'day_tag';
 export const CHANGE_TYPE: Record<MarkedUid, ChangeType> = {
   'api::meal-entry.meal-entry': 'meal',
   'api::weight-entry.weight-entry': 'weight',
@@ -77,6 +81,8 @@ export const CHANGE_TYPE: Record<MarkedUid, ChangeType> = {
   // mcp-food-tools.md §5: listed only with `include=saved_meals` / `include=my_foods`
   'api::saved-meal.saved-meal': 'saved_meal',
   'api::my-food.my-food': 'my_food',
+  // day-tags.md §4: listed only with `include=day_tags`
+  'api::day-tag.day-tag': 'day_tag',
 };
 
 /**
@@ -87,6 +93,13 @@ export const CHANGE_TYPE: Record<MarkedUid, ChangeType> = {
 export const PUSHUP_RUNG_CHANGE = 'pushup_rung' as const;
 /** Writes of the rung and their undo take this lock, per user. */
 export const pushupRungLock = (userId: number) => `mcp-write:pushup_rung:${userId}`;
+
+/**
+ * The change type of a `set_setup_note` row (gym.md "Setup notes"): its `entryDocumentId` is the
+ * gym's, and its snapshot is `{ exerciseId, before, written }` (notes, null for none); undo is
+ * lib/mcp-changes.ts's, under the gym's row lock.
+ */
+export const SETUP_NOTE_CHANGE = 'setup_note' as const;
 
 /** The rung's answer: its step on the ladder (null reads as the wall, step 1). */
 export const rungAnswer = (rung: unknown): { rung: PushupRung | null; step: number; of: number } => {
@@ -108,6 +121,8 @@ export const TOOL_WRITERS = {
   delete_recipe: { method: 'deleteRecipe', area: 'recipes' },
   // profile.md `pushupRung`: the one gym write on the main connector
   set_pushup_rung: { method: 'setPushupRung', area: 'gym' },
+  // gym.md "Setup notes": one lift's note on the default gym
+  set_setup_note: { method: 'setSetupNote', area: 'gym' },
   // mcp-food-tools.md §2–§3: usuals (meals) and My foods (foods); log_food needs both (lib/mcp-tool-areas.ts)
   save_usual: { method: 'saveUsual', area: 'meals' },
   update_usual: { method: 'updateUsual', area: 'meals' },
@@ -117,6 +132,9 @@ export const TOOL_WRITERS = {
   update_food: { method: 'updateFood', area: 'foods' },
   delete_food: { method: 'deleteFood', area: 'foods' },
   log_food: { method: 'logFood', area: 'meals' },
+  // day-tags.md §4: the neutral tags only (the input enum is the gate)
+  tag_day: { method: 'tagDay', area: 'day_tags' },
+  untag_day: { method: 'untagDay', area: 'day_tags' },
 } as const satisfies Record<string, { method: keyof OwnedWriters; area: Area }>;
 type WriteTool = keyof typeof TOOL_WRITERS;
 
@@ -229,6 +247,15 @@ export const createMarked = (strapi: Core.Strapi, grant: AccessGrant, tool: Writ
     return { entry, snapshot: null };
   });
 
+/** day-tags.md §4: only the neutral keys are ever written by the connector (checked again here). */
+const neutralTag = (tag: unknown): NeutralDayTag => {
+  if (typeof tag !== 'string' || !(NEUTRAL_DAY_TAGS as readonly string[]).includes(tag)) throw new ToolError(`The tag must be one of ${NEUTRAL_DAY_TAGS.join(', ')}. Nothing was saved.`);
+  return tag as NeutralDayTag;
+};
+/** Aborts a day-tag change that has nothing to write (rolled back: no row, no change row). */
+const ALREADY_TAGGED = new Error('already tagged');
+const NOT_TAGGED = new Error('not tagged');
+
 const notAllowed = () => new ToolError('Not allowed: this connection can’t make that change. The user can allow it in the app, under Settings › Claude access.', 'not_allowed');
 
 /** A refusal of the app's own schema, without echoing what was sent. */
@@ -241,6 +268,9 @@ function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: (
   const must = (area: Area) => {
     if (!allows(areas, area, 'write')) throw notAllowed();
   };
+  /** The user's live row of a tag on a date (owner-scoped through the grant's own readers). */
+  const liveTag = async (localDate: string, tag: NeutralDayTag) =>
+    (await listOwned<{ documentId: string; clientId: string }>(strapi, DAY_TAG, { userId: grant.userId, areas }, { fields: ['documentId', 'clientId'], where: { localDate, tag }, limit: 1 })).rows[0] ?? null;
   return {
     ...recipeWriters(strapi, grant, areas, now),
     ...foodWriters(strapi, grant, areas, now),
@@ -284,6 +314,58 @@ function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: (
         if (sameDay.rows.length > 0) throw new ToolError(`${localDate} is already a day off. Nothing was saved.`, 'conflict');
       });
       return { ...created, localDate, status: 'created' };
+    },
+
+    /**
+     * day-tags.md §4: a neutral tag on a date (the input enum keeps sensitive keys and period out;
+     * this checks again). The date's live tag, if any, is answered as `existing`: no second row.
+     */
+    async tagDay(input): Promise<DayTagAnswer> {
+      must('day_tags');
+      const tag = neutralTag(input.tag);
+      const timezone = await timezoneOf(strapi, grant);
+      const localDate = writeDate(input.localDate, timezone, now());
+      const parsed = DayTagInput.safeParse({ clientId: input.clientId, localDate, tag });
+      if (!parsed.success) throw invalid('day tag');
+      const found = await existing(strapi, DAY_TAG, parsed.data.clientId, grant.userId);
+      if (found) return { documentId: found.documentId, clientId: found.clientId, localDate, tag, status: 'existing' };
+      let live: { documentId: string; clientId: string } | null = null;
+      const created = await createMarked(strapi, grant, 'tag_day', DAY_TAG, parsed.data, async () => {
+        live = await liveTag(localDate, tag);
+        // Nothing to write: the abort below rolls back, and no change row is kept
+        if (live) throw ALREADY_TAGGED;
+      }).catch((error: unknown) => {
+        if (error === ALREADY_TAGGED) return null;
+        throw error;
+      });
+      if (!created) {
+        const row = live as { documentId: string; clientId: string } | null;
+        return { documentId: row?.documentId ?? null, clientId: row?.clientId ?? null, localDate, tag, status: 'existing' };
+      }
+      return { ...created, localDate, tag, status: 'created' };
+    },
+
+    /** day-tags.md §4: the app's untag (a tombstone), marked, with a change row its undo restores. */
+    async untagDay(input): Promise<DayTagAnswer> {
+      must('day_tags');
+      const tag = neutralTag(input.tag);
+      const timezone = await timezoneOf(strapi, grant);
+      const localDate = writeDate(input.localDate, timezone, now());
+      const answer = await inChange(strapi, grant, 'untag_day', DAY_TAG, async () => {
+        const row = await liveTag(localDate, tag);
+        if (!row) throw NOT_TAGGED;
+        const before = (await strapi.db.query(DAY_TAG).findOne({ where: { documentId: row.documentId }, select: ['deletedAt', 'lastEditedBy', 'byClient'] })) as Record<string, unknown>;
+        const entry = (await strapi.documents(DAY_TAG as never).update({
+          documentId: row.documentId,
+          data: { deletedAt: now().toISOString(), lastEditedBy: 'mcp', byClient: grant.clientHost || null } as never,
+        })) as unknown as Entry;
+        return { entry, snapshot: { deletedAt: before.deletedAt ?? null, lastEditedBy: before.lastEditedBy ?? null, byClient: before.byClient ?? null } };
+      }).catch((error: unknown) => {
+        if (error === NOT_TAGGED) return null;
+        throw error;
+      });
+      if (!answer) return { documentId: null, clientId: null, localDate, tag, status: 'absent' };
+      return { ...answer, localDate, tag, status: 'removed' };
     },
 
     async logWater(input): Promise<WaterAnswer> {
@@ -445,6 +527,8 @@ function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: (
      * user's rung lock. Only the one field; `null` isn't accepted (clearing is the app's). The same
      * rung again writes nothing.
      */
+    setSetupNote,
+
     async setPushupRung(input): Promise<PushupRungAnswer> {
       must('gym');
       const parsed = PushupRungSchema.safeParse(input?.rung);
@@ -486,6 +570,61 @@ function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: (
       }
     },
   };
+
+  /**
+   * gym.md "Setup notes": sets (or clears, with null) one lift's note on the default gym, under the
+   * gym's row lock (the app's PUT takes it too), with a change row holding the note before. The
+   * same note again writes nothing.
+   */
+  async function setSetupNote(input: { exerciseId: string; note: string | null }): Promise<SetupNoteAnswer> {
+    if (!allows(areas, 'gym', 'write')) throw notAllowed();
+    const id = typeof input?.exerciseId === 'string' ? input.exerciseId : '';
+    if (!isLiftId(id)) throw new ToolError('That isn’t a lift from the library. Nothing was saved.');
+    let note: string | null = null;
+    if (input.note !== null && input.note !== undefined) {
+      const parsed = SetupNote.safeParse(input.note);
+      if (!parsed.success) throw new ToolError(`A setup note is one plain line of 1 to ${SETUP_NOTE_MAX} characters. Nothing was saved.`);
+      note = parsed.data;
+    }
+    const gym = (await listOwned(strapi, GYM, { userId: grant.userId, areas }, { fields: ['documentId'], where: { isDefault: true }, limit: 1 })).rows[0] as { documentId: string } | undefined;
+    if (!gym) throw new ToolError('The user has no default gym in Nokaru yet. Nothing was saved.', 'not_found');
+    const key = rowLockKey(GYM, GYM_ROW_LOCK, gym.documentId);
+    const release = await acquireLocalLock(key);
+    try {
+      return await strapi.db.transaction(async ({ trx, onCommit, onRollback }: { trx: never; onCommit(cb: () => void): void; onRollback(cb: () => void): void }) => {
+        await sharedLockInTransaction(strapi, trx, key);
+        onCommit(release);
+        onRollback(release);
+        const row = (await getOwned(strapi, GYM, { userId: grant.userId, areas }, gym.documentId, ['documentId', 'setupNotes'])) as { documentId: string; setupNotes?: unknown } | null;
+        if (!row) throw new ToolError('The user has no default gym in Nokaru yet. Nothing was saved.', 'not_found');
+        const stored = SetupNotes.safeParse(row.setupNotes ?? {});
+        const notes: Record<string, string> = stored.success ? { ...stored.data } : {};
+        const before = notes[id] ?? null;
+        if (before === note) return { exerciseId: id, note, status: 'unchanged' as const };
+        if (note === null) delete notes[id];
+        else notes[id] = note;
+        if (Object.keys(notes).length > SETUP_NOTES_MAX) throw new ToolError(`This gym already has ${SETUP_NOTES_MAX} setup notes. Clear one in the app first. Nothing was saved.`);
+        const entry = (await strapi.documents(GYM as never).update({ documentId: gym.documentId, data: { setupNotes: Object.keys(notes).length > 0 ? notes : null } as never })) as unknown as Entry;
+        await strapi.db.query(CHANGE).create({
+          data: {
+            owner: grant.userId,
+            grantId: grant.grantId,
+            tool: 'set_setup_note',
+            type: SETUP_NOTE_CHANGE,
+            entryDocumentId: entry.documentId,
+            entryClientId: null,
+            byClient: grant.clientHost || null,
+            snapshot: { exerciseId: id, before, written: note },
+            entryUpdatedAt: entry.updatedAt,
+          },
+        });
+        return { exerciseId: id, note, status: 'updated' as const };
+      });
+    } catch (error) {
+      release();
+      throw error;
+    }
+  }
 
   /**
    * One of the caller's own live meals, read as the grant reads (owner, tombstones, areas), or the

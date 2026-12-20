@@ -65,6 +65,27 @@ class RestCountdownModule : Module() {
       Unit
     }
 
+    // The gym session card (Research 38, item 2). Counting: under `tag` (the scheduled "Rest done"'s
+    // identifier, which replaces it at the end), or our own id with none (cardio). Never an action.
+    Function("showCard") { endAtMs: Double, title: String, body: String, publicTitle: String, tag: String? ->
+      appContext.reactContext?.let { ctx ->
+        val spec = SessionCardSpecs.counting(endAtMs.toLong(), System.currentTimeMillis(), title, body, publicTitle, tag)
+        if (spec == null) clearCard(ctx, tag) else post(ctx, spec, RestCountdownSpecs.CHANNEL_NAME)
+      }
+      Unit
+    }
+
+    Function("showUpNext") { title: String, body: String, publicTitle: String ->
+      appContext.reactContext?.let { post(it, SessionCardSpecs.upNext(title, body, publicTitle), RestCountdownSpecs.CHANNEL_NAME) }
+      Unit
+    }
+
+    /** Clears the card: our own id, and the tagged one when `tag` is given ("Rest done" too, if it's out). */
+    Function("clearCard") { tag: String? ->
+      appContext.reactContext?.let { clearCard(it, tag) }
+      Unit
+    }
+
     // The ad-hoc workout (count-up): running from `baseMs`, or paused (no time shown)
     Function("showWorkout") { baseMs: Double, title: String, body: String ->
       if (!WorkoutLocation.isRunning) appContext.reactContext?.let { post(it, WorkoutSpecs.running(baseMs.toLong(), title, body), WorkoutSpecs.CHANNEL_NAME) }
@@ -105,7 +126,7 @@ class RestCountdownModule : Module() {
     if (!manager.areNotificationsEnabled()) return
     try {
       NotificationChannels.ensure(context, spec.channelId, channelName)
-      manager.notify(spec.notificationId, NotificationChannels.builder(context, spec).build())
+      manager.notify(spec.tag, spec.notificationId, NotificationChannels.builder(context, spec).build())
     } catch (_: SecurityException) {
       // Notifications revoked between the check and the post.
     } catch (_: RuntimeException) {
@@ -114,6 +135,17 @@ class RestCountdownModule : Module() {
   }
 
   private fun clear(context: Context) = cancel(context, RestCountdownSpecs.NOTIFICATION_ID)
+
+  private fun clearCard(context: Context, tag: String?) {
+    clear(context)
+    if (tag != null) {
+      try {
+        NotificationManagerCompat.from(context).cancel(tag, SessionCardSpecs.EXPO_NOTIFY_ID)
+      } catch (_: RuntimeException) {
+        // ignore
+      }
+    }
+  }
 
   private fun cancel(context: Context, id: Int) {
     try {

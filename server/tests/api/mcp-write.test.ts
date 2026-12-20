@@ -263,7 +263,7 @@ describe('insert-only (req. 11)', () => {
     const methods = writerMethods();
     expect(methods.sort()).toEqual(
       // mcp-food-tools.md: usuals and My foods
-      ['createFood', 'createRecipe', 'deleteFood', 'deleteMeal', 'deleteRecipe', 'deleteUsual', 'logFood', 'logMeal', 'logUsual', 'logWater', 'logWeight', 'markDayOff', 'saveUsual', 'setPushupRung', 'updateFood', 'updateMeal', 'updateRecipe', 'updateUsual'].sort()
+      ['createFood', 'createRecipe', 'deleteFood', 'deleteMeal', 'deleteRecipe', 'deleteUsual', 'logFood', 'logMeal', 'logUsual', 'logWater', 'logWeight', 'markDayOff', 'saveUsual', 'setPushupRung', 'setSetupNote', 'tagDay', 'untagDay', 'updateFood', 'updateMeal', 'updateRecipe', 'updateUsual'].sort()
     );
     for (const m of methods) expect(m).not.toMatch(/^(update|delete|remove|edit|patch|set|restore|undo|upsert).*(Weight|WeighIn|DayOff|DaysOff|Water|Drink)/i);
   });

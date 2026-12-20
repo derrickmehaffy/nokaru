@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { ClientId, IsoDateTime, MAX_SETS } from '../schemas';
 import { EQUIPMENT_DATA } from './equipment-data';
 import { EXERCISE_LIBRARY, catalogEntry, isCatalogLift } from './library';
+import { isLiftId } from './lift-ids';
 
 /** At most this many queued sets, exercises, and sets per exercise in a snapshot. */
 export const LIVE_MAX_QUEUE = 60;
@@ -23,15 +24,11 @@ export const LIVE_MAX_SETS_PER_EXERCISE = 20;
 /** A snapshot not updated for this long reads as closed (§2). */
 export const LIVE_STALE_MS = 3 * 60 * 60 * 1000;
 
-const LIBRARY_IDS: ReadonlySet<string> = new Set(
-  (EXERCISE_LIBRARY.exercises as ReadonlyArray<{ id: string; swaps?: ReadonlyArray<{ id: string }> }>).flatMap((e) => [e.id, ...(e.swaps ?? []).map((s) => s.id)])
-);
-
 /**
  * A closed set (security on #520): a library exercise's id (a main exercise, a swap or, since
  * mcp-voice-control.md §2, a catalogue lift), or `user` for one outside the library.
  */
-export const LiveExerciseId = z.string().refine((id) => id === 'user' || LIBRARY_IDS.has(id) || isCatalogLift(id), 'Not a library exercise');
+export const LiveExerciseId = z.string().refine((id) => id === 'user' || isLiftId(id), 'Not a library exercise');
 /** A catalogue lift's id: what `add_lift` carries (mcp-voice-control.md §7). */
 export const LiveCatalogId = z.string().max(64).refine((id) => isCatalogLift(id), 'Not a catalogue lift');
 
