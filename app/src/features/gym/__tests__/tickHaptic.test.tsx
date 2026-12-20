@@ -259,7 +259,8 @@ describe('the setting (Settings › Gym)', () => {
     };
     walk(src);
     expect(hits.sort()).toEqual(
-      ['features/gym/copy.ts', 'features/gym/haptics.ts', 'features/gym/tickVibrate.ts', 'features/gym/TickVibrateRow.tsx', 'features/settings/SettingsHome.tsx', 'features/preferences/prefs.ts'].sort(),
+      // + the export's phone-only settings allowlist (#1028): read into the user's own export file only
+      ['features/export/phoneOnly/sources.ts', 'features/gym/copy.ts', 'features/gym/haptics.ts', 'features/gym/tickVibrate.ts', 'features/gym/TickVibrateRow.tsx', 'features/settings/SettingsHome.tsx', 'features/preferences/prefs.ts'].sort(),
     );
   });
 });

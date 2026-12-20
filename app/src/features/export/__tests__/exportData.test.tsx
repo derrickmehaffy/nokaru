@@ -9,7 +9,8 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { ApiError } from '@/api/client';
-import { createMemoryDb } from '@/data/db.memory';
+import { createMemoryDb, memoryChangeSource } from '@/data/db.memory';
+import { setDbChangeSource } from '@/data/live';
 import { DbProvider } from '@/data/DbProvider';
 import { useNetwork } from '@/state/network';
 import { ThemeProvider } from '@/theme/ThemeProvider';
@@ -236,11 +237,19 @@ describe('the export', () => {
 });
 
 describe('the screen', () => {
+  // A memory database the screen's live reads follow (#1028: whether there are progress photos)
+  const screenDb = () => {
+    const db = createMemoryDb();
+    setDbChangeSource(memoryChangeSource(db));
+    return db;
+  };
+  afterEach(() => setDbChangeSource(null));
+
   const draw = () =>
     render(
       <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 360, height: 800 }, insets: { top: 0, left: 0, right: 0, bottom: 0 } }}>
         <ThemeProvider>
-          <DbProvider db={createMemoryDb()}>
+          <DbProvider db={screenDb()}>
             <ExportScreen />
           </DbProvider>
         </ThemeProvider>

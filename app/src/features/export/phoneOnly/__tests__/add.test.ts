@@ -12,7 +12,10 @@ const mockStore = new Map<string, Uint8Array>();
 jest.mock('expo-file-system', () => {
   class MockHandle {
     offset: number | null = 0;
-    constructor(private readonly uri: string) {}
+    readonly uri: string;
+    constructor(u: string) {
+      this.uri = u;
+    }
     get size() {
       return (mockStore.get(this.uri) ?? new Uint8Array()).length;
     }
