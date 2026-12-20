@@ -32,8 +32,9 @@ supersets?: Array<{ keys: PlanKey[]; restBetweenSec: int; restAfterSec: int }>
 
 - There's **no server-side fix-up**: a group that breaks a rule is a plain 400. The editor keeps
   groups valid (Site, §6).
-- **`supersets` is plan content:** it joins `PLAN_CONTENT_FIELDS`, so an edit bumps `revision` as
-  a sets change does.
+- **`supersets` is plan content through `days`,** which is already in `PLAN_CONTENT_FIELDS`. So a
+  group edit bumps `revision` as a sets change does, with no new field in that list (Site).
+- **`supersets: []` is valid** and means the same as leaving it out: no groups (Site).
 
 ## 2. How a group runs (the phone; shared rules where the server needs them)
 
@@ -130,8 +131,9 @@ supersets?: Array<{ keys: PlanKey[]; restBetweenSec: int; restAfterSec: int }>
 
 ## 7. Older readers and the flag
 
-- **Announced:** app-config **`supersets: true`**. The web shows grouping, and the phone sends
-  `exercises[].group` and the session's `supersets`, only with it.
+- **Announced:** app-config **`supersets: true`**. Only with it does the web show grouping and send
+  a day's `supersets`, and only with it does the phone send `exercises[].group` and the session's
+  `supersets` (Site).
 - **An older server's `PlanDay` strips the field silently**, so the flag guards against the data
   being lost.
 - **An older app** reads a grouped day as plain lifts in order, each with its own rest. That's a
