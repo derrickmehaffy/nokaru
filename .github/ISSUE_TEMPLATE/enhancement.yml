@@ -1,0 +1,50 @@
+name: Enhancement
+description: A change to something that already exists in the app, the server or the website.
+title: "enhance: "
+labels: ["type:enhancement", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping make something better. Issues are public, so please include no personal or health data: use made-up figures in examples, and redact screenshots.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Android app
+        - Server
+        - Website
+        - Claude connector (MCP)
+        - Shared code
+        - CI and releases
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: What exists today
+      description: The screen, setting or behaviour, and how it works now.
+    validations:
+      required: true
+  - type: textarea
+    id: change
+    attributes:
+      label: What should change
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why
+      description: What it would make easier, quicker or clearer.
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you send it
+      options:
+        - label: I searched the open issues and this isn't one of them.
+          required: true

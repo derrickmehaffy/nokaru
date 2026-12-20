@@ -19,6 +19,8 @@ const UIDS: Record<string, string> = {
   'sleep-night': 'api::sleep-night.sleep-night',
   'body-measurement': 'api::body-measurement.body-measurement',
   'activity-session': 'api::activity-session.activity-session',
+  // day-tags.md §2, sync.md "Dates are bounded"
+  'day-tag': 'api::day-tag.day-tag',
 };
 /** Each dated type, its date field, a date just outside, and one just inside (Mondays for weekOf). */
 const CASES = Object.keys(UIDS).map((name) => {

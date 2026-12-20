@@ -2,10 +2,12 @@ import { z } from 'zod';
 
 import { localDateOf } from '../shared/dates';
 import { LocalDateArg, NO_DIAGNOSIS, READ_SCOPE, TEXT_NOTE, daysBetween, granted, localTime, num, round1, userPrefs, userSetup, userText, type Ctx } from './common';
+import { DAY_TAGS_NOTE, sortTags } from './day-tags';
 import { SESSION_FIELDS, latestSessionFirst, repeatSources, sessionSummary, SessionSummary } from './workouts';
 
 const MEAL = 'api::meal-entry.meal-entry';
 const DAY_OFF = 'api::day-off.day-off';
+const DAY_TAG = 'api::day-tag.day-tag';
 const WEIGHT = 'api::weight-entry.weight-entry';
 const SESSION = 'api::workout-session.workout-session';
 const STEPS = 'api::daily-step.daily-step';
@@ -102,6 +104,7 @@ export const nutritionTools = () => [
       weight: z.object({ weightKg: z.number(), source: z.string() }).nullable().optional(),
       gymSession: SessionSummary.nullable().optional(),
       dayOff: z.boolean().optional(),
+      dayTags: z.array(z.string()).describe(DAY_TAGS_NOTE).optional(),
     }),
     handler: async (_args: Record<string, unknown>, ctx: Ctx) => {
       const { timezone } = await userPrefs(ctx);
@@ -114,6 +117,8 @@ export const nutritionTools = () => [
       const sessions = await granted(async () => (await ctx.read.listAll(SESSION, { fields: SESSION_FIELDS, where: { localDate: today }, orderBy: 'sequenceNo', direction: 'desc', max: 20 })).sort(latestSessionFirst));
       const off = await granted(() => ctx.read.list(DAY_OFF, { fields: ['localDate'], where: { localDate: today }, limit: 1 }));
       const steps = await granted(() => stepsByDay(ctx, { localDate: today }, 10));
+      // day-tags.md §4: today's tags, filtered to the keys the grant reads (lib/owned.ts)
+      const tags = await granted(() => ctx.read.listAll(DAY_TAG, { fields: ['tag'], where: { localDate: today }, max: 20 }));
       const out: Record<string, unknown> = { date: today };
       if (setup) out.targets = targetsOut(setup.targets);
       if (meals) {
@@ -130,6 +135,7 @@ export const nutritionTools = () => [
       }
       if (sessions) out.gymSession = sessions[0] ? sessionSummary(sessions[0], await repeatSources(ctx, [sessions[0]])) : null;
       if (off) out.dayOff = off.rows.length > 0;
+      if (tags) out.dayTags = sortTags(tags.map((r) => r.tag as string));
       return out;
     },
   },
