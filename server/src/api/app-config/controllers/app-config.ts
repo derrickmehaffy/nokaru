@@ -116,6 +116,10 @@ export default {
       preferences: true,
       // mcp-live-gym.md §2a: the live snapshot may carry each lift's own unit
       liveLiftUnit: true,
+      // recipe-equipment.md (#959): recipe equipment, keepsDays and freezes, and their filters
+      recipeEquipment: true,
+      // maintenance.md (#958): the profile's goal fields and the goal check-in
+      maintenanceGoal: true,
       // gym.md "Imported sessions" (#955): importedFrom and POST /api/workout-sessions/import
       liftImport: true,
       // day-tags.md §5: /api/day-tags, the two tag areas and `include=day_tags` on Claude's changes

@@ -8,8 +8,9 @@ import { SYNCED_DAY_TAGS } from './day-tags';
 import { EquipmentProfile, PRESET_IDS, SLOTS } from './gym/equipment';
 import { isCatalogLift } from './gym/library';
 import { isLiftId } from './gym/lift-ids';
+import { EQUIPMENT } from './kitchen';
 import { FOOD_UNITS, MAX_QUANTITY } from './portion';
-import { CALORIE_FLOOR } from './targets';
+import { CALORIE_FLOOR, GOALS } from './targets';
 
 /** The calorie formula's basis (a formula basis, not an identity; see targets.ts). */
 export const FormulaBasisSchema = z.enum(['male', 'female', 'average']);
@@ -1337,6 +1338,27 @@ export const UserRecipeIngredient = z.object({
  * on every per-user input; the values are strict. `estimate` is the server's and isn't sent;
  * `reestimate` is a write-only flag on a `PUT`, handled by the server.
  */
+/**
+ * recipe-equipment.md §1 (#959), additive: what a recipe needs (`[]` no cooking, null not known), how
+ * many days it keeps in the fridge (0 eat fresh) and whether it freezes. Writes take the list only.
+ */
+export const RECIPE_KEEPS_MAX_DAYS = 7;
+export const RecipeEquipment = z
+  .array(z.enum(EQUIPMENT))
+  .max(EQUIPMENT.length)
+  .refine((e) => new Set(e).size === e.length, 'Each once');
+const RecipeKeepingFields = {
+  equipment: Nullable(RecipeEquipment),
+  keepsDays: Nullable(z.int().min(0).max(RECIPE_KEEPS_MAX_DAYS)),
+  freezes: Nullable(z.boolean()),
+};
+/** The read side (§1): any string in `equipment`, all three nullish, so a newer value or a cached row never fails a parse. */
+export const RecipeKeepingRead = {
+  equipment: z.array(z.string().max(40)).max(EQUIPMENT.length * 2).nullish(),
+  keepsDays: z.number().nullish(),
+  freezes: z.boolean().nullish(),
+};
+
 export const UserRecipeInput = z.object({
   clientId: ClientId,
   title: z.string().trim().min(1).max(L.title),
@@ -1360,13 +1382,14 @@ export const UserRecipeInput = z.object({
       .max(L.proteinPerServing)
       .refine((n) => Math.abs(Math.round(n * 10) / 10 - n) < 1e-9, 'At most 1 decimal')
   ),
+  ...RecipeKeepingFields,
 });
 export type UserRecipeInput = z.input<typeof UserRecipeInput>;
 
 /** The last estimate of a user recipe's numbers (server-owned). */
 export const UserRecipeEstimate = z.object({ status: z.enum(['done', 'low', 'failed']), at: IsoDateTime });
 
-export const UserRecipe = UserRecipeInput.extend({ ...Synced, estimate: UserRecipeEstimate.nullable().optional() });
+export const UserRecipe = UserRecipeInput.extend({ ...Synced, estimate: UserRecipeEstimate.nullable().optional(), ...RecipeKeepingRead });
 export type UserRecipe = z.infer<typeof UserRecipe>;
 
 /**
@@ -1415,6 +1438,7 @@ export const Recipe = z.object({
   caloriesPerServing: z.int().positive(),
   proteinPerServing: z.number().min(0),
   tags: z.array(RecipeTag),
+  ...RecipeKeepingRead,
 });
 export type Recipe = z.infer<typeof Recipe>;
 
@@ -1505,6 +1529,12 @@ const ProfileBase = z.object({
    * `pushupRung` flag.
    */
   pushupRung: Nullable(PushupRungSchema),
+  /**
+   * maintenance.md §1 (#958): the goal (absent or null reads as `'lose'`) and the steady band's
+   * centre. Left out of a PUT: unchanged. The app sends them only with `maintenanceGoal`.
+   */
+  goal: Nullable(z.enum(GOALS)),
+  maintainWeightKg: Nullable(WeightKg),
 });
 
 /** The stored profile's fields: `formulaBasis` is always set. */
@@ -1658,6 +1688,10 @@ export const Profile = ProfileFields.extend({
    */
   preferences: PreferencesAnswer.optional().catch(undefined),
   preferencesUpdatedAt: PreferencesUpdatedAtAnswer.optional().catch(undefined),
+  /** maintenance.md §1: lenient, so a later goal never fails an older app's parse (it reads as lose). */
+  goal: z.enum(GOALS).nullable().optional().catch(null),
+  /** maintenance.md §1: server-set on each switch to maintain; not writable. */
+  maintainSince: LocalDate.nullable().optional(),
 })
   .partial({ favoriteRecipes: true })
   .superRefine(calorieTargetAboveFloor);

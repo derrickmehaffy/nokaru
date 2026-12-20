@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { EQUIPMENT } from './kitchen';
 import { UNSAFE_TEXT } from './schemas';
 
 /**
@@ -16,7 +17,7 @@ export const PROTEINS = ['chicken', 'beef', 'pork', 'turkey', 'fish', 'shellfish
 export const DAIRY = ['milk', 'cheese', 'greekYogurt', 'yogurt', 'cottageCheese', 'butter'] as const;
 export const AVOID_SCOPES = ['any', 'visible', 'plain'] as const;
 export const TEXTURES = ['mushy', 'slimy', 'chewy', 'crunchy', 'creamy', 'gritty'] as const;
-export const EQUIPMENT = ['stovetop', 'oven', 'airFryer', 'microwave', 'slowCooker', 'pressureCooker', 'grill', 'blender', 'riceCooker', 'sheetPan'] as const;
+export { EQUIPMENT } from './kitchen';
 export const SPICE_LEVELS = ['none', 'mild', 'medium', 'hot'] as const;
 export const WEEKNIGHT_MINUTES = [15, 30, 45, 60] as const;
 export const BATCH_STYLES = ['fresh', 'components', 'mealPrep', 'mix'] as const;

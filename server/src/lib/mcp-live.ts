@@ -823,7 +823,8 @@ async function logSet(strapi: Core.Strapi, grant: AccessGrant, input: LogSetInpu
       if (last && Number(last.reps) === reps && Number(last.weight) === weight && last.unit === unit) {
         return answer(view, 'needs_confirmation', `You logged ${setPhrase(reps, weight, unit)} a moment ago. Log another set?`);
       }
-      const odd = implausibleSet({ reps, weight: toUnit(weight, unit, planUnit), plannedWeight: current.weight ?? 0 });
+      // #1033: a set the user calls a drop set is lighter by design (a warm-up is never rated)
+      const odd = implausibleSet({ reps, weight: toUnit(weight, unit, planUnit), plannedWeight: current.weight ?? 0, drop: !current.warmup && input.tag === 'drop' });
       if (odd === 'reps_range') return answer(view, 'needs_confirmation', `${reps} ${reps === 1 ? 'rep' : 'reps'}? Tell me to log it, or say the right number.`);
       if (odd) {
         const planned = current.weight ?? 0;

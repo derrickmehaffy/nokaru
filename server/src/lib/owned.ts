@@ -204,7 +204,7 @@ export const PROFILE_PREFERENCES = ['timezone', 'units', 'showBothUnits'];
  * compute the targets as the app does (mcp-tools/common.ts `userSetup`), the water goal (`list_water`'s
  * `goalMl`), and the start date `get_month_review` counts from (#961: used as a filter, never answered).
  */
-export const PROFILE_TARGET_FIELDS = ['formulaBasis', 'birthDate', 'heightCm', 'startWeightKg', 'goalWeightKg', 'activityLevel', 'calorieTarget', 'proteinTargetG', 'stepsTarget', 'targetsVersion', 'waterGoalMl', 'startDate'];
+export const PROFILE_TARGET_FIELDS = ['formulaBasis', 'birthDate', 'heightCm', 'startWeightKg', 'goalWeightKg', 'activityLevel', 'calorieTarget', 'proteinTargetG', 'stepsTarget', 'targetsVersion', 'waterGoalMl', 'startDate', 'goal', 'maintainWeightKg', 'maintainSince'];
 
 /**
  * Profile fields never on the connector, whatever the grant (profile.md; food-ideas.md, Security's
@@ -227,7 +227,7 @@ const areaOfProfileField = (field: string): Area | null => {
 };
 
 /** The shared library's fields the connector may read (mcp-recipes.md §2): all of a recipe, nothing private. */
-export const LIBRARY_RECIPE_FIELDS: readonly string[] = ['documentId', 'title', 'summary', 'ingredients', 'steps', 'prepMinutes', 'servings', 'caloriesPerServing', 'proteinPerServing', 'tags'];
+export const LIBRARY_RECIPE_FIELDS: readonly string[] = ['documentId', 'title', 'summary', 'ingredients', 'steps', 'prepMinutes', 'servings', 'caloriesPerServing', 'proteinPerServing', 'tags', 'equipment', 'keepsDays', 'freezes'];
 /** At most this many library recipes per read: a guard, well above the library's size. */
 export const MAX_LIBRARY_READ = 2000;
 
