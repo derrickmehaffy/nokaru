@@ -23,7 +23,10 @@ import {
   serverHasPastSetChanges,
   serverHasSetsPrecondition,
   serverHasTrainingPlans,
-  serverHasClaudeFoodChanges, serverHasMaintenanceGoal, serverHasFoodProfileConnector, serverHasGoalConnector, serverHasPauses, serverHasBreakWrites, serverHasExportStream,
+  serverHasClaudeFoodChanges, serverHasMaintenanceGoal, serverHasFoodProfileConnector, serverHasGoalConnector,
+  FLAGS,
+  NO_FLAGS,
+  serverHas, serverHasPauses, serverHasBreakWrites, serverHasExportStream,
   serverHasPreferences,
   serverHasVoiceControl,
   serverHasLiveCommands,
@@ -79,6 +82,23 @@ beforeEach(() => {
 });
 afterEach(() => setClock(null));
 
+describe('the flag list (one per line, sorted)', () => {
+  it('is sorted and has no repeats, so a new flag has one right place', () => {
+    expect([...FLAGS]).toEqual([...new Set(FLAGS)].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase())));
+  });
+
+  it('every flag is on only for a literal true from the server, and off in the reset', async () => {
+    resetAppConfig();
+    for (const f of FLAGS) expect(serverHas(f)).toBe(false);
+    answer = { status: 200, body: { minVersionCode: 10200, ...Object.fromEntries(FLAGS.map((f) => [f, true])) } };
+    await refreshAppConfig({ force: true });
+    for (const f of FLAGS) expect(serverHas(f)).toBe(true);
+    answer = { status: 200, body: { minVersionCode: 10200, ...Object.fromEntries(FLAGS.map((f) => [f, 'true'])) } };
+    await refreshAppConfig({ force: true });
+    for (const f of FLAGS) expect(serverHas(f)).toBe(false);
+  });
+});
+
 describe('logic', () => {
   it('prompts only a known build below a set minimum', () => {
     expect(needsUpdate(2, 10200)).toBe(true);
@@ -102,7 +122,7 @@ describe('refreshAppConfig', () => {
     await refreshAppConfig();
     expect(requests).toEqual([{ path: '/api/app-config', auth: null }]);
     expect(useAppConfig.getState().minVersionCode).toBe(10200);
-    expect(JSON.parse(Storage.getItemSync(APP_CONFIG_KEY) as string)).toEqual({ minVersionCode: 10200, myFoods: false, activities: false, gymHrPatch: false, gymPlates: false, userRecipes: false, receiptPhoto: false, barcodeLookup: false, gpsDistance: false, sessionEffort: false, sleepNights: false, recipeImportPhoto: false, bodyMeasurements: false, gymRepeats: false, recipeImportUrl: false, liveCommands: false, targetsVersion: false, amountQuestions: false, stepRampCap: false, mcpRecipes: false, mcpRecipesArea: false, foodProfile: false, eatingDisorderSafe: false, mcpWater: false, pushupRung: false, liftLibrary: false, voiceControl: false, liveVariant: false, liveLiftUnit: false, pastSetChanges: false, setsPrecondition: false, trainingPlans: false, claudeFoodChanges: false, preferences: false, maintenanceGoal: false, foodProfileConnector: false, goalConnector: false, dataExport: false, exportStream: false, breakWrites: false, pauses: false, fetchedAt: NOW, cachedFor: 2 });
+    expect(JSON.parse(Storage.getItemSync(APP_CONFIG_KEY) as string)).toEqual({ minVersionCode: 10200, ...NO_FLAGS, fetchedAt: NOW, cachedFor: 2 });
   });
 
   it('gymHrPatch only when the server says exactly true (activity.md §2; QA 2 on #357)', async () => {
