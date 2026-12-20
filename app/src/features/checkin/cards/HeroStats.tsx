@@ -51,6 +51,7 @@ export function HeroCard({
   atGoal,
   rebuilding = false,
   steady = null,
+  edHeld = false,
 }: {
   stats: CheckInStats;
   rate: LossRateResult;
@@ -66,6 +67,8 @@ export function HeroCard({
    * in it (`steady`). No loss wording then: the rate and "since you started" lines give way to the range.
    */
   steady?: { lowKg: number; highKg: number; inBand: boolean } | null;
+  /** #1049: the eating-disorder setting held back the week's offer (`offer.edSafe`, a calm line). */
+  edHeld?: boolean;
 }) {
   const { t } = useTheme();
   const showBoth = useUnitPrefs().showBoth;
@@ -124,6 +127,11 @@ export function HeroCard({
       {steady?.inBand ? (
         <Text testID="checkin-steady" style={[label, { color: t.muted }]}>
           {checkinCopy['offer.steady.inBand']}
+        </Text>
+      ) : null}
+      {edHeld ? (
+        <Text testID="checkin-ed-held" style={[label, { color: t.muted }]}>
+          {checkinCopy['offer.edSafe']}
         </Text>
       ) : null}
       {atGoal ? (

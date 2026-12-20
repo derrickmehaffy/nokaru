@@ -141,6 +141,8 @@ export const checkinCopy = {
   'offer.accepted.restart': 'Back to losing weight. Target is now {n} kcal. Nokaru checks again in 4 weeks.',
   'offer.steady.inBand': 'Your trend is in your steady range. No change needed.',
   'checkin.steady.band': 'Steady range {low}–{high}',
+  // #1049: the eating-disorder setting held back the week's offer. Calm, and no "eat less" anywhere
+  'offer.edSafe': 'Nokaru isn’t suggesting any change this week.',
 
   // Targets: manual edit
   'target.clamped': '{n} kcal is the lowest Nokaru sets for this formula basis. Saved as {n}.',
