@@ -7,10 +7,11 @@
  *
  * Within a group the choices match any; across groups they must all match.
  */
-import type { Recipe } from '@nokaru/shared';
+import { EQUIPMENT, equipmentFits, freezesWell, keepsAtLeast, type Recipe } from '@nokaru/shared';
 
 import type { RecipeQuery } from '@/api/recipes';
 
+import { LABELS as FOOD_LABELS } from '@/features/foodProfile/copy';
 import { suitPoints, type Suit } from '@/features/foodProfile/ranking';
 
 import { fitOf, type Left, type RecipeTag } from '../logic';
@@ -23,6 +24,9 @@ export type KcalBand = 'le300' | '300to500' | '500to700' | '700plus';
 export type ProteinMin = 20 | 30 | 40;
 export type MineKey = 'favourites' | 'madeBefore' | 'mine';
 export type SortKey = 'suits' | 'bestFit' | 'protein' | 'quickest' | 'az' | 'madeMost';
+export type Equipment = (typeof EQUIPMENT)[number];
+/** "Keeps N+ days" (recipe-equipment.md §1: 7 is "a week or more"). */
+export type KeepsMin = 3 | 5 | 7;
 
 export interface BrowseFilters {
   meals: MealTag[];
@@ -39,6 +43,15 @@ export interface BrowseFilters {
   leaveOut: string[];
   goodFor: GoodFor[];
   mine: MineKey[];
+  /**
+   * "Equipment I have" (recipe-equipment.md §2, `equipmentFits`): only recipes whose needs are all
+   * in here. Empty is off. A recipe whose needs aren't known never fits while it's on.
+   */
+  equipment: Equipment[];
+  /** Only recipes known to keep at least this many days (`keepsAtLeast`). Null: any. */
+  keeps: KeepsMin | null;
+  /** Only recipes known to freeze well (`freezesWell`). */
+  freezes: boolean;
 }
 
 export const NO_FILTERS: BrowseFilters = {
@@ -52,6 +65,9 @@ export const NO_FILTERS: BrowseFilters = {
   leaveOut: [],
   goodFor: [],
   mine: [],
+  equipment: [],
+  keeps: null,
+  freezes: false,
 };
 
 /** What matching needs beyond the recipe: today's room, favourites, times made, yours or not. */
@@ -90,6 +106,12 @@ export const MINE: readonly { key: MineKey; label: string }[] = [
   { key: 'madeBefore', label: 'Made before' },
   { key: 'mine', label: 'My recipes' },
 ];
+export const EQUIPMENT_CHOICES: readonly { key: Equipment; label: string }[] = EQUIPMENT.map((key) => ({ key, label: FOOD_LABELS[key] ?? key }));
+export const KEEPS_MINS: readonly KeepsMin[] = [3, 5, 7];
+export const keepsLabel = (n: KeepsMin) => (n === 7 ? 'Keeps a week or more' : `Keeps ${n}+ days`);
+export const FREEZES_LABEL = 'Freezes well';
+const equipmentLabel = (e: Equipment) => EQUIPMENT_CHOICES.find((x) => x.key === e)!.label;
+
 export const SORTS: readonly { key: SortKey; label: string }[] = [
   { key: 'suits', label: 'Suits you' },
   { key: 'bestFit', label: 'Best fit for today' },
@@ -163,6 +185,11 @@ export function matches(r: Recipe, f: BrowseFilters, query: string, c: BrowseCon
   if (f.includes.some((w) => !ingredients.some((i) => i.includes(normalize(w))))) return false;
   if (f.leaveOut.some((w) => ingredients.some((i) => i.includes(normalize(w))))) return false;
   if (f.goodFor.length > 0 && !f.goodFor.some((g) => r.tags.includes(g))) return false;
+  // recipe-equipment.md §2: the shared rules, so the connector's find_recipes answers the same.
+  // Null is "not known": it never passes a filter that is on, and it's never read as a "no".
+  if (!equipmentFits(r.equipment ?? null, f.equipment)) return false;
+  if (f.keeps !== null && !keepsAtLeast(r, f.keeps)) return false;
+  if (f.freezes && !freezesWell(r)) return false;
   if (f.mine.length > 0) {
     const ok = f.mine.some((k) => (k === 'favourites' ? c.favourites.has(r.documentId) : k === 'madeBefore' ? (c.made.get(r.documentId)?.count ?? 0) > 0 : c.isMine(r)));
     if (!ok) return false;
@@ -245,6 +272,10 @@ export function activeFilters(f: BrowseFilters, query: string): ActiveFilter[] {
   for (const w of f.leaveOut) out.push({ key: `out:${w}`, label: `Leave out: ${w}`, quick: false, remove: (x) => ({ ...x, leaveOut: x.leaveOut.filter((y) => y !== w) }) });
   for (const g of GOOD_FOR.filter((x) => f.goodFor.includes(x.tag)))
     out.push({ key: `good:${g.tag}`, label: g.label, quick: g.tag === 'meal-prep', remove: (x) => ({ ...x, goodFor: x.goodFor.filter((y) => y !== g.tag) }) });
+  for (const e of EQUIPMENT_CHOICES.filter((x) => f.equipment.includes(x.key)))
+    out.push({ key: `equip:${e.key}`, label: `Have: ${equipmentLabel(e.key)}`, quick: false, remove: (x) => ({ ...x, equipment: x.equipment.filter((y) => y !== e.key) }) });
+  if (f.keeps !== null) out.push({ key: 'keeps', label: keepsLabel(f.keeps), quick: false, remove: (x) => ({ ...x, keeps: null }) });
+  if (f.freezes) out.push({ key: 'freezes', label: FREEZES_LABEL, quick: false, remove: (x) => ({ ...x, freezes: false }) });
   for (const m of MINE.filter((x) => f.mine.includes(x.key)))
     out.push({ key: `mine:${m.key}`, label: m.label, quick: m.key !== 'mine', remove: (x) => ({ ...x, mine: x.mine.filter((y) => y !== m.key) }) });
   const q = query.trim();

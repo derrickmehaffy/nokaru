@@ -10,6 +10,7 @@ import { GYM_ROW_LOCK, acquireLocalLock, rowLockKey, sharedLockInTransaction } f
 import { pastSetUserLock, setsFingerprint, type PastSetTouched } from './mcp-past-sets';
 import { FOOD_PROFILE_CHANGE, currentField, fieldFingerprint } from './mcp-food-profile';
 import { GOAL_CHANGE, GOAL_FIELDS, goalFieldsOf, goalFingerprint, goalLock } from './mcp-goal';
+import { ruleCodeOf } from './mcp-breaks';
 import { getFoodProfile, patchFoodProfile } from './food-profile';
 
 /**
@@ -38,6 +39,8 @@ const UID_OF: Record<string, MarkedUid> = {
   saved_meal: 'api::saved-meal.saved-meal',
   my_food: 'api::my-food.my-food',
   day_tag: 'api::day-tag.day-tag',
+  // mcp-plan-break.md §4
+  pause: 'api::pause.pause',
 };
 
 /**
@@ -67,7 +70,7 @@ async function grantsReading(strapi: Core.Strapi, userId: number): Promise<Recor
  * with `include=recipes` (mcp-recipes.md §4).
  */
 const ENTRY_TYPES = ['meal', 'weight', 'day_off'];
-type ChangeType = 'meal' | 'weight' | 'day_off' | 'water' | 'recipe' | 'saved_meal' | 'my_food' | 'day_tag';
+type ChangeType = 'meal' | 'weight' | 'day_off' | 'water' | 'recipe' | 'saved_meal' | 'my_food' | 'day_tag' | 'pause';
 
 /** A row of the change log, as stored. */
 type ChangeRow = {
@@ -117,6 +120,8 @@ export interface ChangeItem {
   recipeList?: { list: 'favorite' | 'hidden'; recipeId: string; on: boolean };
   /** `food_profile` items only (mcp-food-profile.md §4): the question's key, never the answer. */
   foodProfile?: { question: string };
+  /** `pause` items only (mcp-plan-break.md §4): what Claude did and the pause's dates after it. Dates only. */
+  pause?: { action: 'add' | 'end' | 'cancel'; fromDate: string; toDate: string };
 }
 
 /**
@@ -277,7 +282,7 @@ const itemOf = (row: ChangeRow, entryUpdatedAt: string | Date | undefined): Chan
 export async function listChanges(
   strapi: Core.Strapi,
   userId: number,
-  opts: { before?: unknown; limit?: unknown; gym?: boolean; water?: boolean; recipes?: boolean; pushupRung?: boolean; workoutSets?: boolean; savedMeals?: boolean; myFoods?: boolean; dayTags?: boolean; setupNotes?: boolean; recipeLists?: boolean; foodProfile?: boolean; goal?: boolean },
+  opts: { before?: unknown; limit?: unknown; gym?: boolean; water?: boolean; recipes?: boolean; pushupRung?: boolean; workoutSets?: boolean; savedMeals?: boolean; myFoods?: boolean; dayTags?: boolean; setupNotes?: boolean; recipeLists?: boolean; foodProfile?: boolean; goal?: boolean; pauses?: boolean },
   now = new Date()
 ): Promise<{ changes: Array<ChangeItem | GymChangeItem>; nextBefore: number | null }> {
   const before = typeof opts.before === 'string' && /^[1-9]\d{0,15}$/.test(opts.before) ? Number(opts.before) : null;
@@ -314,6 +319,8 @@ export async function listChanges(
               ...(opts.foodProfile === true ? [FOOD_PROFILE_CHANGE] : []),
               // mcp-set-goal.md §4: only with `include=goal`
               ...(opts.goal === true ? [GOAL_CHANGE] : []),
+              // mcp-plan-break.md §4: only with `include=pauses`
+              ...(opts.pauses === true ? ['pause'] : []),
             ],
           },
         },
@@ -321,7 +328,7 @@ export async function listChanges(
       ],
     },
     // The rung's and the past set's items read their snapshot (ids only); others never select it
-    select: opts.pushupRung === true || opts.workoutSets === true || opts.setupNotes === true || opts.recipeLists === true || opts.foodProfile === true || opts.goal === true ? RUNG_SELECT : SELECT,
+    select: opts.pushupRung === true || opts.workoutSets === true || opts.setupNotes === true || opts.recipeLists === true || opts.foodProfile === true || opts.goal === true || opts.pauses === true ? RUNG_SELECT : SELECT,
     orderBy: [{ id: 'desc' }],
     limit: limit + 1,
   })) as ChangeRow[];
@@ -331,6 +338,7 @@ export async function listChanges(
   const notes = page.some((r) => r.type === SETUP_NOTE_CHANGE) ? await setupNoteStateOf(strapi, userId, page) : null;
   const answers = page.some((r) => r.type === FOOD_PROFILE_CHANGE) ? await foodProfileStateOf(strapi, userId) : null;
   const goals = page.some((r) => r.type === GOAL_CHANGE) ? await goalStateOf(strapi, userId) : null;
+  const pauses = page.some((r) => r.type === 'pause') ? await pauseDatesOf(strapi, userId, page) : null;
   const lists = page.some((r) => r.type === RECIPE_LIST_CHANGE) ? await recipeListState(strapi, userId, await userDocumentIdOf(strapi, userId)) : null;
   const rungs = page.some((r) => r.type === PUSHUP_RUNG_CHANGE) ? await rungStateOf(strapi, userId, await userDocumentIdOf(strapi, userId)) : null;
   return {
@@ -345,6 +353,8 @@ export async function listChanges(
             ? foodProfileItemOf(r, foodProfileUndoable(r, answers))
           : r.type === GOAL_CHANGE
             ? goalItemOf(r, goalUndoable(r, goals))
+          : r.type === 'pause'
+            ? pauseItemOf(r, entries.get(`pause:${r.entryDocumentId}`), pauses)
           : r.type === RECIPE_LIST_CHANGE
             ? recipeListItemOf(r, !!lists && recipeListUndoable(r, lists))
           : r.type === PAST_SET_CHANGE
@@ -357,7 +367,7 @@ export async function listChanges(
 
 /** Why an undo was refused (req. 20): the app maps each. */
 export class UndoRefused extends Error {
-  constructor(readonly code: 'not_found' | 'changed_since' | 'already_undone' | 'leftover_expired') {
+  constructor(readonly code: 'not_found' | 'changed_since' | 'already_undone' | 'leftover_expired' | 'pause_overlap' | 'too_many_pauses' | 'pause_too_far_back' | 'pause_too_long' | 'pause_too_far_ahead' | 'pause_history_full') {
     super(code);
     this.name = 'UndoRefused';
   }
@@ -370,6 +380,8 @@ const RESTORED: Record<MarkedUid, readonly string[]> = {
   'api::day-off.day-off': ['deletedAt', 'lastEditedBy', 'byClient'],
   // day-tags.md §4: an untag's undo brings the row back (the live-key rule runs again)
   'api::day-tag.day-tag': ['deletedAt', 'lastEditedBy', 'byClient'],
+  // mcp-plan-break.md §4: an end's undo brings toDate back; a cancel's, the row (the pause rules run again)
+  'api::pause.pause': ['toDate', 'deletedAt', 'lastEditedBy', 'byClient'],
   'api::water-entry.water-entry': ['deletedAt', 'lastEditedBy', 'byClient'],
   // mcp-food-tools.md §5: the fields Claude's writes change (lib/mcp-food-write.ts snapshots them)
   'api::saved-meal.saved-meal': ['name', 'description', 'items', 'calories', 'proteinG', 'deletedAt', 'lastEditedBy', 'byClient'],
@@ -451,7 +463,15 @@ export async function undoChange(strapi: Core.Strapi, userId: number, id: unknow
           ? // A create: the entry goes, as the app's delete (a tombstone; a meal's photo with it)
             { deletedAt: now.toISOString(), lastEditedBy: null }
           : Object.fromEntries(RESTORED[uid].filter((k) => k in (row.snapshot as object)).map((k) => [k, (row.snapshot as Record<string, unknown>)[k]]));
-      const updated = await strapi.documents(uid as never).update({ documentId: entry.documentId, data: data as never });
+      let updated: unknown;
+      try {
+        updated = await strapi.documents(uid as never).update({ documentId: entry.documentId, data: data as never });
+      } catch (error) {
+        // mcp-plan-break.md §4: a pause rule refusing the undo is a 409 with the rule's code
+        const code = uid === 'api::pause.pause' ? ruleCodeOf(error) : null;
+        if (code) throw new UndoRefused(code as UndoRefused['code']);
+        throw error;
+      }
       if (!updated) throw new UndoRefused('not_found');
       await strapi.db.query(CHANGE).update({ where: { id: row.id }, data: { undoneAt: now } });
       await strapi
@@ -854,3 +874,24 @@ async function undoGoal(strapi: Core.Strapi, userId: number, where: Record<strin
     throw error;
   }
 }
+
+// ——— mcp-plan-break.md §4: planned-break changes ———
+
+/** The dates of the pauses on a page's `pause` rows (the owner's own, tombstoned ones included: a cancel's). */
+async function pauseDatesOf(strapi: Core.Strapi, userId: number, rows: ChangeRow[]) {
+  const ids = [...new Set(rows.filter((r) => r.type === 'pause').map((r) => r.entryDocumentId))];
+  const found = (await strapi.db.query('api::pause.pause').findMany({ where: { documentId: { $in: ids }, owner: { id: userId } }, select: ['documentId', 'fromDate', 'toDate'] })) as Array<{ documentId: string; fromDate: string; toDate: string }>;
+  return new Map(found.map((p) => [p.documentId, p]));
+}
+
+/**
+ * A `pause` change as the app lists it: the generic item (undoable while the pause is as the change
+ * left it), plus what Claude did, read from the snapshot (none: an add; `toDate`: an end; `deletedAt`:
+ * a cancel), and the pause's dates. Dates only.
+ */
+const pauseItemOf = (row: ChangeRow, entryUpdatedAt: string | Date | undefined, dates: Awaited<ReturnType<typeof pauseDatesOf>> | null): ChangeItem => {
+  const snap = row.snapshot as Record<string, unknown> | null;
+  const action: 'add' | 'end' | 'cancel' = snap === null ? 'add' : 'toDate' in snap ? 'end' : 'cancel';
+  const pause = dates?.get(row.entryDocumentId);
+  return { ...itemOf(row, entryUpdatedAt), ...(pause ? { pause: { action, fromDate: String(pause.fromDate), toDate: String(pause.toDate) } } : {}) };
+};

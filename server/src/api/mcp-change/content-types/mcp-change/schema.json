@@ -53,7 +53,8 @@
         "setup_note",
         "recipe_list",
         "food_profile",
-        "goal"
+        "goal",
+        "pause"
       ],
       "required": true
     },
