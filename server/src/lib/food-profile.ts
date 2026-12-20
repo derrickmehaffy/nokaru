@@ -10,11 +10,18 @@ import { acquireLocalLock, sharedLockInTransaction } from './owner-lock';
 export const FOOD_PROFILE = 'api::food-profile.food-profile';
 
 /**
- * NOKARU_FOOD_PROFILE (§6): the feature is announced (`foodProfile: true`) and its endpoints answer
- * only while it's set. It stays unset until Site's "Food preferences" privacy line is live (§8.5), so
- * nothing is stored before the privacy page says so. Read on every request: no restart to turn it on.
+ * FOOD_PROFILE_LIVE (§6): the feature is announced (`foodProfile: true`) and its endpoints answer
+ * only while it's on. A code switch, never an env flag (owner rule, 2026-12-06: no env feature
+ * flags), as `DAY_TAG_WRITES_LIVE` was. It stays false until Site's "Food preferences" privacy line
+ * (#674) is live (§8.5), so nothing is stored before the privacy page says so; a one-line PR flips it.
  */
-export const foodProfileOn = (env: NodeJS.ProcessEnv = process.env): boolean => /^(1|true|yes|on)$/i.test((env.NOKARU_FOOD_PROFILE ?? '').trim());
+export const FOOD_PROFILE_LIVE = false;
+let live: boolean = FOOD_PROFILE_LIVE;
+/** Tests only: switch the feature on in this module copy (tests/helpers/food-profile-live.ts does both copies). */
+export const setFoodProfileLive = (on: boolean): void => {
+  live = on;
+};
+export const foodProfileOn = (): boolean => live;
 
 type Row = { id: number; answeredAt: string | Date | null; updatedAt: string | Date } & Record<string, unknown>;
 
