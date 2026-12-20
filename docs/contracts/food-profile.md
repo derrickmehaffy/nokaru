@@ -294,15 +294,15 @@ call.
      only), never cached outside the user's own phone, never sent to the model provider in v1.
    - **Deletion:** the type joins `OWNED_UIDS` in `server/src/lib/account-data.ts` and is
      hard-deleted with the account.
-   - **Export: a later item, not part of this build.** There's no server export, and the app has
-     no export yet either (my-foods.md §4). Security ruled that `foodProfile: true` may turn on
-     before it exists, on three conditions:
-     1. no privacy text says the food profile is exported until it is (the line below doesn't);
+   - **Export:** the server-built export ([export.md](export.md), #953) has `json/food-profile.json`,
+     exactly what `GET /api/me/food-profile` answers (null when there's none). That meets the third
+     of Security's three conditions for turning `foodProfile: true` on before an export existed:
+     1. no privacy text says the food profile is exported until it is (Site's export line, live
+        before the app row, is the first that does);
      2. the form shows the user every stored answer, including avoided items, their scope, notes
-        and values the app doesn't know: that's the user's view of what's kept until there's an
-        export;
-     3. the export item, when built, includes the food profile from `GET`, and the export test
-        from §8a moves there.
+        and values the app doesn't know;
+     3. the export includes the food profile from `GET`, and §8a's export test lives in the export
+        tests (export.md §5).
    - **Site privacy page:** this line, under what's stored, **live before the app release that
      shows the form** (as #595 is for #601). Site words it; the facts it must keep are:
 
@@ -317,8 +317,8 @@ call.
 
 ## 8a. Build conditions (Security, on #669)
 
-- **Owner-scoped** and on the account-deletion list (`OWNED_UIDS`), with tests for both. The app's
-  export, and its test, are the later export item (§8.5).
+- **Owner-scoped** and on the account-deletion list (`OWNED_UIDS`), with tests for both. The
+  export, and its test, are the server-built export's (export.md, §8.5).
 - **Every stored answer is shown** on the form's summary (§8.5, condition 2).
 - **Ranking matches on tokens, or escapes any RegExp it builds from an `avoid` item**, so a user's
   text is never a pattern.

@@ -320,6 +320,24 @@ describe('the CLI', () => {
     assert.match(r.out, /ok \(apkanalyzer\)/);
   });
 
+  it('reads a merged AndroidManifest.xml directly, with no tool at all', () => {
+    const xml = join(dir, 'AndroidManifest.xml');
+    writeFileSync(xml, XML);
+    let r = cli([xml, '--allowlist', allowFile], { ANDROID_HOME: join(dir, 'no-sdk') });
+    assert.equal(r.status, 0, r.out);
+    assert.match(r.out, /manifest-check: ok \(merged manifest\): 4 permissions, 1 declaredPermissions, 4 exported, 1 foregroundServices match/);
+    // A permission the list doesn't have fails, as with an APK
+    writeFileSync(xml, XML.replace('<uses-permission android:name="android.permission.INTERNET" />', '<uses-permission android:name="android.permission.INTERNET" />\n  <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />'));
+    r = cli([xml, '--allowlist', allowFile]);
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /\+ android\.permission\.POST_PROMOTED_NOTIFICATIONS/);
+    // Not a manifest: exit 2, never a pass
+    writeFileSync(xml, '<resources/>');
+    r = cli([xml, '--allowlist', allowFile]);
+    assert.equal(r.status, 2, r.out);
+    assert.match(r.out, /could not read the manifest with merged manifest: no <manifest> element/);
+  });
+
   it('fails a difference with a readable diff', () => {
     const narrow = join(dir, 'narrow.json');
     writeFileSync(narrow, JSON.stringify({ ...EXPECTED, foregroundServices: [], permissions: EXPECTED.permissions.slice(1) }));
