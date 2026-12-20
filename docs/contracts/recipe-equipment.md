@@ -10,7 +10,7 @@ twice.
 | Field | Type | Meaning |
 |---|---|---|
 | `equipment` | array of `EQUIPMENT` (food-profile.md, the same list: `stovetop`, `oven`, `airFryer`, `microwave`, `slowCooker`, `pressureCooker`, `grill`, `blender`, `riceCooker`, `sheetPan`), distinct, or `null` | what the recipe **needs**. `[]` is no cooking at all; `null` is not known |
-| `keepsDays` | integer 0–7, or `null` | how many days it keeps in the fridge once made; 0 is "eat it fresh"; `null` is not known |
+| `keepsDays` | integer 0–7, or `null` | how many days it keeps in the fridge once made; 0 is "eat it fresh"; **7 is "a week or more"** (QA 3 on #1046); `null` is not known |
 | `freezes` | boolean, or `null` | whether it freezes well; `null` is not known |
 
 - **Optional everywhere:** a user recipe without them works as before. A sync PUT that leaves a
@@ -46,14 +46,16 @@ twice.
 
   | Key | Meaning |
   |---|---|
-  | `equipment` | only recipes whose needs are a subset of these (the equipment the user has). A recipe with `equipment: null` never passes |
-  | `minKeepsDays` | 0–7: only recipes known to keep at least this many days |
+  | `equipment` | the `EQUIPMENT` enum, distinct (an unknown value is a bad argument, `-32602`): only recipes whose needs are a subset of these. A recipe with `equipment: null` never passes |
+  | `minKeepsDays` | an integer 0–7: only recipes known to keep at least this many days |
   | `freezes` | `true`: only recipes known to freeze well |
 
   Each answer row gains `equipment`, `keepsDays` and `freezes` (null when not known).
 - **`get_recipe`** answers the three fields.
 - **`create_recipe` / `update_recipe`** take them (`recipes: write`), validated as the sync is.
-  Changes by Claude and Undo cover them as every other recipe field (mcp-recipes.md §4).
+  Changes by Claude and Undo cover them as every other recipe field (mcp-recipes.md §4): they join
+  `RECIPE_EDITABLE` (lib/mcp-recipe-write.ts, the snapshot) and the user recipe's `RESTORED` list
+  (lib/mcp-changes.ts), so an undo puts them back (QA 3 on #1046).
 
 ## 3. The seed library
 
