@@ -5,7 +5,7 @@
  * nothing here reads the clock or the time zone.
  */
 import type Database from 'better-sqlite3';
-import { checkInDecision, dateOfTrackingDay, lbToKg, lossRate, lossRateExact, stepsBaseline, type IfThenEventRecord, type Profile } from '@nokaru/shared';
+import { checkInDecision, dateOfTrackingDay, emaTrend, lbToKg, lossRate, lossRateExact, stepsBaseline, type IfThenEventRecord, type Profile } from '@nokaru/shared';
 
 import { createDb, type Db } from '@/data/db';
 import { dayOffs, mealEntries, weightEntries } from '@/data/schema';
@@ -183,6 +183,24 @@ describe('the tracking week', () => {
     expect(dates).toHaveLength(21);
     expect(a.decision).toMatchObject({ asOfDay: 34, windowFromDay: 8, completeWeeks: 4 });
     expect(lossRate(a.lossRate)).toMatchObject({ status: 'ok', window: { fromDay: 8, toDay: 28 } });
+  });
+});
+
+describe('the goal facts (maintenance.md §3, #958)', () => {
+  it('prevTrendKg is the trend a week before the week\'s end, from the same series as trendKg; maintainSinceDay is the switch\'s tracking day', () => {
+    for (let n = 1; n <= 28; n++) addWeight(day(n), 72 - n * 0.1);
+    const a = assemble(day(29), { profile: { ...SAMPLE, goal: 'maintain', maintainWeightKg: 69.5, maintainSince: day(15) } });
+    const trend = emaTrend(Array.from({ length: 28 }, (_, i) => ({ localDate: day(i + 1), weightKg: 72 - (i + 1) * 0.1 })));
+    const at = (d: string) => trend.filter((p) => p.localDate <= d).at(-1)?.trendKg ?? null;
+    expect(a.decision.trendKg).toBe(at(day(28)));
+    expect(a.goalFacts).toEqual({ prevTrendKg: at(day(21)), maintainSinceDay: 15 });
+  });
+
+  it('no switch date and no weigh-ins a week back: both null', () => {
+    addWeight(day(27), 70);
+    addWeight(day(28), 70);
+    const a = assemble(day(29));
+    expect(a.goalFacts).toEqual({ prevTrendKg: null, maintainSinceDay: null });
   });
 });
 
@@ -513,6 +531,7 @@ describe('steps', () => {
     expect(b.steps.ramp).toEqual({
       stepsTarget: 5000,
       completeWeeks: 3,
+      eatingDisorderSafe: false,
       weeksAtCurrentTarget: 3,
       medicationMode: false,
       lastTwoWeeks: [

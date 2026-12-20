@@ -14,6 +14,9 @@ const ALLOWED = [
   'features/appConfig/appConfig.ts', // the app-config flag that offers the switch
   'features/foods/foodIdeas.tsx', // the gate the suggestions mount behind
   'features/foods/FoodIdeasRow.tsx', // the Settings switch: one profile patch
+  // #1049: the check-in reads it from the profile and passes it only to the shared, on-device check-in
+  // decision and steps ramp (never sent, logged or shown); the one place outside foods/ that names it
+  'features/checkin/inputs.ts',
 ];
 
 const files = (dir: string): string[] =>

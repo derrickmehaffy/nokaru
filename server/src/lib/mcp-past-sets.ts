@@ -6,7 +6,7 @@ import { ToolError } from '../plugins/end-users-mcp/server/services/registry';
 import type { AccessGrant } from '../plugins/end-users-mcp/server/services/tokens';
 import { localDateOf } from '../shared/dates';
 import { implausibleSet } from '../shared/gym/live';
-import { LocalDate, MAX_SETS, WorkoutSet, type SetEffort, type SetTag } from '../shared/schemas';
+import { LocalDate, MAX_SETS, WorkoutSet, pruneSupersets, type SetEffort, type SetTag } from '../shared/schemas';
 import { allows, connectorOf, effectiveAreas, type Areas } from './mcp-areas';
 import { libraryName } from './mcp-live';
 import { MAX_DAYS_BACK, timezoneOf } from './mcp-write';
@@ -183,7 +183,7 @@ function checked(sets: PastSet[]): PastSet[] {
   return sets;
 }
 
-type Session = { id: number; documentId: string; localDate: string; endedAt: string | Date | null; sets: unknown; updatedAt: string | Date; setsRev?: number | null };
+type Session = { id: number; documentId: string; localDate: string; endedAt: string | Date | null; sets: unknown; updatedAt: string | Date; setsRev?: number | null; supersets?: unknown };
 
 /**
  * What an edit touched, for "Recent changes by Claude" (mcp-past-sets.md §4): ids only, never a
@@ -329,7 +329,7 @@ function planRemove(sets: PastSet[], input: RemovePastSetInput): Plan {
 
 const shiftDate = (localDate: string, days: number): string => new Date(Date.parse(`${localDate}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v));
-const SESSION_SELECT = ['id', 'documentId', 'localDate', 'endedAt', 'sets', 'updatedAt', 'setsRev'];
+const SESSION_SELECT = ['id', 'documentId', 'localDate', 'endedAt', 'sets', 'updatedAt', 'setsRev', 'supersets'];
 
 function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: () => Date): PastSetWriters {
   const must = () => {
@@ -415,9 +415,11 @@ function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: (
 
         // The Document Service, as the app's PUT ends up: `updatedAt` moves, so every phone pulls it
         // gym.md `setsRev`: a write that changes the sets moves it, so a phone's stale save is refused
+        // supersets.md §3 (QA 3 on #1056): the stored groups are pruned against the edited sets, never refused
+        const grouped = Array.isArray(session.supersets);
         const updated = (await strapi.documents(SESSION as never).update({
           documentId: session.documentId,
-          data: { sets: result.sets, setsRev: (Number(session.setsRev) || 0) + 1 } as never,
+          data: { sets: result.sets, setsRev: (Number(session.setsRev) || 0) + 1, ...(grouped ? { supersets: pruneSupersets(session.supersets, result.sets) } : {}) } as never,
         })) as unknown as Session | null;
         if (!updated) throw new ToolError(NO_SUCH_SESSION, 'not_found');
         await strapi.db.query(CHANGE).create({
@@ -432,7 +434,7 @@ function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: (
             // §4: the sets before (what undo restores) and what the edit touched (ids only, for the list)
             // `after`: the sets' fingerprint right after the edit, heart rate left out; undo is allowed
             // while the session still holds those sets (§4)
-            snapshot: { sets: session.sets, pastSet: result.touched, after: setsFingerprint(result.sets) },
+            snapshot: { sets: session.sets, pastSet: result.touched, after: setsFingerprint(result.sets), ...(grouped ? { supersets: session.supersets } : {}) },
             entryUpdatedAt: updated.updatedAt,
           },
         });
