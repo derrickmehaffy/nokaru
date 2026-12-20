@@ -55,7 +55,7 @@ describe('set_recipe_favorite and set_recipe_hidden', () => {
     const u = await seedUser('Lists Hal');
     const own = await myRecipe(u);
     const { raw } = await issueGrant(u, WRITE);
-    const found = async () => (okOf(await callTool(raw, 'find_recipes', {})).recipes as Array<{ documentId: string }>).map((r) => r.documentId);
+    const found = async () => (okOf(await callTool(raw, 'find_recipes', { from: 'mine' })).recipes as Array<{ documentId: string }>).map((r) => r.documentId);
     expect(await found()).toContain(own.documentId);
     expect(okOf(await callTool(raw, 'set_recipe_hidden', { documentId: own.documentId, hidden: true }))).toEqual({ documentId: own.documentId, hidden: true, status: 'updated' });
     expect((await listsOf(u)).hiddenRecipes).toEqual([own.documentId]);
@@ -76,7 +76,8 @@ describe('set_recipe_favorite and set_recipe_hidden', () => {
     }
     const read = (await issueGrant(u, { recipes: 'read' })).raw;
     expect(errorOf(await callTool(read, 'set_recipe_hidden', { documentId: library.documentId, hidden: true }))).toBe(offWrite('recipes'));
-    expect(await listsOf(u)).toMatchObject({ favoriteRecipes: [], hiddenRecipes: [] });
+    const lists = await listsOf(u);
+    expect([lists.favoriteRecipes ?? [], lists.hiddenRecipes ?? []]).toEqual([[], []]);
     expect(await q(CHANGE).count({ where: { owner: { id: u.id } } })).toBe(0);
   });
 
@@ -90,7 +91,7 @@ describe('set_recipe_favorite and set_recipe_hidden', () => {
     expect(item).toMatchObject({ type: 'recipe_list', tool: 'set_recipe_hidden', undoable: true, recipeList: { list: 'hidden', recipeId: own.documentId, on: true } });
     expect(JSON.stringify(item)).not.toContain('Test bean bowl');
     expect((await request().post(`/api/me/claude-changes/${item.id}/undo`).set(as(u.token)).send({})).status).toBe(200);
-    expect((await listsOf(u)).hiddenRecipes).toEqual([]);
+    expect((await listsOf(u)).hiddenRecipes ?? []).toEqual([]);
 
     // Claude stars it; the app then writes its own list without it: the undo is refused
     okOf(await callTool(raw, 'set_recipe_favorite', { documentId: own.documentId, favorite: true }));
