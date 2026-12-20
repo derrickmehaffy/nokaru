@@ -19,6 +19,7 @@ import { withFoodMemory } from './food-memory';
 import type { MemoryFrom } from '../shared/food-memory';
 import { recipeWriters } from './mcp-recipe-write';
 import { foodWriters } from './mcp-food-write';
+import { setRecipeListed } from './mcp-recipe-lists';
 
 /**
  * The Claude connector's writes (M7b, docs/contracts/mcp-write.md §4–§6). A write tool gets only
@@ -121,6 +122,9 @@ export const TOOL_WRITERS = {
   delete_recipe: { method: 'deleteRecipe', area: 'recipes' },
   // profile.md `pushupRung`: the one gym write on the main connector
   set_pushup_rung: { method: 'setPushupRung', area: 'gym' },
+  // #960: the favourites and "Not for me" lists, one recipe at a time
+  set_recipe_favorite: { method: 'setRecipeFavorite', area: 'recipes' },
+  set_recipe_hidden: { method: 'setRecipeHidden', area: 'recipes' },
   // gym.md "Setup notes": one lift's note on the default gym
   set_setup_note: { method: 'setSetupNote', area: 'gym' },
   // mcp-food-tools.md §2–§3: usuals (meals) and My foods (foods); log_food needs both (lib/mcp-tool-areas.ts)
@@ -528,6 +532,9 @@ function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: (
      * rung again writes nothing.
      */
     setSetupNote,
+
+    setRecipeFavorite: (input) => setRecipeListed(strapi, grant, areas, 'favorite', input?.recipeId, input?.favorite),
+    setRecipeHidden: (input) => setRecipeListed(strapi, grant, areas, 'hidden', input?.recipeId, input?.hidden),
 
     async setPushupRung(input): Promise<PushupRungAnswer> {
       must('gym');
