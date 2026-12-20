@@ -306,6 +306,15 @@ export interface OwnedWriters {
   removePastSet?: PastSetWriters['removePastSet'];
   /** The push-up ladder's surface (profile.md `pushupRung`): one profile field, nothing else. */
   setPushupRung?(input: { rung: string }): Promise<PushupRungAnswer>;
+  /** gym.md "Setup notes": one lift's note on the default gym; null clears it. */
+  setSetupNote?(input: { exerciseId: string; note: string | null }): Promise<SetupNoteAnswer>;
+}
+
+/** What `set_setup_note` answers: the lift, the note now stored (null: none), and whether it changed. */
+export interface SetupNoteAnswer {
+  exerciseId: string;
+  note: string | null;
+  status: 'updated' | 'unchanged';
 }
 
 /** What the rung tools answer (profile.md `pushupRung`): the rung (null: not chosen), its step of six. */

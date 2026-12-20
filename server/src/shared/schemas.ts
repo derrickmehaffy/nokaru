@@ -5,7 +5,7 @@
 import { z } from 'zod';
 
 import { EquipmentProfile, PRESET_IDS, SLOTS } from './gym/equipment';
-import { isCatalogLift } from './gym/library';
+import { isCatalogLift, isLiftId } from './gym/library';
 import { FOOD_UNITS, MAX_QUANTITY } from './portion';
 import { CALORIE_FLOOR } from './targets';
 
@@ -1210,6 +1210,29 @@ export type GymPlates = z.infer<typeof GymPlates>;
 /** `available`, as the server stores it: high to low. */
 export const sortedPlates = (available: readonly number[]): number[] => [...available].sort((a, b) => b - a);
 
+/** gym.md "Setup notes": one note per lift per gym, and at most this many on a gym. */
+export const SETUP_NOTE_MAX = 80;
+export const SETUP_NOTES_MAX = 150;
+
+/**
+ * gym.md "Setup notes": how the user sets up each lift's machine at this gym ("Seat 4 · pin 7").
+ * Keys are a closed set (a library exercise, a swap or a catalogue lift: never `__proto__` or a
+ * free key); each note is trimmed, 1–80 characters, one line.
+ */
+export const SetupNote = z
+  .string()
+  .trim()
+  .min(1)
+  .max(SETUP_NOTE_MAX)
+  .refine((s) => !/[\r\n\u2028\u2029]/.test(s), 'One line');
+export const SetupNotes = z
+  .record(
+    z.string().refine((id) => isLiftId(id), 'Not a library lift'),
+    SetupNote,
+  )
+  .refine((m) => Object.keys(m).length <= SETUP_NOTES_MAX, `At most ${SETUP_NOTES_MAX} notes`);
+export type SetupNotes = z.infer<typeof SetupNotes>;
+
 /**
  * "My gyms": a gym the user trains at. `location` is free text (no coordinates); `monthlyCost`
  * needs a `currency` (checked by the gym route rules, since a refinement here wouldn't survive
@@ -1232,6 +1255,8 @@ export const GymInput = z.object({
   notes: Nullable(z.string().trim().max(500)),
   /** v1.5, additive: plates and plate-loaded machines (gym.md "Plates"); a PUT without it leaves it as is. */
   plates: Nullable(GymPlates),
+  /** Additive: a setup note per lift (gym.md "Setup notes"); a PUT without it leaves it as is. */
+  setupNotes: Nullable(SetupNotes),
 });
 export type GymInput = z.input<typeof GymInput>;
 

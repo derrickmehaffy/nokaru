@@ -107,6 +107,9 @@
     },
     "plates": {
       "type": "json"
+    },
+    "setupNotes": {
+      "type": "json"
     }
   },
   "indexes": [

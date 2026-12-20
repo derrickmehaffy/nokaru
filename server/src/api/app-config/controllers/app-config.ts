@@ -116,6 +116,8 @@ export default {
       preferences: true,
       // mcp-live-gym.md §2a: the live snapshot may carry each lift's own unit
       liveLiftUnit: true,
+      // gym.md "Setup notes": a gym's per-lift setup notes, on get_gym and set_setup_note
+      setupNotes: true,
       ...(offContact() || offFakeOn() ? { barcodeLookup: true as const } : {}),
       ...(foodProfileOn() ? { foodProfile: true as const } : {}),
       connectorUrl: connectorUrl(strapi.config.get('plugin::end-users-mcp') as Partial<McpPluginConfig> | undefined),

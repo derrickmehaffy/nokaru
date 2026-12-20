@@ -4,7 +4,7 @@ import createError from 'http-errors';
 import { z } from 'zod';
 
 import { RECORD_DATE_FIELDS, dateWindow, inDateWindow } from '../lib/date-window';
-import { acquireLocalLock, rowLockKey, sharedLockInTransaction } from '../lib/owner-lock';
+import { GYM_ROW_LOCK, acquireLocalLock, rowLockKey, sharedLockInTransaction } from '../lib/owner-lock';
 import { verifiedNotes } from '../lib/food-memory';
 import { labelRows, limitAmountGuesses, mergeItems, nutrientsOffLabel, removedAfter, tidyItem, type Item, type PerServing } from '../lib/item-merge';
 import { GymPlates, sortedPlates, UserRecipeInput, ActivitySessionInput, WorkoutSessionPatches, activityIssues, MyFoodInput, CheckInInput, Correction, DailyStepsInput, WaterEntryInput, DayOffInput, IsoDateTime, MealEntryInput, SavedMealInput, WeightEntryInput, WorkoutSessionInput, GymInput, SleepNightInput, sleepIssues, BodyMeasurementInput, bodyIssues, KeptLiftInput, sessionRepeatIssues, USER_RECIPE_LIMITS } from '../shared/schemas';
@@ -531,9 +531,11 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
         const next = { ...(stored ?? {}), ...kept };
         if (next.photoKind != null && next.source !== 'photo') refuse('photo_kind_without_photo', 'photoKind', 'photoKind goes with source photo');
       }
-      if (config.uid === GYM_UID && (sent.has('plates') || sent.has('equipment'))) {
-        return lockedRow(ctx, 'plates', async () => {
-          await gymPlatesRules(ctx, kept, sent);
+      // gym.md "Setup notes": a PUT of `setupNotes` takes the gym's row lock too, so Claude's
+      // set_setup_note and its undo (which take it) never interleave with the app's whole-map write
+      if (config.uid === GYM_UID && (sent.has('plates') || sent.has('equipment') || sent.has('setupNotes'))) {
+        return lockedRow(ctx, GYM_ROW_LOCK, async () => {
+          if (sent.has('plates') || sent.has('equipment')) await gymPlatesRules(ctx, kept, sent);
           body.data = kept;
           await next();
         });
