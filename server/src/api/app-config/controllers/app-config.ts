@@ -137,6 +137,8 @@ export default {
       supersets: true,
       // package-photos.md (#952): mode=package and the barcode lookup's myFoods check
       packagePhoto: true,
+      // export.md §1 (#1039): GET /api/me/export, for the app's native file download
+      exportStream: true,
       ...(offContact() || offFakeOn() ? { barcodeLookup: true as const } : {}),
       ...(foodProfileOn() ? { foodProfile: true as const } : {}),
       // mcp-food-profile.md §1: the Settings row for Claude's food-profile area, only with both switches on
