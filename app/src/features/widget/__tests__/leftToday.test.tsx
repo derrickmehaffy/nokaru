@@ -206,6 +206,23 @@ describe('kept current from anywhere, and never overnight (QA 2 on #1022)', () =
     expect(readLeftSnapshot()).toBeNull();
   });
 
+  it('at midnight with the app running, the new day’s numbers are written without a meal', async () => {
+    jest.useFakeTimers();
+    try {
+      meal(TODAY, 500, 40);
+      const off = installLeftTodaySync(db);
+      expect(readLeftSnapshot()?.date).toBe(TODAY);
+      setClock(() => Date.parse('2031-05-15T00:00:30.000Z'));
+      jest.advanceTimersByTime(60_000);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(readLeftSnapshot()).toEqual({ date: '2031-05-15', proteinLeftG: 125, kcalLeft: 1560 });
+      off();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('after midnight the periodic redraw shows "Open Nokaru", not yesterday’s number', async () => {
     refreshLeftToday(db);
     const info = { widgetName: LEFT_TODAY_WIDGET, widgetId: 5, width: 156, height: 84, screenInfo: {} as never };
