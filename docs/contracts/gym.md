@@ -778,6 +778,10 @@ bulk and marks them. Owner: Build: Server; the app is App 1's.
     - `gymId`, `repeatOf`, `routineId` and the plan fields null (an import is none of these);
     - **`sequenceNo: 1` and `planWeek: 1`**, inert placeholders (App 1 on #1041); any other value is
       invalid;
+    - **every set's `exerciseId` and `swapId` passing `isLiftId`** (a library or catalogue lift;
+      Security on #1041). `exerciseId` is free text elsewhere, and this path takes data from an
+      outside file, so anything else is `invalid_import` with its index. The app maps every name to
+      a lift, or skips it, before sending;
     - its own `clientId`.
   - **All or nothing:** one invalid session refuses the whole batch with 400
     `ValidationError`, `error.details.code: "invalid_import"`, and the first bad session's index and
@@ -830,6 +834,7 @@ bulk and marks them. Owner: Build: Server; the app is App 1's.
   - the daily cap (refused whole, `retryAfter`, `exists` not counted);
   - credentials: the end-user JWT only;
   - the placeholders (`sequenceNo` and `planWeek` other than 1 refused);
+  - a set whose `exerciseId` or `swapId` isn't a lift id refused as `invalid_import`, with its index;
   - an import never moves `get_next_session` or the hint; "last time" prefers a Nokaru session and
     falls back to an import; no live-gym rows from an import;
   - `list_workouts` and `get_days` showing `importedFrom`;
