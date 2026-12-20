@@ -39,8 +39,8 @@ const undo = (u: McpUser, id: number) => request().post(`/api/me/claude-changes/
 const text = (a: { result?: { content?: Array<{ text: string }> } }) => a.result?.content?.[0]?.text ?? '';
 
 describe('the switch and the area (§1)', () => {
-  it('ships off: plan_break unlisted, list_breaks works, app-config has no breakWrites', async () => {
-    expect(BREAK_WRITES_LIVE).toBe(false);
+  it('ships on; switched off, plan_break is unlisted, list_breaks works, app-config has no breakWrites', async () => {
+    expect(BREAK_WRITES_LIVE).toBe(true);
     breakWrites(false);
     const u = await seedUser('Sid Switchoff');
     const raw = await grantOf(u);
