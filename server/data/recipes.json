@@ -1630,7 +1630,7 @@
       "stovetop"
     ],
     "keepsDays": 4,
-    "freezes": true
+    "freezes": null
   },
   {
     "title": "Beef enchilada skillet",
@@ -2058,7 +2058,6 @@
     ],
     "equipment": [
       "blender",
-      "oven",
       "stovetop"
     ],
     "keepsDays": null,
@@ -2279,10 +2278,7 @@
       "quick",
       "protein-powder"
     ],
-    "equipment": [
-      "blender",
-      "oven"
-    ],
+    "equipment": null,
     "keepsDays": null,
     "freezes": null
   },
@@ -2727,9 +2723,7 @@
       "lunch",
       "quick"
     ],
-    "equipment": [
-      "oven"
-    ],
+    "equipment": [],
     "keepsDays": null,
     "freezes": null
   },
@@ -2904,7 +2898,7 @@
     "steps": [
       "Cook the pasta in salted water, adding the peas for the last minute; drain and rinse with cold water.",
       "Whisk the mayo, yogurt, lemon juice, mustard, salt and pepper.",
-      "Fold in the pasta, peas, celery and tuna. Split into 4 containers; keeps 4 days chilled."
+      "Fold in the pasta, peas, celery and tuna. Split into 4 containers; keeps 3 days chilled."
     ],
     "prepMinutes": 20,
     "servings": 4,
@@ -3465,9 +3459,7 @@
       "lunch",
       "quick"
     ],
-    "equipment": [
-      "oven"
-    ],
+    "equipment": [],
     "keepsDays": null,
     "freezes": null
   },
@@ -3584,7 +3576,7 @@
       "meal-prep"
     ],
     "equipment": [],
-    "keepsDays": 4,
+    "keepsDays": 2,
     "freezes": null
   },
   {
@@ -5548,7 +5540,7 @@
       "stovetop"
     ],
     "keepsDays": 4,
-    "freezes": true
+    "freezes": null
   },
   {
     "title": "Blueberry protein muffins",
@@ -6105,7 +6097,8 @@
       "quick"
     ],
     "equipment": [
-      "microwave"
+      "microwave",
+      "stovetop"
     ],
     "keepsDays": null,
     "freezes": null
@@ -6274,7 +6267,9 @@
       "lunch",
       "quick"
     ],
-    "equipment": null,
+    "equipment": [
+      "stovetop"
+    ],
     "keepsDays": null,
     "freezes": null
   },
@@ -6971,7 +6966,7 @@
       "oven"
     ],
     "keepsDays": 4,
-    "freezes": true
+    "freezes": null
   },
   {
     "title": "Steak and potato meal-prep boxes",
@@ -7064,7 +7059,7 @@
     "steps": [
       "Cook the pasta, rinse under cold water and drain well.",
       "Toss with everything else.",
-      "Chill at least 30 minutes; keeps 4 days. Five portions."
+      "Chill at least 30 minutes; keeps 3 days. Five portions."
     ],
     "prepMinutes": 20,
     "servings": 5,
@@ -7307,9 +7302,7 @@
       "snack",
       "quick"
     ],
-    "equipment": [
-      "oven"
-    ],
+    "equipment": [],
     "keepsDays": null,
     "freezes": null
   },
@@ -7752,7 +7745,9 @@
       "dinner",
       "quick"
     ],
-    "equipment": null,
+    "equipment": [
+      "stovetop"
+    ],
     "keepsDays": null,
     "freezes": null
   },
@@ -8193,9 +8188,7 @@
       "snack",
       "quick"
     ],
-    "equipment": [
-      "stovetop"
-    ],
+    "equipment": [],
     "keepsDays": null,
     "freezes": null
   },
@@ -8582,7 +8575,9 @@
       "dinner",
       "quick"
     ],
-    "equipment": null,
+    "equipment": [
+      "stovetop"
+    ],
     "keepsDays": null,
     "freezes": null
   },

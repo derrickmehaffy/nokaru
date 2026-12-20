@@ -25,17 +25,38 @@ const METHODS = [
   ['pressureCooker', /\bpressure[- ]cook|\binstant pot\b/],
   ['riceCooker', /\brice cooker\b/],
   ['sheetPan', /\bsheet[- ]pan\b|\bbaking sheet\b|\brimmed sheet\b/],
-  ['oven', /\boven\b|\bbake[sd]?\b|\bbaking\b|\broast(ed|ing|s)?\b|\bbroil/],
+  // Not "roast beef" (deli meat) or "baking powder/soda" (Research on #959)
+  ['oven', /\boven\b|\bbake[sd]?\b|\bbaking\b(?! (powder|soda))|\broast(ed|ing|s)?\b(?! beef)|\bbroil/],
   ['grill', /\bgrill(ed|ing)?\b(?! cheese)/],
   ['blender', /\bblend(er|ed|ing)?\b|\bpuree\b/],
   ['microwave', /\bmicrowav/],
-  ['stovetop', /\bskillet\b|\bfrying pan\b|\bsaucepan\b|\bsaute|\bsauté|\bsimmer|\bboil|\bsear\b|\bstir[- ]fr|\bwok\b|\bpan[- ]fr|\bpoach|\bscrambl|\bnonstick pan\b|\bpot\b|\bheat (the )?(oil|butter|pan)|\bmedium heat|\bhigh heat|\blow heat|\bbrown(ed|ing)? (the|it|them)\b|\bcrisp (the|it|them|up)\b/],
+  ['stovetop', /\bskillet\b|\bfrying pan\b|\bsaucepan\b|\bsaute|\bsauté|\bsimmer|\bboil|\bsear\b|\bstir[- ]fr|\bwok\b|\bpan[- ]fr|\bpoach|\bscrambl|\bnonstick pan\b|\b(large|small|deep|hot|big) (frying |nonstick )?pan\b|\bpot\b|\bheat (the )?(oil|butter|pan)|\bmedium heat|\bhigh heat|\blow heat|\bbrown(ed|ing)? (the|it|them)\b|\bcrisp (the|it|them|up)\b/],
 ];
 const HEATS = /\bcook|\bheat|\bwarm|\btoast|\bmelt|\bfry\b|\bfried\b|\bbrown|\bsear|\bgrill/;
 // Two methods offered as alternatives in one step: one list of needs can't say "either"
 const ALTERNATIVE = /\bor (on |in |under )?(the |a |an )?(very hot )?(microwave|oven|air[- ]?fryer|stovetop|stove|skillet|pan|grill|broiler)\b|\b(grill|bake|roast|microwave|air[- ]?fry|pan[- ]fry|broil|toast) or\b/;
 const FREEZES = /\bsoup\b|\bstew\b|\bchil(i|li)\b|\bcurry\b|\bcasserole\b|\bmeatballs?\b|\bburritos?\b|\blasagn|\bmuffins?\b|\bpancakes?\b|\bwaffles?\b|\bpatt(y|ies)\b|\bburgers?\b|\benchiladas?\b|\bbolognese\b|\bbreakfast sandwich/;
 const SHORT_KEEP = /\bsalad\b|\bwrap\b|\bsandwich\b|\bpita\b|\bbowl with greens\b/;
+
+/**
+ * Research's review of the derived tags (side-session notes, research-keeping-review-876f89c2.md):
+ * values the rules can't get right, by title. Food safety wins over the rules: err short.
+ */
+const OVERRIDES = {
+  // The recipe's own step says 2 days
+  'Turkey, cheddar and pineapple snack box': { keepsDays: 2 },
+  // Freeze poorly (fresh greens, cucumber and yogurt sauce, eggs and toast): quality, not safety
+  'Sage turkey breakfast patties with eggs and toast': { freezes: null },
+  'Turkey burrito bowl with black beans and corn': { freezes: null },
+  'Greek turkey meatball orzo bowls': { freezes: null },
+  // A waffle iron isn't on the list (and the blender is optional)
+  'Peanut butter protein waffles': { equipment: null },
+  'Maple turkey waffle breakfast sandwich': { equipment: null },
+  // Toasting the bread is optional
+  'Roast beef and cheddar sandwich': { equipment: [] },
+  // The "small pot" only mixes the dip
+  'Honey mustard turkey and pretzel snack box': { equipment: [] },
+};
 
 const rows = [];
 for (const r of recipes) {
@@ -55,7 +76,9 @@ for (const r of recipes) {
   r.equipment = equipment;
   r.keepsDays = keepsDays;
   r.freezes = freezes;
-  rows.push(`| ${r.title} | ${equipment === null ? '—' : equipment.length === 0 ? 'no cooking' : equipment.join(', ')} | ${keepsDays ?? '—'} | ${freezes ? 'yes' : '—'} |`);
+  Object.assign(r, OVERRIDES[r.title] ?? {});
+  const e = r.equipment;
+  rows.push(`| ${r.title} | ${e === null ? '—' : e.length === 0 ? 'no cooking' : e.join(', ')} | ${r.keepsDays ?? '—'} | ${r.freezes ? 'yes' : '—'} |`);
 }
 
 fs.writeFileSync(file, `${JSON.stringify(recipes, null, 2)}\n`);

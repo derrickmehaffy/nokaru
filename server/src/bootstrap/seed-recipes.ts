@@ -171,3 +171,36 @@ export async function backfillRecipeKeeping(strapi: Core.Strapi, data: readonly 
   if (filled > 0) strapi.log.info(`[seed] filled equipment and keeping on ${filled} recipes`);
   return filled;
 }
+
+/**
+ * Step wording changed in data/recipes.json after it was seeded (the seed never updates a recipe it
+ * created). Each edit replaces one exact step on the library row with that title, only while the row
+ * still has the old wording, so it applies once and never overwrites an administrator's edit.
+ * Research on #959: two pasta salads said "keeps 4 days"; their keepsDays is 3 (err short).
+ */
+export const RECIPE_STEP_EDITS: ReadonlyArray<{ title: string; from: string; to: string }> = [
+  {
+    title: 'Tuna pasta salad with peas',
+    from: 'Fold in the pasta, peas, celery and tuna. Split into 4 containers; keeps 4 days chilled.',
+    to: 'Fold in the pasta, peas, celery and tuna. Split into 4 containers; keeps 3 days chilled.',
+  },
+  {
+    title: 'Italian turkey pasta salad',
+    from: 'Chill at least 30 minutes; keeps 4 days. Five portions.',
+    to: 'Chill at least 30 minutes; keeps 3 days. Five portions.',
+  },
+];
+
+export async function applyRecipeStepEdits(strapi: Core.Strapi, edits = RECIPE_STEP_EDITS): Promise<number> {
+  let changed = 0;
+  for (const edit of edits) {
+    const rows = (await strapi.db.query('api::recipe.recipe').findMany({ where: { title: edit.title }, select: ['id', 'steps'] })) as Array<{ id: number; steps: unknown }>;
+    for (const row of rows) {
+      if (!Array.isArray(row.steps) || !row.steps.includes(edit.from)) continue;
+      await strapi.db.query('api::recipe.recipe').update({ where: { id: row.id }, data: { steps: row.steps.map((st) => (st === edit.from ? edit.to : st)) } });
+      changed += 1;
+    }
+  }
+  if (changed > 0) strapi.log.info(`[seed] updated the wording of ${changed} recipe steps`);
+  return changed;
+}

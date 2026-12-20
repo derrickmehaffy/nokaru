@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { RECIPE_STEP_EDITS } from '../../src/bootstrap/seed-recipes';
 import { EQUIPMENT } from '../../src/shared/kitchen';
 import { equipmentFits, filterRecipes, freezesWell, keepsAtLeast, RecipeFilter } from '../../src/shared/recipe-filter';
 import { Recipe, UserRecipe, UserRecipeInput } from '../../src/shared/schemas';
@@ -73,6 +74,20 @@ describe('the seed library (§3)', () => {
       if (r.keepsDays !== null) expect(Number.isInteger(r.keepsDays) && (r.keepsDays as number) >= 0 && (r.keepsDays as number) <= 7).toBe(true);
       expect(r.freezes === null || typeof r.freezes === 'boolean').toBe(true);
       expect(listed).toContain(`| ${r.title} |`);
+    }
+  });
+
+  it('no recipe keeps longer than its own steps say (Research on #959: err short)', () => {
+    for (const r of seed) {
+      const said = (r.steps as string[]).join(' ').match(/keeps (?:chilled )?(?:for )?(\d+) days/i);
+      if (said && r.keepsDays !== null) expect([r.title, (r.keepsDays as number) <= Number(said[1])]).toEqual([r.title, true]);
+    }
+  });
+
+  it('each step edit names a recipe in the file, whose steps now hold the new wording', () => {
+    for (const e of RECIPE_STEP_EDITS) {
+      const r = seed.find((x) => x.title === e.title);
+      expect([e.title, (r?.steps as string[] | undefined)?.includes(e.to), (r?.steps as string[] | undefined)?.includes(e.from)]).toEqual([e.title, true, false]);
     }
   });
 });
