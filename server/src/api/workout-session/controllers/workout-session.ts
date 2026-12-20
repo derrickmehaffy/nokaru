@@ -5,7 +5,7 @@ import createError from 'http-errors';
 import { ImportBody, ImportRefused, importSessions, parseBatch } from '../../../lib/workout-import';
 
 type Ctx = {
-  state: { user?: { documentId?: string }; nokaruWeb?: boolean };
+  state: { user?: { documentId?: string }; nokaruWeb?: boolean; nokaruWebSession?: boolean };
   request: { body?: unknown };
   status: number;
   body: unknown;
@@ -18,8 +18,10 @@ type Ctx = {
  */
 export default factories.createCoreController('api::workout-session.workout-session', ({ strapi }) => ({
   async importSessions(ctx: Ctx) {
-    // A web session never imports (the guard's own refusal; /api/me is deny-by-default, this route isn't under it)
-    if (ctx.state.nokaruWeb) {
+    // A web session never imports (the guard's own refusal; /api/me is deny-by-default, this route isn't
+    // under it). Both of the middleware's marks, as auth/web-session-guard.ts reads them: a content route
+    // carries `nokaruWebSession` (QA 3 on #1042)
+    if (ctx.state.nokaruWeb === true || ctx.state.nokaruWebSession === true) {
       const err = createError(403, 'This is done in the Nokaru app.', { details: { code: 'WEB_NOT_ALLOWED' } });
       err.name = 'ForbiddenError';
       throw err;
