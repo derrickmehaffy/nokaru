@@ -69,7 +69,7 @@ forms: POST only, and `photos` is either absent or `1`. Any other value, or any 
 |---|---|
 | `manifest.json` | `exportVersion`, `createdAt`, the server version, each file with its row count, and `excluded` (§3) |
 | `README.txt` | Plain words: what each file is, the units, what's left out and where it lives, and that **the file holds your health data, so share it with care** |
-| `json/<type>.json` | One per per-user type (`PER_USER_UIDS`): every **live** row (no tombstones), in the sync API's shape (the shared entity schemas, `documentId`, timestamps, Claude's markers) |
+| `json/<type>.json` | One per per-user type (`PER_USER_UIDS`): every **live** row (no tombstones), in the sync API's shape (the shared entity schemas, `documentId`, timestamps, Claude's markers). Strapi-private attributes, server bookkeeping the API never returns, are left out (Security on #1032) |
 | `json/profile.json` | Exactly `PROFILE_READ_FIELDS` (lib/profile.ts), described below; a test pins the key list |
 | `json/food-profile.json` | Exactly what `GET /api/me/food-profile` answers, or `null` when there's none |
 | `json/claude.json` | The connections and Claude's changes, described below |

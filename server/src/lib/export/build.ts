@@ -39,10 +39,14 @@ export const PLACED_ELSEWHERE = { 'api::food-profile.food-profile': 'json/food-p
 /** The file name of a per-user type: its plural name ("meal-entries"). */
 const fileOf = (strapi: Core.Strapi, uid: string) => `json/${(strapi.contentType(uid as never) as unknown as { info: { pluralName: string } }).info.pluralName}.json`;
 
-/** A type's exported fields: every attribute but relations (the owner), plus the document id and times. */
-function fieldsOf(strapi: Core.Strapi, uid: string): string[] {
-  const attributes = (strapi.contentType(uid as never) as unknown as { attributes: Record<string, { type: string }> }).attributes;
-  return ['documentId', ...Object.entries(attributes).filter(([, a]) => a.type !== 'relation').map(([k]) => k), 'createdAt', 'updatedAt'].filter((k, i, all) => all.indexOf(k) === i && k !== 'deletedAt');
+/**
+ * A type's exported fields: what the sync API answers, so every attribute but relations (the owner)
+ * and Strapi-private ones (server bookkeeping the API never returns, Security on #1032), plus the
+ * document id and times.
+ */
+export function fieldsOf(strapi: Core.Strapi, uid: string): string[] {
+  const attributes = (strapi.contentType(uid as never) as unknown as { attributes: Record<string, { type: string; private?: boolean }> }).attributes;
+  return ['documentId', ...Object.entries(attributes).filter(([, a]) => a.type !== 'relation' && a.private !== true).map(([k]) => k), 'createdAt', 'updatedAt'].filter((k, i, all) => all.indexOf(k) === i && k !== 'deletedAt');
 }
 
 /** Every live row of a type the user owns, oldest first, without the internal id. */

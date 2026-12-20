@@ -7,7 +7,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { OWNED_UIDS } from '../../src/lib/account-data';
-import { EXCLUDED, PLACED_ELSEWHERE } from '../../src/lib/export/build';
+import { EXCLUDED, PLACED_ELSEWHERE, fieldsOf } from '../../src/lib/export/build';
 import { readZip } from '../../src/lib/export/zip';
 import { getFoodProfile, patchFoodProfile } from '../../src/lib/food-profile';
 import { PER_USER_UIDS } from '../../src/lib/per-user';
@@ -44,6 +44,18 @@ describe('coverage (export.md §5.1)', () => {
     const excluded = Object.values(EXCLUDED).flatMap((e) => e.uids as readonly string[]);
     const placed = new Set<string>([...PER_USER_UIDS, ...Object.keys(PLACED_ELSEWHERE), ...excluded]);
     expect(OWNED_UIDS.filter((uid) => !placed.has(uid))).toEqual([]);
+  });
+});
+
+describe('fields (export.md §2: the sync API’s shape)', () => {
+  it('no Strapi-private attribute of any per-user type is exported', () => {
+    for (const uid of PER_USER_UIDS) {
+      const attributes = (getStrapi().contentType(uid as never) as unknown as { attributes: Record<string, { private?: boolean }> }).attributes;
+      const privates = Object.entries(attributes).filter(([, a]) => a.private === true).map(([k]) => k);
+      expect([uid, fieldsOf(getStrapi(), uid).filter((f) => privates.includes(f))]).toEqual([uid, []]);
+    }
+    expect(fieldsOf(getStrapi(), MEAL)).not.toContain('removedItems');
+    expect(fieldsOf(getStrapi(), MEAL)).not.toContain('fromLeftoverId');
   });
 });
 
