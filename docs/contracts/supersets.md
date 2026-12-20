@@ -23,6 +23,7 @@ supersets?: Array<{ keys: PlanKey[]; restBetweenSec: int; restAfterSec: int }>
 
 | Rule | Path |
 |---|---|
+| 2 or 3 keys, all **distinct** | `days[i].supersets[j].keys` |
 | each key is one of this day's lift keys (lift keys are already unique across the plan) | `days[i].supersets[j].keys` |
 | a lift is in at most one group | `days[i].supersets[j].keys` |
 | a group's lifts are **adjacent** in `lifts`, and `keys` lists them **in `lifts` order** | `days[i].supersets[j].keys` |
@@ -67,18 +68,28 @@ supersets?: Array<{ keys: PlanKey[]; restBetweenSec: int; restAfterSec: int }>
     way.
 - **The session records its groups**, so History and "Do this again" keep them:
   `WorkoutSessionInput.supersets?: Array<{ exerciseIds: string[] }> | null`.
-  - **Each group holds 2–3 ids.** Each is a set's `exerciseId`, **never a `swapId`**: a plan slot's
+  - **At most 11 groups** (`LIVE_MAX_EXERCISES` 22 / 2, so every lift of a full live session can
+    be paired; QA 3). **Each group holds 2–3 distinct ids.** Each is a set's `exerciseId`, **never a `swapId`**: a plan slot's
     id, or an added lift's catalogue id. A swap changes only `swapId`, so the group survives it
     (App 1).
   - **The ids are unambiguous:** `addLift` refuses a plan slot's id and an id already in the
     session, so within a session each `exerciseId` is one lift.
-  - **Each id is the `exerciseId` of at least one done working set in the session.**
   - **Each id appears in at most one group.**
-  - **A group with fewer than 2 done lifts is refused (400 `superset_needs_two`).** Before saving,
-    the phone drops each id with no done working set, then drops a group left with fewer than 2
-    ids (a partner skipped or never ticked). So the rule is the same everywhere (App 1).
+  - **One done-set rule, one code:** every id in a **sent** group is the `exerciseId` of at least
+    one done working set in the session, or the write is a 400 `superset_lift_not_done`. Sent
+    groups have 2–3 distinct ids, so a sent group always has 2 done lifts. Before saving, the
+    phone drops each id with no done working set, then any group left with fewer than 2 ids (a
+    partner skipped or never ticked), so it never sends one that fails (App 1).
   - **Omit-keeps on PUT**, through `keepSessionExtras`, so an older app's PUT never clears the
     groups; `null` clears them.
+  - **Kept groups are pruned, never refused** (QA 3). When a write doesn't send `supersets` but
+    changes the sets, the server applies the same pruning to the **stored** groups: each id with
+    no done working set left is dropped, then each group under 2. The write is never refused for
+    them. That covers:
+    - an older app's PUT;
+    - the connector's `remove_past_set` and `update_past_set`;
+    - any server-side set edit.
+    Only a group the client sent can be a 400.
   - **"Do this again"** copies a group only for the lifts the new session has, with the same
     under-2 rule (App 1).
 - A session started from a grouped plan day records the plan's groups the same way, so History keeps
@@ -86,7 +97,7 @@ supersets?: Array<{ keys: PlanKey[]; restBetweenSec: int; restAfterSec: int }>
 
 ## 4. The live gym and voice
 
-- **The snapshot** gains `exercises[].group?: 1–7`, the same number for the lifts grouped in this
+- **The snapshot** gains `exercises[].group?: 1–11` (up to 22 live exercises, so 11 groups; QA 3), the same number for the lifts grouped in this
   session. `LiveSnapshot` is strict, so it's sent **only with app-config `supersets`**, as `unit`
   and `variant` are.
 - **The projection follows the phone's queue, as today.** The queue already alternates and follows
@@ -150,14 +161,16 @@ supersets?: Array<{ keys: PlanKey[]; restBetweenSec: int; restAfterSec: int }>
   - a key from another day;
   - a lift in two groups;
   - a non-adjacent group, and one out of order;
-  - 1 and 4 keys;
+  - 1 and 4 keys, and a repeated key;
   - each rest bound;
   - 8 groups.
 
   Plus the `revision` bump on a `supersets` edit.
 - **The session field:**
-  - the id rules (a `swapId` in a group is refused);
-  - `superset_needs_two`;
+  - the id rules (a `swapId`, a repeated id, and 12 groups are refused);
+  - `superset_lift_not_done` on a sent group;
+  - **pruning kept groups:** an older app's PUT and `remove_past_set` that take away a grouped
+    lift's last done set keep the write, drop the id, and drop the group when it falls under 2;
   - omit-keeps on PUT, and `null` clears;
   - a repeat copies it.
 - **The snapshot's `group`**, accepted only in range.
