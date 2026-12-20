@@ -1,6 +1,6 @@
 /**
  * The food profile's endpoints (docs/contracts/food-profile.md §4, §6): one row per user, owner-only,
- * behind FOOD_PROFILE_LIVE (a code switch, off until the privacy line is live).
+ * behind FOOD_PROFILE_LIVE (a code switch, on since the privacy line went live, #674).
  */
 import path from 'node:path';
 
@@ -26,7 +26,8 @@ beforeAll(async () => {
   await setupStrapi();
 });
 afterAll(async () => {
-  off();
+  // The shipped value, so no other file sees a switch this one left off
+  foodProfileLive(FOOD_PROFILE_LIVE);
   await teardownStrapi();
 });
 
@@ -71,8 +72,8 @@ const EMPTY = {
   answeredAt: null,
 };
 
-it('ships off: FOOD_PROFILE_LIVE is false until the privacy line is live (§8.5)', () => {
-  expect(FOOD_PROFILE_LIVE).toBe(false);
+it('ships on: FOOD_PROFILE_LIVE is true now the privacy line is live (§8.5, #674)', () => {
+  expect(FOOD_PROFILE_LIVE).toBe(true);
 });
 
 describe('off (FOOD_PROFILE_LIVE false): not announced, and the endpoints answer 404', () => {
