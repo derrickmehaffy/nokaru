@@ -435,8 +435,9 @@ the user sees what the voice connector did, in the same list as Claude's other c
 - **Older servers:** without the flag, the app never publishes or polls.
 - **The account:**
   - both types are in `OWNED_UIDS`, so they're removed with the account;
-  - they're **not in the export**, because they're transient (a snapshot closes within hours, and
-    commands go after 7 days). The export already has the finished session.
+  - they're **not in the export** ([export.md](export.md) §3, `excluded.live_gym`), because
+    they're transient (a snapshot closes within hours, and commands go after 7 days). The export
+    already has the finished session.
 - **Privacy page (Site, before P1 ships):** a line saying a connected assistant, if allowed, can log
   sets in an open workout and can see whether you're working out right now.
 
