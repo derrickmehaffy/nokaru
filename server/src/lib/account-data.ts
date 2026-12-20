@@ -17,8 +17,9 @@ export { TOMBSTONE_RETENTION_DAYS };
  * - the food profile (food-profile.md §8.5): hard-deleted (export is a later, app-side item);
  * - live gym logging's snapshot and commands (mcp-live-gym.md §9): hard-deleted. They're transient,
  *   so they're in no export.
+ * - the export's own records (export.md §1, counts only): hard-deleted.
  */
-export const OWNED_UIDS = [...PER_USER_UIDS, 'api::meal-photo.meal-photo', 'api::mcp-change.mcp-change', 'api::mcp-confirm.mcp-confirm', 'api::food-profile.food-profile', ...LIVE_UIDS] as const;
+export const OWNED_UIDS = [...PER_USER_UIDS, 'api::meal-photo.meal-photo', 'api::mcp-change.mcp-change', 'api::mcp-confirm.mcp-confirm', 'api::food-profile.food-profile', 'api::data-export.data-export', ...LIVE_UIDS] as const;
 const USAGE = 'api::ai-usage.ai-usage';
 const FOOD_PROFILE = 'api::food-profile.food-profile';
 

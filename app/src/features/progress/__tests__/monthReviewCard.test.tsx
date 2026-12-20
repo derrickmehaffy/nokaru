@@ -186,6 +186,25 @@ it('the trend reads weigh-ins from before the month, so its change starts where 
   expect(change).not.toBeCloseTo(t[t.length - 1].trendKg - t[1].trendKg, 3);
 });
 
+it('a day with two weigh-ins uses the shared pick, as get_month_review does: a manual entry, then the earliest (#961)', () => {
+  const add = (localDate: string, time: string, weightKg: number, source: string) =>
+    db.insert(weightEntries).values({ clientId: id(), updatedAt: T, measuredAt: `${localDate}T${time}:00.000Z`, localDate, weightKg, source } as never).run();
+  add('2026-10-25', '07:00', 66, 'manual');
+  add('2026-11-05', '07:00', 65.6, 'manual');
+  add('2026-11-15', '06:30', 70, 'health_connect'); // an import first thing: the manual one wins
+  add('2026-11-15', '08:00', 65.4, 'manual');
+  add('2026-11-28', '07:00', 65.0, 'manual');
+  add('2026-11-28', '21:00', 66.2, 'manual'); // a second manual one later: the earlier wins
+  const picked = [
+    { localDate: '2026-10-25', weightKg: 66 },
+    { localDate: '2026-11-05', weightKg: 65.6 },
+    { localDate: '2026-11-15', weightKg: 65.4 },
+    { localDate: '2026-11-28', weightKg: 65.0 },
+  ];
+  const t = emaTrend(picked);
+  expect(monthReviewOf(db, '2026-11', '2026-12-03', '2026-09-01').trendChangeKg).toBeCloseTo(t[t.length - 1].trendKg - t[0].trendKg, 6);
+});
+
 describe('the row under the calendar', () => {
   it('"Month in review" for the month shown: closed until tapped, then its lines; it follows the calendar’s month', async () => {
     seedNovember(db);

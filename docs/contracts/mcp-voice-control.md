@@ -313,10 +313,15 @@ command, and only a phone that applies it is ever sent one. App 1 agreed the sha
     The server reads it and offers rating only when it's `true`, so `accepts` stays per-build and the
     switch stays the user's.
   - **`rateSets` exists before `liveRateSet` is announced** (QA 3 on #1030). `Preferences` is
-    strict, so an unknown key is 400. The key lands in `PREFERENCE_VALUES` with whichever PR is
-    first: App 1's app PR (with its settings table), or this server PR. The server PR adds it, with
-    tests, if App 1's hasn't merged yet. `liveRateSet: true` is answered only by a server that has
-    the key.
+    strict, so an unknown key is 400. The key lands in `PREFERENCE_VALUES` with App 1's app PR,
+    because the app's settings table must cover every shared key, so adding it alone breaks the
+    app's typecheck. The server PR (the command, the tools, the gates) ships first, without the
+    flag: with no `rateSets` key nothing can turn rating on, so the server answers "Rating sets is
+    off" and the app never sends a rating field. **`liveRateSet: true` is a one-line server PR
+    after App 1's merges.**
+  - **`accepts`'s enum is `LIVE_ACCEPT_KINDS`**, which is `LIVE_ACCEPTS` plus `rate_set`.
+    `LIVE_ACCEPTS` stays without it, so a build that spreads it never claims `rate_set` before it
+    applies it. App 1 adds `rate_set` to the build's list with the feature.
 - **The tools:**
   - **`log_set`** takes optional `effort` and `tag`. When the phone accepts `rate_set` and
     `rateSets` is on, the server appends `set_done` and then `rate_set` for the same `expectedSet`,
@@ -335,8 +340,12 @@ command, and only a phone that applies it is ever sent one. App 1 agreed the sha
     as `invalid_command`, as `set_done` mismatches are today.
   - Effort and tag each replace the set's own value. This is the same rule the sync type keeps
     (gym.md), so the server's set rules see a consistent set when the session syncs.
-- **The answer** (option B, as for weights, mcp-live-gym.md §6): the rated set's `effort` and `tag`,
-  read back from the phone's next snapshot through the command's `reportedAt`.
+- **The answer** (option B, as for weights, mcp-live-gym.md §6): the tool answers what was sent ("Rated
+  hard"). The phone's next snapshot is the read-back, through the command's `reportedAt`.
+  - Once the rated set shows done, the command is marked reported.
+  - Claude hears one sentence ("The app shows that set as OK") only when the phone shows another
+    rating than the one sent. A refused rating comes back through the refusal news (mcp-live-gym.md
+    §5), as for every kind.
   - `current` and `queue` hold only sets that aren't done, so the read-back uses
     **`exercises[].sets`**, where done sets live: the entry at `expectedSet`'s exercise and index
     (App 1 on #1030).
@@ -358,8 +367,12 @@ command, and only a phone that applies it is ever sent one. App 1 agreed the sha
   - the kind's shape (strict; absent or null; at least one field; no reps or weight);
   - both gates (`accepts`, `rateSets`), each answering its sentence and storing nothing;
   - `log_set` with a rating appending two commands, atomic under the lock;
-  - `rate_set`'s target (this grant's last logged set; none), and the read-back;
-  - the `liveRateSet` app-config pin;
+  - `rate_set`'s target (this grant's last logged set; none; not an undone set; not a warm-up), and
+    the read-back;
+  - the snapshot schema: `effort` and `tag` on `exercises[].sets` accepted, strict otherwise, and
+    `accepts` taking `rate_set` without `LIVE_ACCEPTS` listing it (QA 3 on #1030);
+  - `rateSets` in `PREFERENCE_VALUES` and its strict-preferences tests, with App 1's PR (QA 3 on
+    #1030), and the `liveRateSet` app-config pin, in the flag PR after it;
   - Changes by Claude ids-only.
 - **Design review:**
   - **What the server can't tell apart:** a rating the phone refused from one it never got. Both

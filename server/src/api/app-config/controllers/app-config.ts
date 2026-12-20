@@ -116,8 +116,12 @@ export default {
       preferences: true,
       // mcp-live-gym.md §2a: the live snapshot may carry each lift's own unit
       liveLiftUnit: true,
+      // gym.md "Imported sessions" (#955): importedFrom and POST /api/workout-sessions/import
+      liftImport: true,
       // day-tags.md §5: /api/day-tags, the two tag areas and `include=day_tags` on Claude's changes
       dayTags: true,
+      // export.md §4: POST /api/me/export
+      dataExport: true,
       // #950 (gym.md "Set effort and tags"): sets may carry `effort` and `tag`
       setEffort: true,
       // gym.md "Setup notes": a gym's per-lift setup notes, on get_gym and set_setup_note
