@@ -17,6 +17,7 @@ export const SHIPPED_FLAGS = [
   'dayTags',
   'easedSets',
   'eatingDisorderSafe',
+  'exportStream',
   'gpsDistance',
   'gymHrPatch',
   'gymPlates',

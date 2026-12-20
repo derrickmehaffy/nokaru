@@ -19,7 +19,8 @@ change is in "Changes by Claude", with Undo.
   ships it **off**. While it's off, `plan_break` isn't listed, so it isn't served (a call is an
   unknown tool, as for a tool hidden at `none`); `list_breaks` works. It goes on in its own PR, with Security's stamp, only after **Site's privacy
   line** is live: today's text says Claude "can't add or change a planned break", so it changes to
-  say Claude can add, end or cancel one when days off are shared at write.
+  say Claude can add, end or cancel one when days off are shared at write. On since 2026-12-20: the line is live
+  (#1106), and the build was reviewed (#1108).
 - **Announced:** with the switch on, app-config answers `breakWrites: true` (in the flag list's
   `switchedFlags`, from the switch). The app asks for `include=pauses` on Claude's changes only then
   (App 2).
