@@ -8,7 +8,7 @@ import { PushupRungSchema } from '@nokaru/shared';
 
 import { ApiError, apiFetch } from '@/api/client';
 
-import { serverHasLiveCommands, serverHasMcpRecipes, serverHasMcpWater, serverHasClaudeFoodChanges, serverHasFoodProfileConnector, serverHasGoalConnector, serverHasPastSetChanges, serverHasPushupRung } from '@/features/appConfig/appConfig';
+import { serverHasLiveCommands, serverHasMcpRecipes, serverHasMcpWater, serverHasClaudeFoodChanges, serverHasFoodProfileConnector, serverHasGoalConnector, serverHasBreakWrites, serverHasPastSetChanges, serverHasPushupRung } from '@/features/appConfig/appConfig';
 import { parseAreaTable, parseLevels, type AreaRow, type Levels, type Preset } from './areas';
 
 /** The __DEV__-only demo (devDemo.ts): required only in development, so release bundles drop it. */
@@ -175,7 +175,8 @@ const ChangeSchema = z.object({
   // 'saved_meal' / 'my_food': a usual or leftover, or a My food, changed by Claude (mcp-food-tools.md §5), only with ?include=saved_meals,my_foods
   // 'food_profile': one food-question answer changed by Claude (mcp-food-profile.md §4), only with ?include=food_profile
   // 'goal': the weight goal changed by Claude (mcp-set-goal.md §4), only with ?include=goal
-  type: z.enum(['meal', 'weight', 'day_off', 'gym', 'recipe', 'water', 'pushup_rung', 'workout_set', 'saved_meal', 'my_food', 'food_profile', 'goal']),
+  // 'pause': a planned break Claude added, ended or cancelled (mcp-plan-break.md §4), only with ?include=pauses
+  type: z.enum(['meal', 'weight', 'day_off', 'gym', 'recipe', 'water', 'pushup_rung', 'workout_set', 'saved_meal', 'my_food', 'food_profile', 'goal', 'pause']),
   documentId: z.string().nullable(),
   clientId: z.string().nullable(),
   byClient: z.string().max(255).nullable(),
@@ -208,6 +209,12 @@ const ChangeSchema = z.object({
     .catch(null),
   /** Food-preferences items only (mcp-food-profile.md §4): the question's key, never the answer. */
   foodProfile: z.object({ question: z.string().min(1).max(40) }).nullable().optional().catch(null),
+  /** Break items only (mcp-plan-break.md §4): the action and the break's dates after it. Dates only. */
+  pause: z
+    .object({ action: z.enum(['add', 'end', 'cancel']), fromDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), toDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) })
+    .nullable()
+    .optional()
+    .catch(null),
 });
 export type ClaudeChange = z.infer<typeof ChangeSchema>;
 /** The server's page size cap (requirement 22). */
@@ -236,6 +243,8 @@ export async function fetchClaudeChanges(before?: string): Promise<{ changes: Cl
     ...(serverHasFoodProfileConnector() ? ['food_profile'] : []),
     // Weight-goal changes Claude made (mcp-set-goal.md §4): only while the server offers the area
     ...(serverHasGoalConnector() ? ['goal'] : []),
+    // Breaks Claude planned (mcp-plan-break.md §4): only while the server announces breakWrites
+    ...(serverHasBreakWrites() ? ['pauses'] : []),
   ].join(',');
   const q = new URLSearchParams({ limit: String(CHANGES_PAGE), ...(before ? { before } : {}), ...(include ? { include } : {}) });
   const body = await apiFetch(`/api/me/claude-changes?${q.toString()}`, { schema: ChangesPage });
@@ -247,7 +256,7 @@ export async function fetchClaudeChanges(before?: string): Promise<{ changes: Cl
   return { changes, nextBefore: body.nextBefore };
 }
 
-export type UndoResult = 'undone' | 'changed_since' | 'already' | 'gone' | 'leftover_expired' | 'saved_meals_full' | 'foods_full';
+export type UndoResult = 'undone' | 'changed_since' | 'already' | 'gone' | 'leftover_expired' | 'saved_meals_full' | 'foods_full' | 'break_overlap' | 'breaks_full' | 'break_too_far_back';
 
 /**
  * POST /api/me/claude-changes/:id/undo: 200 undone; 409 changed_since (edited since); 409
@@ -265,6 +274,10 @@ export async function undoClaudeChange(id: string): Promise<UndoResult> {
     if (e instanceof ApiError && e.code === 'leftover_expired') return 'leftover_expired';
     if (e instanceof ApiError && e.code === 'too_many_saved_meals') return 'saved_meals_full';
     if (e instanceof ApiError && e.code === 'too_many_foods') return 'foods_full';
+    // A break's Undo the rules would now refuse (mcp-plan-break.md §4), each said plainly
+    if (e instanceof ApiError && e.code === 'pause_overlap') return 'break_overlap';
+    if (e instanceof ApiError && e.code === 'too_many_pauses') return 'breaks_full';
+    if (e instanceof ApiError && e.code === 'pause_too_far_back') return 'break_too_far_back';
     if (e instanceof ApiError && e.status === 409) return 'already';
     if (e instanceof ApiError && e.status === 404) return 'gone';
     throw e;
