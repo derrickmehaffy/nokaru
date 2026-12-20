@@ -1,5 +1,5 @@
 import { Stack, useLocalSearchParams } from 'expo-router';
-import { act, fireEvent, renderRouter, screen, waitFor, within } from 'expo-router/testing-library';
+import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
 import { Text } from 'react-native';
 import type { Profile } from '@nokaru/shared';
 
@@ -210,7 +210,8 @@ describe('Settings › Profile', () => {
     expect(rowValue('profile-steady-centre')).toHaveTextContent('61.2 kg', { exact: false });
     await fireEvent.press(screen.getByRole('radio', { name: /^Lose weight/ }));
     expect(await screen.findByText('Go back to losing weight?')).toBeOnTheScreen();
-    await fireEvent.press(within(screen.getByTestId('profile-to-lose')).getByText('Lose weight'));
+    // The sheet's confirm button shares the option's words; the sheet is drawn last
+    await fireEvent.press(screen.getAllByText('Lose weight').at(-1)!);
     await waitFor(() => expect(pending()).toMatchObject({ goal: 'lose' }));
     useAppConfig.setState({ maintenanceGoal: false });
   });

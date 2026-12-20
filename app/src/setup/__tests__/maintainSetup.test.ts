@@ -64,6 +64,7 @@ describe('setup: keep my weight steady', () => {
     expect(steady[0].value).toBe(maintain.calories.toLocaleString('en-US'));
     expect(steady[0].why).not.toMatch(/deficit|a week/);
     expect(steady[1].why).not.toMatch(/lose/);
-    expect(revealTargets(base)[0].why).toMatch(/deficit/);
+    // Lose mode, heavier so the deficit stays above the floor: the deficit wording, as before
+    expect(revealTargets({ ...base, startWeightKg: 95, goalWeightKg: 80 })[0].why).toMatch(/deficit/);
   });
 });
