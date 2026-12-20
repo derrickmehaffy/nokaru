@@ -126,6 +126,21 @@ export const checkinCopy = {
   // Research #525 A1 (health copy #491): no cut or extra steps is suggested at or below the goal
   'offer.atGoal': 'Your trend is at your goal weight or below it, so Nokaru isn’t suggesting any change to eating or steps.',
 
+  // Maintenance mode (maintenance.md §3, §5; #958). No loss-rate wording, and never a promise of a
+  // quick effect: a calorie step "may take a few weeks to show" (Research)
+  'offer.maintain': "Your trend has been at your goal for two weeks. Want to switch to keeping your weight steady?",
+  'offer.maintain.option': 'Keep my weight steady ({n} kcal a day)',
+  'offer.maintain.note': 'Nokaru stops aiming for a loss and helps you hold your weight where it is now.',
+  'offer.declined.maintain': 'No change. Nokaru will ask again in 2 weeks.',
+  'offer.accepted.maintain': 'Keeping your weight steady. Target is now {n} kcal.',
+  'offer.steady': 'Your trend has been outside your steady range for two weeks. Want a small change?',
+  'offer.steady.kcalUp': 'Eat {delta} more a day ({n} kcal)',
+  'offer.steady.restart': 'Go back to losing weight ({n} kcal a day)',
+  'offer.steady.note': 'A small change like this may take a few weeks to show in your trend.',
+  'offer.accepted.kcal.steady': 'Target is now {n} kcal. It may take a few weeks to show. Nokaru checks again in 4 weeks.',
+  'offer.accepted.restart': 'Back to losing weight. Target is now {n} kcal. Nokaru checks again in 4 weeks.',
+  'offer.steady.inBand': 'Your trend is in your steady range. No change needed.',
+  'checkin.steady.band': 'Steady range {low}–{high}',
   // #1049: the eating-disorder setting held back the week's offer. Calm, and no "eat less" anywhere
   'offer.edSafe': 'Nokaru isn’t suggesting any change this week.',
 

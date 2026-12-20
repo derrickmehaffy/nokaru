@@ -50,6 +50,7 @@ export function HeroCard({
   onTrack,
   atGoal,
   rebuilding = false,
+  steady = null,
   edHeld = false,
 }: {
   stats: CheckInStats;
@@ -61,6 +62,11 @@ export function HeroCard({
   atGoal?: boolean;
   /** Back after a gap (coming-back.md C1): the rate line explains the rebuild, with the breaks line. */
   rebuilding?: boolean;
+  /**
+   * Maintenance mode (maintenance.md §5): the steady range, and whether the decision found the trend
+   * in it (`steady`). No loss wording then: the rate and "since you started" lines give way to the range.
+   */
+  steady?: { lowKg: number; highKg: number; inBand: boolean } | null;
   /** #1049: the eating-disorder setting held back the week's offer (`offer.edSafe`, a calm line). */
   edHeld?: boolean;
 }) {
@@ -96,20 +102,33 @@ export function HeroCard({
       <Text accessibilityLabel={spokenText(heroLine)} style={[styles.heroLine, { color: t.text }]}>
         {heroLine}
       </Text>
-      {stats.sinceStartKg !== null ? (
-        <Text accessibilityLabel={spokenText(cfmt('checkin.hero.sub', { w: signedWeight(stats.sinceStartKg, units, showBoth) }))} style={[label, { color: t.muted }]}>
-          {cfmt('checkin.hero.sub', { w: signedWeight(stats.sinceStartKg, units, showBoth) })}
+      {steady ? (
+        <Text testID="checkin-steady-band" style={[label, { color: t.muted }]}>
+          {cfmt('checkin.steady.band', { low: weightText(steady.lowKg, { units, showBoth }), high: weightText(steady.highKg, { units, showBoth }) })}
         </Text>
-      ) : null}
-      <Text testID="checkin-rate-line" accessibilityLabel={spokenText(rateLine(rate, units, rebuilding, showBoth))} style={[label, { color: t.muted }]}>
-        {rateLine(rate, units, rebuilding, showBoth)}
-      </Text>
-      {rebuilding && rate.status === 'notEnoughData' ? (
+      ) : (
+        <>
+          {stats.sinceStartKg !== null ? (
+            <Text accessibilityLabel={spokenText(cfmt('checkin.hero.sub', { w: signedWeight(stats.sinceStartKg, units, showBoth) }))} style={[label, { color: t.muted }]}>
+              {cfmt('checkin.hero.sub', { w: signedWeight(stats.sinceStartKg, units, showBoth) })}
+            </Text>
+          ) : null}
+          <Text testID="checkin-rate-line" accessibilityLabel={spokenText(rateLine(rate, units, rebuilding, showBoth))} style={[label, { color: t.muted }]}>
+            {rateLine(rate, units, rebuilding, showBoth)}
+          </Text>
+        </>
+      )}
+      {!steady && rebuilding && rate.status === 'notEnoughData' ? (
         <Text testID="checkin-rate-breaks" style={[label, { color: t.muted }]}>
           {checkinCopy['checkin.rate.breaks']}
         </Text>
       ) : null}
       {onTrack ? <Text style={[label, { color: t.muted }]}>{checkinCopy['offer.onTrack']}</Text> : null}
+      {steady?.inBand ? (
+        <Text testID="checkin-steady" style={[label, { color: t.muted }]}>
+          {checkinCopy['offer.steady.inBand']}
+        </Text>
+      ) : null}
       {edHeld ? (
         <Text testID="checkin-ed-held" style={[label, { color: t.muted }]}>
           {checkinCopy['offer.edSafe']}

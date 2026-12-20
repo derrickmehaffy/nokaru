@@ -18,6 +18,7 @@
 import { and, between, isNull } from 'drizzle-orm';
 import {
   goalCheckInDecision,
+  type GoalCheckInDecision,
   completeWeeksAt,
   dateOfTrackingDay,
   emaTrend,
@@ -137,6 +138,12 @@ export interface CheckInInputs {
   /** For `lossRate` / `lossRateExact` (pass the exact one to the decision). */
   lossRate: LossRateInput;
   decision: Omit<CheckInDecisionInput, 'rate'>;
+  /**
+   * maintenance.md §3 (#958): the goal check-in's extra facts. `prevTrendKg` is the trend at
+   * `statsTo − 7` from the same series as `trendKg`; `maintainSinceDay` is the tracking day of the
+   * profile's `maintainSince`. Null when not known.
+   */
+  goalFacts: { prevTrendKg: number | null; maintainSinceDay: number | null };
   /** Both null without a steps source (never connected, no stored day): no steps lines, no steps offer. */
   steps: { baseline: Parameters<typeof stepsBaseline>[0] | null; ramp: StepRampInput | null };
   stats: CheckInStats;
@@ -466,6 +473,10 @@ export function assembleInputs(db: Db, a: AssembleArgs): CheckInInputs {
       // #1049: with the eating-disorder setting on, no offer to eat less or move more to lose
       eatingDisorderSafe: edSafe,
     },
+    goalFacts: {
+      prevTrendKg: previous,
+      maintainSinceDay: typeof profile.maintainSince === 'string' ? trackingDay(profile.startDate, profile.maintainSince) : null,
+    },
     steps: { baseline, ramp },
     stats: {
       avgKcal: last7AvgKcal === null ? null : Math.round(last7AvgKcal),
@@ -518,7 +529,10 @@ export function decisionInput(inputs: CheckInInputs): CheckInDecisionInput {
  * types report it as `noOptionLeft`; the goal check-in in lose mode (no `prevTrendKg`, so it decides
  * exactly as `checkInDecision` does) gives the real reason. The setting's name stays in this file
  * (foodIdeasGuard.test.ts): it's read from the profile here and passed only to the shared rules.
+ * With app-config `maintenanceGoal` the model passes its goal decision, whose reason is the real one.
  */
-export function edHeldOf(input: CheckInDecisionInput): boolean {
-  return input.eatingDisorderSafe === true && goalCheckInDecision({ ...input, goal: null }).noOfferReason === 'eatingDisorderSafe';
+export function edHeldOf(input: CheckInDecisionInput, goalDecision?: GoalCheckInDecision): boolean {
+  if (input.eatingDisorderSafe !== true) return false;
+  // The maintenance check-in (#958) answers with its own reason; otherwise ask it in lose mode
+  return (goalDecision ?? goalCheckInDecision({ ...input, goal: null })).noOfferReason === 'eatingDisorderSafe';
 }

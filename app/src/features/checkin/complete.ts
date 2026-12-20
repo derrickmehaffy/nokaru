@@ -11,11 +11,11 @@
  * `ifThenEvents` is the week's whole list and always starts with this week's `checkIn` event
  * (model.ts), so replaying the history next week sees the check-in (drops, graduations).
  */
-import type { IfThenEventRecord, OfferOption, PlanArea } from '@nokaru/shared';
+import type { GoalOfferOption, IfThenEventRecord, PlanArea, Profile } from '@nokaru/shared';
 
 import type { Db } from '@/data/db';
 import { ApiError } from '@/api/client';
-import type { PendingCheckIn, RecordOutcome } from '@/state/profilePatch';
+import type { PendingCheckIn, ProfilePatch, RecordOutcome } from '@/state/profilePatch';
 import { completeCheckIn, findCheckIn, saveCheckIn, type CheckInRow, type CheckInWrite } from './data';
 import { noteSampleCheckIn, sampleWeeksHere } from './devSample';
 import type { CheckInWeekModel } from './model';
@@ -23,7 +23,36 @@ import type { CheckInWeekModel } from './model';
 /** What was offered, as stored in `adjustmentOffered`. */
 export type OfferedAdjustment =
   | { key: 'safety.fast'; from: number | null; newTarget: number }
-  | { key: 'offer.slow'; option: OfferOption; options: OfferOption[] };
+  | { key: OfferKey; option: GoalOfferOption; options: GoalOfferOption[] };
+
+/** The adaptive offers' keys (maintenance.md §3 adds `offer.maintain` and `offer.steady`). */
+export const OFFER_KEYS = ['offer.slow', 'offer.maintain', 'offer.steady'] as const;
+export type OfferKey = (typeof OFFER_KEYS)[number];
+
+/**
+ * The profile change an accepted offer makes (maintenance.md §1, §2 for the goal switches):
+ * - a calorie step, either way: the new target;
+ * - more steps: the new steps target;
+ * - start maintaining: the goal, the centre the card showed (`centreKg`) and the goal weight equal
+ *   to it;
+ * - lose again: the goal, with the goal weight at the centre.
+ * A goal switch keeps a computed calorie target computed (it follows the goal); a hand-set one
+ * takes the offered number, so the target is what the card showed.
+ */
+export function offerPatch(o: GoalOfferOption, profile: Pick<Profile, 'calorieTarget' | 'goalWeightKg' | 'maintainWeightKg'>): ProfilePatch {
+  const target = (n: number): ProfilePatch => (profile.calorieTarget != null ? { calorieTarget: n } : {});
+  switch (o.kind) {
+    case 'decreaseKcal':
+    case 'increaseKcal':
+      return { calorieTarget: o.newTarget };
+    case 'increaseSteps':
+      return { stepsTarget: o.newStepsTarget };
+    case 'startMaintenance':
+      return { goal: 'maintain', maintainWeightKg: o.centreKg, goalWeightKg: o.centreKg, ...target(o.newTarget) };
+    case 'restartLoss':
+      return { goal: 'lose', goalWeightKg: profile.maintainWeightKg ?? profile.goalWeightKg, ...target(o.newTarget) };
+  }
+}
 
 /** The week's stats as stored on the row (information only; the history never reads them). */
 export function statsSnapshot(week: CheckInWeekModel): Record<string, unknown> {

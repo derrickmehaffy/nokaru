@@ -76,6 +76,8 @@ export function dailyTargets(p: Profile, asOf: string): DailyTargets | null {
       goalWeightKg: p.goalWeightKg,
       // Version 1 until the user accepts the update (targets-v2.md §2): never a silent change
       targetsVersion: p.targetsVersion,
+      // maintenance.md §2: no deficit in maintain (set only through app-config maintenanceGoal)
+      goal: p.goal,
     },
     asOf,
   );
