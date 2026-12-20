@@ -50,6 +50,7 @@ export function HeroCard({
   onTrack,
   atGoal,
   rebuilding = false,
+  edHeld = false,
 }: {
   stats: CheckInStats;
   rate: LossRateResult;
@@ -60,6 +61,8 @@ export function HeroCard({
   atGoal?: boolean;
   /** Back after a gap (coming-back.md C1): the rate line explains the rebuild, with the breaks line. */
   rebuilding?: boolean;
+  /** #1049: the eating-disorder setting held back the week's offer (`offer.edSafe`, a calm line). */
+  edHeld?: boolean;
 }) {
   const { t } = useTheme();
   const showBoth = useUnitPrefs().showBoth;
@@ -107,6 +110,11 @@ export function HeroCard({
         </Text>
       ) : null}
       {onTrack ? <Text style={[label, { color: t.muted }]}>{checkinCopy['offer.onTrack']}</Text> : null}
+      {edHeld ? (
+        <Text testID="checkin-ed-held" style={[label, { color: t.muted }]}>
+          {checkinCopy['offer.edSafe']}
+        </Text>
+      ) : null}
       {atGoal ? (
         <Text testID="checkin-at-goal" style={[label, { color: t.muted }]}>
           {checkinCopy['offer.atGoal']}

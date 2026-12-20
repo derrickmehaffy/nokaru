@@ -68,6 +68,11 @@ export interface CheckInWeekModel {
   /** The same rate rounded for display (`lossRate`). */
   rateShown: LossRateResult;
   decision: CheckInDecision;
+  /**
+   * #1049: the eating-disorder setting held back this week's offer ({@link inputsModule.edHeldOf}).
+   * The hero says so calmly.
+   */
+  edHeld: boolean;
   ifThen: {
     /** The plans after this week's `checkIn` event (before this week's answers). */
     plans: PlanWithWords[];
@@ -191,6 +196,7 @@ export function buildCheckInWeek(db: Db, a: CheckInWeekArgs): CheckInWeekModel |
     });
     const input = inputsModule.decisionInput(inputs);
     const decision = checkInDecision(input);
+    const edHeld = inputsModule.edHeldOf(input);
     const n = inputs.week.weekNo;
     const safetyMessage = decision.messages.length > 0;
     const checkInEvent: IfThenEventRecord = safetyMessage ? { week: n, type: 'checkIn', safetyMessage: true } : { week: n, type: 'checkIn' };
@@ -216,6 +222,7 @@ export function buildCheckInWeek(db: Db, a: CheckInWeekArgs): CheckInWeekModel |
       rate: input.rate as LossRateResult,
       rateShown: lossRate(inputs.lossRate),
       decision,
+      edHeld,
       ifThen: {
         plans,
         askDidItStick: result.askDidItStick,

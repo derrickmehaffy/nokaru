@@ -17,6 +17,7 @@
  */
 import { and, between, isNull } from 'drizzle-orm';
 import {
+  goalCheckInDecision,
   completeWeeksAt,
   dateOfTrackingDay,
   emaTrend,
@@ -385,6 +386,9 @@ export function assembleInputs(db: Db, a: AssembleArgs): CheckInInputs {
   const stepsTarget = a.steps ? (profile.stepsTarget ?? null) : null;
   let baseline: CheckInInputs['steps']['baseline'] = null;
   let ramp: StepRampInput | null = null;
+  // The eating-disorder setting (profile.md `eatingDisorderSafe`; #1049): the check-in and the steps
+  // ramp hold back every push to eat less or move more
+  const edSafe = profile.eatingDisorderSafe === true;
   let avgSteps: number | null = null;
   const past = [...a.history.before(weekOf)].sort((x, y) => (x.weekOf < y.weekOf ? -1 : x.weekOf > y.weekOf ? 1 : 0));
   const th = targetHistory(past, start, n);
@@ -415,6 +419,8 @@ export function assembleInputs(db: Db, a: AssembleArgs): CheckInInputs {
         completeWeeks: n,
         weeksAtCurrentTarget: th.weeksAtCurrentTarget,
         medicationMode: a.medicationMode,
+        // #1049: with the eating-disorder setting on the ramp never raises by itself (step backs still work)
+        eatingDisorderSafe: edSafe,
         lastTwoWeeks: n >= 2 ? [stepWeek(n - 1), thisWeek] : [thisWeek],
         // The user's ceiling (Research #522 S3, profile.md `stepRampCap`); left out, the default 8,000
         ...(profile.stepRampCap != null ? { cap: profile.stepRampCap } : {}),
@@ -457,6 +463,8 @@ export function assembleInputs(db: Db, a: AssembleArgs): CheckInInputs {
       // Research #525 A1: at or below the goal, a slow or gaining week never offers a cut or more steps
       goalWeightKg: profile.goalWeightKg,
       trendKg: current,
+      // #1049: with the eating-disorder setting on, no offer to eat less or move more to lose
+      eatingDisorderSafe: edSafe,
     },
     steps: { baseline, ramp },
     stats: {
@@ -503,4 +511,14 @@ export function assembleInputs(db: Db, a: AssembleArgs): CheckInInputs {
  */
 export function decisionInput(inputs: CheckInInputs): CheckInDecisionInput {
   return { ...inputs.decision, rate: lossRateExact(inputs.lossRate) };
+}
+
+/**
+ * #1049: whether the eating-disorder setting held back the week's offer. `checkInDecision`'s older
+ * types report it as `noOptionLeft`; the goal check-in in lose mode (no `prevTrendKg`, so it decides
+ * exactly as `checkInDecision` does) gives the real reason. The setting's name stays in this file
+ * (foodIdeasGuard.test.ts): it's read from the profile here and passed only to the shared rules.
+ */
+export function edHeldOf(input: CheckInDecisionInput): boolean {
+  return input.eatingDisorderSafe === true && goalCheckInDecision({ ...input, goal: null }).noOfferReason === 'eatingDisorderSafe';
 }

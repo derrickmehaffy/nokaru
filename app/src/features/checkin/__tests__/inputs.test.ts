@@ -513,6 +513,7 @@ describe('steps', () => {
     expect(b.steps.ramp).toEqual({
       stepsTarget: 5000,
       completeWeeks: 3,
+      eatingDisorderSafe: false,
       weeksAtCurrentTarget: 3,
       medicationMode: false,
       lastTwoWeeks: [

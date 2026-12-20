@@ -126,6 +126,9 @@ export const checkinCopy = {
   // Research #525 A1 (health copy #491): no cut or extra steps is suggested at or below the goal
   'offer.atGoal': 'Your trend is at your goal weight or below it, so Nokaru isn’t suggesting any change to eating or steps.',
 
+  // #1049: the eating-disorder setting held back the week's offer. Calm, and no "eat less" anywhere
+  'offer.edSafe': 'Nokaru isn’t suggesting any change this week.',
+
   // Targets: manual edit
   'target.clamped': '{n} kcal is the lowest Nokaru sets for this formula basis. Saved as {n}.',
   'target.saved': 'Target saved: {n} kcal.',
