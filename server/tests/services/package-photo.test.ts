@@ -16,7 +16,7 @@ import {
   type ModelPackageEstimate,
   type PackageClientLike,
 } from '../../src/services/estimator/package-photo';
-import { PackagePhotoEstimate } from '../../src/shared/schemas';
+import { PackagePhotoEstimate, PackagePhotoRead } from '../../src/shared/schemas';
 
 const col = (over: Partial<Record<string, number | null>> = {}) => ({ kcal: null, kJ: null, proteinG: null, fatG: null, carbsG: null, sugarG: null, fibreG: null, sodiumMg: null, saltG: null, ...over });
 const model = (over: Partial<ModelPackageEstimate> = {}): ModelPackageEstimate => ({
@@ -175,5 +175,16 @@ describe('the call (§1, §4)', () => {
     expect(await pkg('package-kj')).toMatchObject({ unclear: ['kcal'] });
     expect(await pkg('package-salt')).toMatchObject({ unclear: ['sodiumMg'] });
     expect(await pkg('unknown')).toEqual({ kind: 'unknown', wanted: 'package', reason: 'AI_FAKE: no nutrition panel.' });
+  });
+});
+
+describe('the app’s tolerant read (App 2 on #1064)', () => {
+  it('a later server’s new unclear key or nutrient still parses for an older app; the strict check refuses it', () => {
+    const later = { ...read(), unclear: ['kcal', 'addedSugarG'], perServing: { kcal: 190, proteinG: 20, nutrients: { fatG: 7, addedSugarG: 4 } } };
+    expect(PackagePhotoRead.safeParse(later).success).toBe(true);
+    expect(PackagePhotoEstimate.safeParse(later).success).toBe(false);
+    // Every answer the server gives today parses both ways
+    expect(PackagePhotoRead.safeParse(read()).success).toBe(true);
+    expect(PackagePhotoRead.safeParse({ kind: 'unknown', wanted: 'package' }).success).toBe(true);
   });
 });

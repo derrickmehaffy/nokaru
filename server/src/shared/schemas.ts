@@ -1462,6 +1462,36 @@ export const PackagePhotoEstimate = z.discriminatedUnion('kind', [
 ]);
 export type PackagePhotoEstimate = z.infer<typeof PackagePhotoEstimate>;
 
+/**
+ * The app's read of a package answer (App 2 on #1064): the same shape, tolerant where a later server
+ * may add values, so an older app never fails to parse a good read. `unclear` is any short key, and
+ * a column's nutrients any short key with a number; the app ignores keys it doesn't know (and sends
+ * only known `Nutrients` keys when it saves the food). The server checks its own output with the
+ * strict {@link PackagePhotoEstimate}.
+ */
+const ReadColumn = z.object({
+  kcal: z.number().min(0),
+  proteinG: z.number().min(0),
+  nutrients: z.record(z.string().max(32), z.number().min(0)).optional(),
+});
+export const PackagePhotoRead = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('package'),
+    name: z.string().max(200).nullable(),
+    brand: z.string().max(100).nullable(),
+    packageSize: z.string().max(100).nullable(),
+    servingSize: z.string().max(100),
+    servingGrams: z.number().positive().nullable(),
+    perServing: ReadColumn,
+    per100g: ReadColumn.nullable(),
+    confidence: z.string().max(16),
+    unclear: z.array(z.string().max(32)).max(64),
+    notes: z.string().max(2000).nullable(),
+  }),
+  z.object({ kind: z.literal('unknown'), wanted: z.string().max(32).optional(), reason: z.string().max(500).optional() }),
+]);
+export type PackagePhotoRead = z.infer<typeof PackagePhotoRead>;
+
 /** `POST /api/recipes/import`'s body (recipe-import.md §5.1): the address only. */
 export const RecipeImportInput = z.object({ url: z.string().min(1).max(2_048) }).strict();
 
