@@ -64,6 +64,11 @@
     "lighterWeeks": {
       "type": "json"
     },
+    "lighterLoadPct": {
+      "type": "integer",
+      "min": 50,
+      "max": 95
+    },
     "weekSets": {
       "type": "json"
     },
