@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { unlink } from 'node:fs/promises';
 
 import type { Core } from '@strapi/strapi';
 import createError from 'http-errors';
@@ -15,8 +16,9 @@ import { DEFAULT_PHOTO_MODEL } from '../../../services/estimator/anthropic';
 import type { PhotoEstimateInput, PhotoEstimateResult, PhotoEstimator } from '../../../services/estimator/photo';
 import { awaitInFlight, isRefusal, reserve, settle, type Refusal, type Reservation } from '../../../services/ledger';
 import { DEFAULT_PHOTO_MEAL_FACTOR, MAX_PHOTO_MEAL_FACTOR, MIN_PHOTO_MEAL_FACTOR, calibrateMealPhoto, noteStatesAmount, photoMealFactor } from '../../../shared/photo-calibration';
-import { MealEntryInput, PhotoMode, type LabelValues, type MealItem, type PhotoEstimate, type RecipePhotoEstimate } from '../../../shared/schemas';
+import { MealEntryInput, PhotoMode, type LabelValues, type MealItem, type PackagePhotoEstimate, type PhotoEstimate, type RecipePhotoEstimate } from '../../../shared/schemas';
 import { RECIPE_MAX_TOKENS, type RecipePhotoEstimator, type RecipePhotoResult } from '../../../services/estimator/recipe-photo';
+import { PACKAGE_FAKE_KINDS, PACKAGE_MAX_TOKENS, type PackagePhotoEstimator, type PackagePhotoResult } from '../../../services/estimator/package-photo';
 import { consumeRate } from '../../../lib/shared-attempts';
 
 const MEAL = 'api::meal-entry.meal-entry';
@@ -59,6 +61,14 @@ const recipeFakeKindOf = (ctx: Ctx) => {
   const parsed = RecipeFakeKind.safeParse(ctx.request.headers['x-fake-kind']);
   return parsed.success ? parsed.data : undefined;
 };
+/** AI_FAKE's package kinds (package-photos.md §7); anything else reads as a package. */
+const PackageFakeKind = z.enum(PACKAGE_FAKE_KINDS);
+const packageFakeKindOf = (ctx: Ctx) => {
+  const parsed = PackageFakeKind.safeParse(ctx.request.headers['x-fake-kind']);
+  return parsed.success ? parsed.data : undefined;
+};
+/** package-photos.md §1: the only file fields a package read takes. */
+const PACKAGE_FILE_FIELDS = new Set(['image', 'front']);
 /** Recipe imports a day per user (recipe-import.md §2), photo and link alike. */
 export const RECIPE_IMPORTS_PER_DAY = 20;
 
@@ -201,6 +211,57 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     return (result as Extract<RecipePhotoResult, { status: 'ok' }>).estimate;
   };
 
+  /**
+   * A package read (package-photos.md §1): the panel (`image`) and an optional `front`, checked and
+   * re-encoded like every image, read in one call by the package reader. Any other file field, or a
+   * second of either, is a 400 before any image is read, the ledger touched or the model called
+   * (Security on #1062). Reserved at the reader's worst case, marked `kind: "package"`, and settled to
+   * the real usage; one counts-only log line a call (§4). Nothing is stored.
+   */
+  const previewPackage = async (ctx: Ctx): Promise<PackagePhotoEstimate> => {
+    const ownerId = await ownerOf(ctx);
+    const files = (ctx.request.files ?? {}) as Record<string, UploadedFile | UploadedFile[] | undefined>;
+    const extra = Object.keys(files).some((key) => !PACKAGE_FILE_FIELDS.has(key));
+    if (extra || Array.isArray(files.front)) {
+      // The temp files go either way
+      await Promise.all(
+        Object.values(files)
+          .flatMap((f) => (Array.isArray(f) ? f : f ? [f] : []))
+          .map((f) => unlink(f.filepath).catch(() => undefined))
+      );
+      fail(400, 'image_too_many', 'Send the label as image, and at most one front');
+    }
+    const image = await readImage(ctx);
+    let front: EncodedImage | undefined;
+    if (files.front) {
+      try {
+        const { buffer, mimetype } = await readUpload(files.front);
+        front = await normalize(buffer, mimetype);
+      } catch (error) {
+        if (error instanceof ImageError) fail(error.status, error.code, error.message);
+        throw error;
+      }
+    }
+    const reader = (strapi.service('api::estimator.estimator') as unknown as { getPackage(): PackagePhotoEstimator }).getPackage();
+    const model = reader.model ?? process.env.AI_MODEL_PHOTO ?? DEFAULT_PHOTO_MODEL;
+    const reservation = await reserve(strapi, { ownerId, clientId: null, model, maxOutputTokens: PACKAGE_MAX_TOKENS, kind: 'package' });
+    if (reservation === 'daily_limit') fail(429, 'daily_limit', '60 estimates today: try again tomorrow');
+    if (reservation === 'user_budget') fail(429, 'user_budget', "You've used this month's AI allowance");
+    if (reservation === 'budget') fail(429, 'budget', "This month's AI budget is spent");
+    if (isRefusal(reservation)) fail(409, 'in_flight', 'An estimate is already running');
+    const result = await reader.estimate({
+      image,
+      ...(front ? { front } : {}),
+      // Read only while the fake estimator is on (camera contract S3); ignored otherwise
+      ...(aiFakeOn() ? { fakeKind: packageFakeKindOf(ctx) } : {}),
+    });
+    await settle(strapi, reservation as Reservation, model, result.usage);
+    // §4: counts only — never an image, its bytes, the answer or anything read from the photos
+    strapi.log.info(`[estimator] package call: model=${model} input=${result.usage?.inputTokens ?? 0} output=${result.usage?.outputTokens ?? 0}`);
+    if (result.status === 'failed') fail(502, result.error, 'The photos could not be read');
+    return (result as Extract<PackagePhotoResult, { status: 'ok' }>).estimate;
+  };
+
   /** AI_PHOTO_MEAL_FACTOR (camera contract S2): 1–2, default 1.20; a bad value warns and uses the default. */
   let warned = false;
   const mealFactor = (): number => {
@@ -224,9 +285,9 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     /** POST /api/estimate/photo: one counted call, nothing stored. */
     async estimate(ctx: Ctx) {
       const mode = PhotoMode.safeParse(field(ctx, 'mode') ?? 'auto');
-      if (!mode.success) fail(400, 'invalid_mode', 'mode must be auto, meal, label, scale, receipt or recipe');
-      // recipe-import.md §2: a printed recipe, read by its own estimator
-      ctx.body = { data: mode.data === 'recipe' ? await previewRecipe(ctx) : await preview(ctx, mode.data!) };
+      if (!mode.success) fail(400, 'invalid_mode', 'mode must be auto, meal, label, scale, receipt, recipe or package');
+      // recipe-import.md §2 and package-photos.md §1: a printed recipe or a package, each read by its own reader
+      ctx.body = { data: mode.data === 'recipe' ? await previewRecipe(ctx) : mode.data === 'package' ? await previewPackage(ctx) : await preview(ctx, mode.data!) };
     },
 
     /** POST /api/estimate/scale: the weight on a scale display, nothing stored. */
