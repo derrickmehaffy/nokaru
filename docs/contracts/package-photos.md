@@ -55,16 +55,20 @@ The figures above are a made-up example.
 | `brand` | 1–100, or null |
 | `packageSize` | 1–100, or null |
 | `servingSize` | 1–100 (`LabelValues.servingSize`) |
-| `servingGrams` | a number over 0 and at most 2000, or null |
+| `servingGrams` | the printed amount of one serving, in g or ml (whichever the label prints), over 0 and at most 2000; or null |
 | `perServing` | `kcal` 0–5000 (a whole number), `proteinG` 0–500, `nutrients` a `Nutrients` (my-foods.md §1) or absent |
 | `per100g` | the same bounds, or null when the label prints no per-100 g column |
 | `confidence` | `high`, `medium` or `low` |
 | `unclear` | each at most once, from a closed set: `name`, `brand`, `servingSize`, `kcal`, `proteinG`, `fatG`, `carbsG`, `sugarG`, `fibreG`, `sodiumMg` |
-| `notes` | at most 2000 characters, or null |
+| `notes` | plain text (control and bidi characters removed), cut to 2000 characters; or null (QA 3, Security) |
 
 - **Each column is read as printed.** The server never scales one column into the other.
   - **Only per 100 g printed** (common on EU packs): `perServing` is that column, `servingSize`
-    is `"100 g"` and `servingGrams` is 100. The user can change the serving on review.
+    is `"100 g"` and `servingGrams` is 100. `per100g` holds the same column, so it's non-null
+    whenever the label prints per 100 g (QA 3). The user can change the serving on review.
+  - **The columns disagree** (QA 3): with both columns and a `servingGrams`, when
+    `perServing.kcal` differs from `per100g.kcal × servingGrams ÷ 100` by more than 15%, `unclear`
+    lists `kcal`. This check flags a value and never changes one.
 - **Conversions of a printed value** (the PM: transcription, flagged for the user to check):
   - **kJ only:** kcal = kJ ÷ 4.184, rounded to a whole number. `unclear` lists `kcal`, and
     `notes` says so.
