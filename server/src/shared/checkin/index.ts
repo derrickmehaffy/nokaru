@@ -3,7 +3,7 @@
  * rate, safety and the adaptive offer, the steps ramp, protein days, milestones and if-then plans.
  * Pure: every date and fact comes from the inputs.
  */
-export { CHECKIN_CONSTANTS } from './constants';
+export { CHECKIN_CONSTANTS, MAINTAIN_CONSTANTS } from './constants';
 export * from './rate';
 export * from './decision';
 export * from './context-tag';

@@ -1,5 +1,5 @@
-import type { FormulaBasis } from '../targets';
-import { CHECKIN_CONSTANTS as C, roundToStep } from './constants';
+import type { FormulaBasis, Goal } from '../targets';
+import { CHECKIN_CONSTANTS as C, MAINTAIN_CONSTANTS as M, roundToStep } from './constants';
 import type { ContextTag } from './context-tag';
 
 /** The rate facts the check-in reads: a `lossRateExact` result, or just its status and rates. */
@@ -56,6 +56,22 @@ export type CheckInDecisionInput = {
   contextTag?: ContextTag | null;
 };
 
+/**
+ * maintenance.md §3 (#958): the inputs of `goalCheckInDecision`, the check-in with the goal. The app
+ * calls it only with app-config `maintenanceGoal`; `checkInDecision` stays exactly as before, its
+ * types included, so a screen that reads it never meets a new kind.
+ */
+export type GoalCheckInInput = CheckInDecisionInput & {
+  /** The profile's goal (absent or null reads as `'lose'`). */
+  goal: Goal | null;
+  /** The steady band's centre, in kg (maintain). */
+  maintainWeightKg?: number | null;
+  /** The trend at `statsTo − 7` days, from the same series as `trendKg`; null when there's none there. */
+  prevTrendKg?: number | null;
+  /** The tracking day of the switch to maintain (`maintainSince`), or null. */
+  maintainSinceDay?: number | null;
+};
+
 export type SafetyMessage =
   | { key: 'safety.fast'; offer: { kind: 'increaseKcal'; newTarget: number } }
   | { key: 'safety.fast.med' | 'safety.doctor' | 'safety.doctor.med' | 'safety.lowWeek' | 'safety.lowIntake.doctor' };
@@ -63,6 +79,12 @@ export type SafetyMessage =
 export type OfferOption =
   | { kind: 'decreaseKcal'; newTarget: number; delta: number }
   | { kind: 'increaseSteps'; newStepsTarget: number; delta: number };
+/** maintenance.md §3: `goalCheckInDecision`'s options, the old ones and three more. */
+export type GoalOfferOption =
+  | OfferOption
+  | { kind: 'increaseKcal'; newTarget: number; delta: number }
+  | { kind: 'startMaintenance'; newTarget: number; centreKg: number }
+  | { kind: 'restartLoss'; newTarget: number };
 
 export type NoOfferReason =
   | 'tooEarly'
@@ -75,11 +97,18 @@ export type NoOfferReason =
   | 'atGoal'
   | 'noOptionLeft'
   | 'contextTag';
+/** maintenance.md §3b: `steady`, the trend in the band (or out of it on only one check-in). */
+export type GoalNoOfferReason = NoOfferReason | 'steady';
 
 export type CheckInDecision = {
   messages: SafetyMessage[];
   offer: { key: 'offer.slow'; options: OfferOption[] } | null;
   noOfferReason: NoOfferReason | null;
+};
+export type GoalCheckInDecision = {
+  messages: SafetyMessage[];
+  offer: { key: 'offer.slow' | 'offer.maintain' | 'offer.steady'; options: GoalOfferOption[] } | null;
+  noOfferReason: GoalNoOfferReason | null;
 };
 
 /**
@@ -92,7 +121,7 @@ export type CheckInDecision = {
  *   `safety.lowIntake.doctor` (A16: any week, any basis, `null` averages never fire).
  * A7: the rate rules need an `ok` rate, so they first run at the week-4 check-in.
  */
-function safetyMessages(input: CheckInDecisionInput): { messages: SafetyMessage[]; fast: boolean } {
+function safetyMessages(input: CheckInDecisionInput & { goal?: Goal | null }): { messages: SafetyMessage[]; fast: boolean } {
   const messages: SafetyMessage[] = [];
   const { rate, medicationMode } = input;
   let fast = false;
@@ -103,7 +132,9 @@ function safetyMessages(input: CheckInDecisionInput): { messages: SafetyMessage[
       fast = true;
       if (medicationMode) messages.push({ key: 'safety.fast.med' });
       else {
-        const newTarget = Math.min(input.target + C.fastKcalDelta, roundToStep(input.tdee, 10));
+        // maintenance.md §3b: a maintain target already is TDEE, so its cap is TDEE + 200 (a real +200)
+        const cap = roundToStep(input.tdee, 10) + (input.goal === 'maintain' ? M.fastCapAboveTdeeKcal : 0);
+        const newTarget = Math.min(input.target + C.fastKcalDelta, cap);
         messages.push({ key: 'safety.fast', offer: { kind: 'increaseKcal', newTarget } });
       }
     }
@@ -162,8 +193,23 @@ function slowOptions(input: CheckInDecisionInput): OfferOption[] {
  * Pass the unrounded rate (`lossRateExact`): thresholds compare raw values (A5).
  */
 export function checkInDecision(input: CheckInDecisionInput): CheckInDecision {
+  // Without a goal, decide() never answers a goal kind, key or reason (maintenance.md §3)
+  return decide({ ...input, goal: undefined }) as CheckInDecision;
+}
+
+/**
+ * maintenance.md §3 (#958): the check-in with the goal: lose mode as `checkInDecision`, plus
+ * `offer.maintain` after 2 check-ins at goal (§3a), and maintain mode (§3b).
+ */
+export function goalCheckInDecision(input: GoalCheckInInput): GoalCheckInDecision {
+  return decide({ ...input, goal: input.goal === 'maintain' ? 'maintain' : 'lose' });
+}
+
+type DecideInput = CheckInDecisionInput & Partial<Omit<GoalCheckInInput, 'goal'>> & { goal?: Goal };
+
+function decide(input: DecideInput): GoalCheckInDecision {
   const { messages, fast } = safetyMessages(input);
-  const none = (noOfferReason: NoOfferReason): CheckInDecision => ({ messages, offer: null, noOfferReason });
+  const none = (noOfferReason: GoalNoOfferReason): GoalCheckInDecision => ({ messages, offer: null, noOfferReason });
 
   const { rate } = input;
   if (rate.status !== 'ok') return none(rate.status);
@@ -173,13 +219,64 @@ export function checkInDecision(input: CheckInDecisionInput): CheckInDecision {
   if (input.lastDeclineDay !== null && input.asOfDay - input.lastDeclineDay < C.declineCooldownDays) {
     return none('declinedRecently');
   }
+  if (input.goal === 'maintain') return maintainDecision(input, messages, none);
   if ((rate.lossPctPerWeek ?? 0) >= C.slowPct) return none('onTrack');
-  if (typeof input.goalWeightKg === 'number' && typeof input.trendKg === 'number' && input.trendKg <= input.goalWeightKg) return none('atGoal');
+  if (typeof input.goalWeightKg === 'number' && typeof input.trendKg === 'number' && input.trendKg <= input.goalWeightKg) {
+    // maintenance.md §3a: two check-ins in a row at goal offer maintaining (never automatic; not in medication mode)
+    const twice = typeof input.prevTrendKg === 'number' && input.prevTrendKg <= input.goalWeightKg;
+    if (input.goal === 'lose' && twice && !input.medicationMode) {
+      return { messages, offer: { key: 'offer.maintain', options: [{ kind: 'startMaintenance', newTarget: maintainTarget(input), centreKg: input.trendKg }] }, noOfferReason: null };
+    }
+    return none('atGoal');
+  }
 
   const options = slowOptions(input);
   if (options.length === 0) return none('noOptionLeft');
   if (input.contextTag) return none('contextTag');
   return { messages, offer: { key: 'offer.slow', options }, noOfferReason: null };
+}
+
+/** maintenance.md §2: the maintain calories, round10(max(TDEE, floor)). */
+const maintainTarget = (input: DecideInput) => roundToStep(Math.max(input.tdee, C.calorieFloor[input.formulaBasis]), 10);
+/** The lose-mode target (computeTargets): round10(max(TDEE − 500, floor)). */
+const loseTarget = (input: DecideInput) => roundToStep(Math.max(input.tdee - M.loseDeficitKcal, C.calorieFloor[input.formulaBasis]), 10);
+
+/**
+ * maintenance.md §3b, after the shared reasons 1–5: the spacing rule, then the band. Above it on 2
+ * check-ins in a row: a 100 kcal step down (never below the floor), and going back to losing when 3 kg
+ * or more above. Below it on 2 in a row: a 100 kcal step up (never past TDEE + 300). Medication mode
+ * offers no calorie or goal option. A water-shift tag holds the offer, as it holds `offer.slow`.
+ */
+function maintainDecision(input: DecideInput, messages: SafetyMessage[], none: (r: GoalNoOfferReason) => GoalCheckInDecision): GoalCheckInDecision {
+  const since = Math.max(input.lastTargetChangeDay ?? -Infinity, input.maintainSinceDay ?? -Infinity);
+  if (Number.isFinite(since) && input.asOfDay - since < M.nudgeSpacingDays) return none('changeTooRecent');
+  const centre = input.maintainWeightKg;
+  const trend = input.trendKg;
+  const prev = input.prevTrendKg;
+  if (typeof centre !== 'number' || typeof trend !== 'number' || typeof prev !== 'number') return none('steady');
+  const above = trend > centre + M.bandKg && prev > centre + M.bandKg;
+  const below = trend < centre - M.bandKg && prev < centre - M.bandKg;
+  if (!above && !below) return none('steady');
+  const options: GoalOfferOption[] = [];
+  if (!input.medicationMode) {
+    const floor = C.calorieFloor[input.formulaBasis];
+    if (above) {
+      if (input.target > floor) {
+        const newTarget = Math.max(input.target - M.stepKcal, floor);
+        options.push({ kind: 'decreaseKcal', newTarget, delta: newTarget - input.target });
+      }
+      if (trend >= centre + M.restartKg) options.push({ kind: 'restartLoss', newTarget: loseTarget(input) });
+    } else {
+      const cap = roundToStep(input.tdee, 10) + M.maxAboveTdeeKcal;
+      if (input.target < cap) {
+        const newTarget = Math.min(input.target + M.stepKcal, cap);
+        options.push({ kind: 'increaseKcal', newTarget, delta: newTarget - input.target });
+      }
+    }
+  }
+  if (options.length === 0) return none('noOptionLeft');
+  if (input.contextTag) return none('contextTag');
+  return { messages, offer: { key: 'offer.steady', options }, noOfferReason: null };
 }
 
 /**
