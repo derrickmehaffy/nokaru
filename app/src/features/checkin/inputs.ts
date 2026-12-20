@@ -343,7 +343,7 @@ export function assembleInputs(db: Db, a: AssembleArgs): CheckInInputs {
   });
 
   // Weigh-ins: the trend lookback (it holds the rate window), through the one read Today's trend
-  // uses too (`weighInWindow`, QA PR 16): one per date, the later entry wins (A1)
+  // uses too (`weighInWindow`, QA PR 16): one per date by the shared pick (A2, #1036)
   const weighIns = queries.weighInWindow(db, statsTo);
   const rateFrom = date(7 * (n - 3) + 1);
   const trend = emaTrend(weighIns);
