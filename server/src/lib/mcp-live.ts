@@ -524,7 +524,8 @@ async function ratingReadBack(strapi: Core.Strapi, grant: AccessGrant, view: Vie
     limit: 100,
   })) as Array<Pick<CommandRow, 'id' | 'exerciseId' | 'setIndex' | 'effort' | 'effortCleared' | 'tag' | 'tagCleared'>>;
   const ids: number[] = [];
-  let differs: { effort?: Effort; tag?: Tag } | null = null;
+  // Only the fields the command sent: an effort-only rating never reads back a tag (QA 3 on #1040)
+  let differs: { effort?: Effort | null; tag?: Tag | null } | null = null;
   for (const r of rows) {
     const ex = view.snapshot.exercises.find((e) => e.exerciseId === r.exerciseId && e.sets.some((s) => s.setIndex === Number(r.setIndex)));
     const set = ex?.sets.find((s) => s.setIndex === Number(r.setIndex));
@@ -532,12 +533,14 @@ async function ratingReadBack(strapi: Core.Strapi, grant: AccessGrant, view: Vie
     ids.push(r.id);
     const sentEffort = r.effort != null || r.effortCleared;
     const sentTag = r.tag != null || r.tagCleared;
-    if ((sentEffort && (set.effort ?? null) !== (r.effort ?? null)) || (sentTag && (set.tag ?? null) !== (r.tag ?? null))) differs = { effort: set.effort, tag: set.tag };
+    if ((sentEffort && (set.effort ?? null) !== (r.effort ?? null)) || (sentTag && (set.tag ?? null) !== (r.tag ?? null))) {
+      differs = { ...(sentEffort ? { effort: set.effort ?? null } : {}), ...(sentTag ? { tag: set.tag ?? null } : {}) };
+    }
   }
   if (ids.length === 0) return null;
   const marked = (await strapi.db.query(LIVE_COMMAND).updateMany({ where: { id: { $in: ids }, reportedAt: null }, data: { reportedAt: now } })) as { count: number };
   if (marked.count === 0 || !differs) return null;
-  return `The app shows that set as ${ratingWords(differs.effort ?? null, differs.tag ?? null)}.`;
+  return `The app shows that set as ${ratingWords(differs.effort, differs.tag)}.`;
 }
 
 /** "Goblet squat to a bench, set 2 of 3: 8 at 60 pounds." */

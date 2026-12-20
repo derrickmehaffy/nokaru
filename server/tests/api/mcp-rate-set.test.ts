@@ -147,8 +147,8 @@ describe('the rate_set tool', () => {
   it('rates this grant’s last logged set; absent keeps, null clears; a change row with ids only', async () => {
     const { u, g, s } = await inWorkout('Tia Tagger');
     await said(g.raw, 'log_set', { clientId: randomUUID(), reps: 8 });
-    const second = randomUUID();
-    await said(g.raw, 'log_set', { clientId: second, reps: 8 });
+    // Different reps: the same numbers within a minute ask first (the retry guard) and log nothing
+    expect((await said(g.raw, 'log_set', { clientId: randomUUID(), reps: 7 })).status).toBe('saved');
     const a = await said(g.raw, 'rate_set', { clientId: randomUUID(), tag: 'drop' });
     expect(a.status).toBe('saved');
     expect(a.say).toContain('a drop set');
