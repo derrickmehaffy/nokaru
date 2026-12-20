@@ -15,6 +15,7 @@ import {
   loadPrivate,
   mealImagePath,
   openImagePath,
+  PrivateTruth,
   plan,
   scoreInjection,
   scoreLabel,
@@ -285,4 +286,12 @@ describe('plan', () => {
     expect(HARD_CAP_USD).toBe(1);
     expect(plan(loadCases(), null, { runs: 3, withNote: true, open: loadOpenSet(), openRuns: 3 }).projectedUsd).toBeGreaterThan(HARD_CAP_USD);
   });
+});
+
+it('package cases (#952) parse in the private truth, and are optional (none by default), unrun', () => {
+  expect(PrivateTruth.parse({}).packages ?? []).toEqual([]);
+  const entry = { panel: 'pack-1-panel.jpg', front: 'pack-1-front.jpg', product: 'Oat bar', servingSize: '1 bar (40 g)', kcalPerServing: 190, proteinPerServing: 20, per100g: { kcal: 475, proteinG: 50 }, exercises: 'both-columns' };
+  expect(PrivateTruth.parse({ packages: [entry] }).packages).toHaveLength(1);
+  expect(PrivateTruth.safeParse({ packages: [{ ...entry, exercises: 'guessing' }] }).success).toBe(false);
+  expect(PrivateTruth.safeParse({ packages: [{ ...entry, panel: '../escape.jpg' }] }).success).toBe(false);
 });

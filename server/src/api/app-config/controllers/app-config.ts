@@ -133,6 +133,8 @@ export default {
       setupNotes: true,
       // supersets.md (#956): plan and session groups, and the live snapshot's exercises[].group
       supersets: true,
+      // package-photos.md (#952): mode=package and the barcode lookup's myFoods check
+      packagePhoto: true,
       ...(offContact() || offFakeOn() ? { barcodeLookup: true as const } : {}),
       ...(foodProfileOn() ? { foodProfile: true as const } : {}),
       // mcp-food-profile.md §1: the Settings row for Claude's food-profile area, only with both switches on

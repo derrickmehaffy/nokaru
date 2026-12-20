@@ -317,3 +317,78 @@ describe('barcode and dataSource on My foods (§4)', () => {
     expect((await put(again, { source: 'manual', nutrients: null })).body.data).toMatchObject({ source: 'manual', barcode: null, dataSource: null });
   });
 });
+
+describe('the caller’s own My foods first (package-photos.md §3a, #952)', () => {
+  const food = (u: User, barcode: string, over: Record<string, unknown> = {}) =>
+    request()
+      .post(FOODS)
+      .set(as(u.token))
+      .send({ data: { clientId: uuid(), name: 'Oat bar', servingSize: '1 bar (40 g)', kcalPerServing: 190, proteinPerServing: 20, source: 'label', barcode, ...over } });
+  const look = (u: User, code: string, myFoods?: true) =>
+    request()
+      .post(LOOKUP)
+      .set(as(u.token))
+      .send({ data: { code, ...(myFoods ? { myFoods } : {}) } });
+
+  it('a saved food is found by its own barcode, with no Open Food Facts call, answering only its id', async () => {
+    const u = await createUser({ role: 'Member' });
+    const saved = await food(u, CHEERIOS);
+    expect(saved.status).toBe(201);
+    const res = await look(u, CHEERIOS, true);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ found: true, barcode: CHEERIOS, myFood: { documentId: saved.body.data.documentId } });
+    expect(calls).toHaveLength(0);
+  });
+
+  it('the other length of the same GTIN finds it (a 12-digit scan, a 13-digit save)', async () => {
+    const u = await createUser({ role: 'Member' });
+    const saved = await food(u, CHEERIOS);
+    const res = await look(u, CHEERIOS.slice(1), true);
+    expect(res.body.myFood).toEqual({ documentId: saved.body.data.documentId });
+  });
+
+  it('with two foods on one barcode, the most recently updated wins', async () => {
+    const u = await createUser({ role: 'Member' });
+    await food(u, CHEERIOS, { name: 'Older' });
+    const newer = await food(u, CHEERIOS, { name: 'Newer' });
+    expect((await look(u, CHEERIOS, true)).body.myFood.documentId).toBe(newer.body.data.documentId);
+  });
+
+  it('another user’s food and a tombstoned food are never found: the lookup goes on to Open Food Facts', async () => {
+    const owner = await createUser({ role: 'Member' });
+    const other = await createUser({ role: 'Member' });
+    const saved = await food(owner, CHEERIOS);
+    const res = await look(other, CHEERIOS, true);
+    expect(res.body.myFood).toBeUndefined();
+    expect(res.body.found).toBe(true);
+    expect(calls).toEqual([CHEERIOS]);
+    await request()
+      .put(`${FOODS}/${saved.body.data.documentId}`)
+      .set(as(owner.token))
+      .send({ data: { deletedAt: new Date().toISOString() } });
+    expect((await look(owner, CHEERIOS, true)).body.myFood).toBeUndefined();
+  });
+
+  it('without the flag the answer is today’s, even with a saved food', async () => {
+    const u = await createUser({ role: 'Member' });
+    await food(u, CHEERIOS);
+    const res = await look(u, CHEERIOS);
+    expect(res.body.myFood).toBeUndefined();
+    expect(BarcodeLookupResult.safeParse(res.body).success).toBe(true);
+  });
+
+  it('a hit still counts as a lookup (foods-barcode.md §3)', async () => {
+    const u = await createUser({ role: 'Member' });
+    await food(u, CHEERIOS);
+    for (let i = 0; i < 10; i += 1) expect((await look(u, CHEERIOS, true)).status).toBe(200);
+    const over = await look(u, CHEERIOS, true);
+    expect(over.status).toBe(429);
+    expect(over.body.error.details.code).toBe('too_many_lookups');
+  });
+
+  it('myFoods takes only true: anything else is a 400, as an unknown key', async () => {
+    const u = await createUser({ role: 'Member' });
+    const res = await request().post(LOOKUP).set(as(u.token)).send({ data: { code: CHEERIOS, myFoods: false } });
+    expect(res.status).toBe(400);
+  });
+});

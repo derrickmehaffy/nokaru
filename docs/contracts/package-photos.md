@@ -93,6 +93,10 @@ The figures above are a made-up example.
   all, is **502 `model_output_invalid`**. A nutrient out of range is left out and named in
   `unclear`.
 - **`mode=auto` never answers `package`,** so an older app's parser never meets the kind.
+- **The app reads it tolerantly** (App 2 on #1064): `PackagePhotoRead` in `@nokaru/shared` takes any
+  short `unclear` key and any short nutrient key, so a later server's new value never fails an older
+  app's parse. The app ignores keys it doesn't know, and sends only known `Nutrients` keys when it
+  saves the food. The server checks its own output with the strict `PackagePhotoEstimate`.
 
 ## 3. Saving the food
 

@@ -118,8 +118,12 @@ describe('PhotoEstimate', () => {
     notes: null,
   };
 
-  it('modes are auto, meal, label, scale, (v1.5) receipt and (v1.6) recipe', () => {
-    expect(PhotoMode.options).toEqual(['auto', 'meal', 'label', 'scale', 'receipt', 'recipe']);
+  it('modes are auto, meal, label, scale, (v1.5) receipt, (v1.6) recipe and (#952) package', () => {
+    expect(PhotoMode.options).toEqual(['auto', 'meal', 'label', 'scale', 'receipt', 'recipe', 'package']);
+  });
+
+  it('a package read is its own answer type, never a PhotoEstimate kind (package-photos.md §2)', () => {
+    expect(PhotoEstimate.safeParse({ kind: 'package', servingSize: '1 bar (40 g)', confidence: 'high', notes: null }).success).toBe(false);
   });
 
   it('is a union discriminated on kind', () => {
