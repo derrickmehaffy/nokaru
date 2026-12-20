@@ -32,9 +32,10 @@ with `error.details.code: "invalid_query"`. Any other method is refused, as toda
     1. **HEAD never runs the handler.** koa-router answers HEAD for a GET route by default, so the
        route refuses it: 404 or 405, with no export row and no limit counted.
     2. **No credential in the query string:** `?access_token`, `?token` or `?jwt` is a 400
-       `invalid_query`, as any other key is. A GET with only a cookie is 401.
+       `invalid_query`, as any other key is. It never authenticates (only the header does) and
+       leaves no export row. A GET with only a cookie is 401.
     3. **The web-session guard** refuses `GET /api/me/export` too (pinned in `web-session.test`).
-    4. **CORS is unchanged:** no new origin or header is allowed for this route.
+    4. **CORS is unchanged:** no new origin, method or header is allowed for this route.
     5. **Headers:** `Vary: Authorization` with `private, no-store` (below).
     6. **The limits count both methods together** (above), and so does "one at a time": a GET while
        a POST is running, or the other way round, is 409 `export_in_progress` (QA 3).
@@ -213,7 +214,8 @@ Each entry has a key and a plain reason:
        zip, and the headers;
      - the limits are shared (2 POSTs and 1 GET, then either method is 429);
      - a GET with only a cookie, and no Bearer header, is 401 with no audit row;
-     - `?access_token=`, `?token=` and `?jwt=` are 400 `invalid_query`;
+     - `?access_token=`, `?token=` and `?jwt=` are 400 `invalid_query`, never authenticate (with no
+       header, 401), and leave no export row;
      - **HEAD** is 404 or 405, with no export row and no limit counted;
      - the web-session guard refuses the GET (`web-session.test`);
      - the CORS answer for the route is unchanged;
