@@ -276,11 +276,14 @@ const updated = '2026-12-19';
     <p>
       In app versions that have it, <strong>Settings › Export my data</strong> gives you everything
       you've logged as one zip file. Nokaru's server builds it when you ask, for you only, and sends
-      it straight to your phone. The server keeps no copy.
+      it straight to your phone. The server keeps no copy. The app opens Android's share sheet with
+      it, so you choose where it goes: there's no cloud link and no email. If an export fails or is
+      cut off, the app discards it.
     </p>
     <ul>
-      <li><strong>Meal photos</strong> are included only if you switch them on.</li>
-      <li><strong>What isn't in it:</strong> the summary of a workout you have open and Claude's requests waiting on it, because they're temporary (see <a href="#gym-connector">Your workout by voice</a>); your finished workouts are in the export. Nothing kept only on your phone is in it either, because it never reaches the server: progress photos, the Period day tag and the settings the app keeps on your phone.</li>
+      <li><strong>Meal photos</strong> (the 512 px thumbnails, the only photos the server keeps) are included only if you turn on <em>Include meal photos</em>, which is off until you do.</li>
+      <li><strong>The setting that hides some food features</strong> is in it under that name.</li>
+      <li><strong>What isn't in it:</strong> the summary of a workout you have open and Claude's requests waiting on it, because they're temporary (see <a href="#gym-connector">Your workout by voice</a>); your finished workouts are in the export. Nothing kept only on your phone is in it either, because it never reaches the server: progress photos, the Period day tag, the recovery hint's nightly readings and the settings the app keeps on your phone. Entries you've deleted aren't in it, and neither are the service's own records, such as sign-in sessions and estimate usage.</li>
       <li><strong>The file holds your health data.</strong> Once it's on your phone, where it goes is up to you, so share it with care.</li>
       <li><strong>Limit:</strong> 3 exports a day.</li>
     </ul>
