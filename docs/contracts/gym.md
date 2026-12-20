@@ -776,6 +776,8 @@ bulk and marks them. Owner: Build: Server; the app is App 1's.
     rule, the repeat-field rules), with:
     - `importedFrom` required and non-null;
     - `gymId`, `repeatOf`, `routineId` and the plan fields null (an import is none of these);
+    - **`sequenceNo: 1` and `planWeek: 1`**, inert placeholders (App 1 on #1041); any other value is
+      invalid;
     - its own `clientId`.
   - **All or nothing:** one invalid session refuses the whole batch with 400
     `ValidationError`, `error.details.code: "invalid_import"`, and the first bad session's index and
@@ -802,9 +804,14 @@ bulk and marks them. Owner: Build: Server; the app is App 1's.
     imported session. `get_month_review` reviews a month's sessions, imported ones included: it's
     history, not a celebration.
   - **No change rows:** the import is the app's own write, never Claude's.
-- **Hints and "last time":** the progression hint and "last time" read the latest session by
-  `startedAt`, as today. An import of older sessions never becomes "last time" over a newer Nokaru
-  session (a test).
+- **The plan and "last time"** (App 1 on #1041): `sequenceNo` drives the built-in plan (the next
+  session follows the highest done one) and "last time" sorts by it. So imports never count:
+  - **Everything that picks "latest" or "next" by sequence ignores `importedFrom` sessions:**
+    `get_next_session`, the plan's next slot and week, and the progression hint. An import never
+    moves them (a test).
+  - **"Last time" for a lift** is the latest Nokaru session with it, by `startedAt`. Only when no
+    Nokaru session has that lift does it fall back to the latest import, so an import never
+    overrides a recent Nokaru session (a test) but still gives a new user their history.
 - **Reads:** the sync pulls, `list_workouts` and `get_days` include `importedFrom`. The export has
   it in `json/workout-sessions.json`. Nothing new is editable on the connector.
 - **Deleting:** the ordinary tombstone, one session at a time (the app's "Remove imported
@@ -822,7 +829,9 @@ bulk and marks them. Owner: Build: Server; the app is App 1's.
     null gym, repeat and plan fields;
   - the daily cap (refused whole, `retryAfter`, `exists` not counted);
   - credentials: the end-user JWT only;
-  - "last time" over an older import, and no live-gym rows from an import;
+  - the placeholders (`sequenceNo` and `planWeek` other than 1 refused);
+  - an import never moves `get_next_session` or the hint; "last time" prefers a Nokaru session and
+    falls back to an import; no live-gym rows from an import;
   - `list_workouts` and `get_days` showing `importedFrom`;
   - the `liftImport` app-config pin.
 - **Design review:**
