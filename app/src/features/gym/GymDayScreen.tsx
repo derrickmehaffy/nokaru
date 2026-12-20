@@ -206,8 +206,8 @@ import { changedByVoice, undoVoiceSkips } from './live/apply';
 import { useLiveVoice } from './live/useLiveVoice';
 import { labelSlop, MenuItem, SET_LABEL_MIN, SetName, VoiceGlyph } from './SetRowParts';
 import { ReadinessFlow, ReadinessGate } from './ReadinessGate';
-import { EffortChips } from './EffortChips';
-import { effortRow, withSetEffort, type SetEffort } from './setEffort';
+import { EffortChips, SetTagToggles } from './EffortChips';
+import { effortRow, withSetEffort, withSetTag, type SetEffort } from './setEffort';
 
 const TICK_MS = 250;
 
@@ -2269,7 +2269,16 @@ function GymDay({
         }
         onClose={() => setSetFor(null)}
         returnFocusRef={setButton}
-      />
+      >
+        {/* #950: the set's tags, only with the feature on */}
+        {effortOn ? (
+          <SetTagToggles
+            testID="set-tags"
+            value={setSlot.sets[setIdx]?.tag}
+            onPick={(tag) => patchExercise(setFor.slot, (x) => ({ ...x, sets: withSetTag(x.sets, setIdx, tag) }))}
+          />
+        ) : null}
+      </SetWeightSheet>
     ) : null;
 
   // The warm-up row's menu: per warm-up, "Make it a working set" and "Remove this warm-up" (one tap,
