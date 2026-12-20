@@ -20,6 +20,9 @@ change is in "Changes by Claude", with Undo.
   `list_breaks` works. It goes on in its own PR, with Security's stamp, only after **Site's privacy
   line** is live: today's text says Claude "can't add or change a planned break", so it changes to
   say Claude can add, end or cancel one when days off are shared at write.
+- **Announced:** with the switch on, app-config answers `breakWrites: true` (in the flag list's
+  `switchedFlags`, from the switch). The app asks for `include=pauses` on Claude's changes only then
+  (App 2).
 - **The eating-disorder setting:** no rule, as for pauses (a break only removes pressure).
 
 ## 2. `list_breaks` (read)
@@ -76,17 +79,24 @@ first.
   `byClient`, as `day-tags` and `day-offs` have.
   - A Claude add sets `addedBy` and `lastEditedBy` to `mcp`.
   - A Claude end or cancel sets `lastEditedBy` to `mcp`.
-  - **The app's own write clears `lastEditedBy`**, as for day tags (lib/mcp-marker.ts). So after a
-    user edit, the pause counts as user-set again.
+  - **The app's own write clears `lastEditedBy`**, as for day tags. That's the server's job: the
+    marker middleware (`lib/mcp-marker.ts`, `MARKED_UIDS` gains `api::pause.pause`) clears it on
+    the app's update and delete. The app sends no markers (App 2). So after a user edit, the pause
+    counts as user-set again.
 - **One change row per write,** `type: 'pause'`. Its snapshot holds **dates only** (Security): the
   pause's `fromDate`, `toDate` and whether it was tombstoned, before; and a fingerprint of what was
   written. It's listed in "Recent changes by Claude" behind `include=pauses`.
+  - **The item's field** (App 2): `pause: { action: 'add' | 'end' | 'cancel', fromDate, toDate }`,
+    the pause's dates after the change (an `end`: the new `toDate`; a `cancel`: the dates it had), so
+    the app can say "Planned a break · 16 – 22 Mar". Dates only.
 - **Undo** works while the pause still holds what the change wrote (else `changed_since`):
   - an `add` is tombstoned;
   - an `end` gets its `toDate` back;
   - a `cancel` is un-tombstoned.
 
-  Each goes through the Document Service, so the rules re-check, and a refusal changes nothing:
+  Each goes through the Document Service, so the rules re-check, and a refusal changes nothing. It's
+  a 409 with the rule's code in `error.details.code` (App 2), beside the usual `changed_since`,
+  `already_undone` and `not_found`:
   - an Undo that would now overlap is `pause_overlap`;
   - an Undo of an `end` that re-opens a pause past the 5-open cap is `too_many_pauses`;
   - an Undo of a `cancel` whose days are now more than 14 back is `pause_too_far_back` (an undelete
@@ -118,7 +128,10 @@ first.
     ended; not on Claude's own unchanged one;
   - the token refused for other arguments, once spent, and after the dates or `updatedAt` changed;
     the level lowered between preview and confirm is refused.
-- **Marks:** set by Claude's writes, and `lastEditedBy` cleared by the app's write.
+- **Marks:** set by Claude's writes, and `lastEditedBy` cleared by the app's update and delete
+  (the marker middleware).
+- **app-config:** `breakWrites` only with the switch on.
+- **The change item:** `pause: { action, fromDate, toDate }`, dates only.
 - **Changes and Undo:**
   - one row per write, with dates only;
   - Undo of each action;
