@@ -93,13 +93,12 @@ PlanLift.lighterLoadPct?:     int 50–95 | null   // a lift's own, overriding t
   is **lower** than the last full session's. "Lower" means this week's `repMax` is below the
   `repMax` of the range that session was done under (`repsInWeek` at that session's
   `planWeekNo`). Only a drop in `repMax` is a block change; a range that rises or stays the same
-  isn't (QA 3).
+  isn't (QA 3). There, the hint adds **one weight step** only if that session's top set reached the
+  **top of its old range**. Otherwise it keeps the weight, and the user rebuilds reps in the new
+  range. The lighter week between blocks doesn't count; the last *full* session decides.
+  `progressionHint` gains an optional `previousRange` for this; without it, today's rule.
   - **A last full session without `planWeekNo`** (built-in, a repeat or an import) passes no
-    `previousRange`, so today's rule applies (App 1). There, the hint adds **one weight step** only if that
-  session's top set reached the **top of its old range**. Otherwise it keeps the weight, and the
-  user rebuilds reps in the new range. The lighter week between blocks doesn't count; the last
-  *full* session decides. `progressionHint` gains an optional `previousRange` for this; without it,
-  today's rule.
+    `previousRange`, so today's rule applies (App 1).
 - The hint copy for `type: 'lighter'` is the app's (App 1), for example "Lighter week: 8 at 50 kg".
 
 ## 3. Older apps, the flag and revision
