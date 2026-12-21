@@ -1,4 +1,5 @@
 /** Names → lifts (#955): the library or the catalogue only; equipment in brackets; remembered choices. */
+import { exerciseLoad } from '@nokaru/shared';
 import Storage from 'expo-sqlite/kv-store';
 
 import { ALL_LIFTS, LIBRARY_EXERCISES } from '../../library';
@@ -33,4 +34,15 @@ it('a remembered choice wins; only a known lift id or skip is trusted back', () 
   expect(resolveName('strong', 'zorbing ON a unicycle')).toBe('skip');
   expect(resolveName('strong', 'my machine')).toBe(libId);
   expect(resolveName('strong', 'odd one')).toBeNull();
+});
+
+it('#1125: an assisted name matches only an assisted lift, and an assisted lift never takes a plain name', () => {
+  // The bare form ("pull up") would be a bodyweight lift: its help would read as load
+  for (const name of ['Pull Up (Assisted)', 'Assisted Pull-up', 'Chin Up (Assisted)']) {
+    const id = matchLift(name);
+    if (id !== null) expect(exerciseLoad(id)).toBe('assisted');
+  }
+  expect(matchLift('Assisted pull-up machine')).toBe('assisted-pullup');
+  const plain = matchLift('Pull Up');
+  if (plain !== null) expect(exerciseLoad(plain)).not.toBe('assisted');
 });

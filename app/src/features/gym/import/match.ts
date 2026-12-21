@@ -5,6 +5,7 @@
  * press"), then without it. What the user picks for an unmatched name (a lift, or skip) is
  * remembered on this phone per source and name.
  */
+import { exerciseLoad } from '@nokaru/shared';
 import Storage from 'expo-sqlite/kv-store';
 
 import { ALL_LIFTS, LIBRARY_EXERCISES } from '../library';
@@ -47,12 +48,17 @@ export function nameForms(name: string): string[] {
   return [...new Set([flat, `${paren} ${base}`.trim(), base])].filter((f) => f !== '');
 }
 
-/** Our lift for a file's name, or null (unmatched: the review asks). */
+/**
+ * Our lift for a file's name, or null (unmatched: the review asks). An assisted name ("Pull Up
+ * (Assisted)") only ever matches an assisted lift of ours: its weight is help, and on a bodyweight
+ * or loaded lift it would read as load (#1125, owner feedback 2026-12-21). Unmatched, the user picks.
+ */
 export function matchLift(name: string): string | null {
   const idx = byName();
+  const assistedName = /\bassist/.test(normaliseName(name));
   for (const f of nameForms(name)) {
     const id = idx.get(f);
-    if (id) return id;
+    if (id && (exerciseLoad(id) === 'assisted') === assistedName) return id;
   }
   return null;
 }
