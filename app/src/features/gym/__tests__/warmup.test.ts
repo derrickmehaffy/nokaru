@@ -160,6 +160,15 @@ describe('which lifts: the library\'s warm-up lifts, plus the first lift actuall
     expect(warmRows(d, 'chest-press')).toHaveLength(0);
   });
 
+  it('#1125: an assisted lift never gets a warm-up, even as the first lift (its weight is help: a lighter warm-up would be harder)', () => {
+    // The assisted pull-up started first, 40 lb of help: no rows at 20 or 30 lb of help
+    let d = startNow(fresh(), 'lat-pulldown' as SlotId);
+    d = patch(d, 'lat-pulldown' as SlotId, (x) => ({ ...x, exercise: 'assisted-pullup', status: 'swap', weightText: '40' }));
+    d = auto(d);
+    expect(firstLiftSlot(d)).toBe('lat-pulldown');
+    expect(warmRows(d, 'lat-pulldown' as SlotId)).toHaveLength(0);
+  });
+
   it('a swap keeps the first lift on its slot', () => {
     // Leg press is "Not here" today: chest press is the first lift, and a swap of it stays first.
     let d = patch(fresh(), 'leg-press', (x) => ({ ...x, skippedForSession: true }));
