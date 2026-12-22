@@ -85,13 +85,9 @@ describe('gyms sync wiring', () => {
     expect(ENTITY_TABLES.gyms).toBe(gyms);
   });
 
-  // gym.md "Setup notes" (#1007): on the server first; App 1's app PR adds it to ENTITY_FIELDS behind
-  // app-config `setupNotes` and removes it from this list
-  const SERVER_ONLY_GYM_KEYS = ['setupNotes'];
-
   it('ENTITY_FIELDS.gyms is exactly the GymInput keys plus documentId, updatedAt and deletedAt', () => {
     expect([...ENTITY_FIELDS.gyms].sort()).toEqual(
-      [...Object.keys(GymInput.shape).filter((k) => !SERVER_ONLY_GYM_KEYS.includes(k)), 'documentId', 'updatedAt', 'deletedAt'].sort(),
+      [...Object.keys(GymInput.shape), 'documentId', 'updatedAt', 'deletedAt'].sort(),
     );
   });
 
@@ -100,8 +96,8 @@ describe('gyms sync wiring', () => {
     await pull(db, server.api, 'gyms');
     await pull(db, server.api, 'gyms');
     const [first, second] = gets('/api/gyms');
-    // Without app-config `gymPlates` (as here), `plates` is never asked for.
-    const fields = Object.fromEntries(ENTITY_FIELDS.gyms.filter((f) => f !== 'plates').map((f, i) => [`fields[${i}]`, f]));
+    // Without app-config `gymPlates` or `setupNotes` (as here), neither `plates` nor `setupNotes` is asked for.
+    const fields = Object.fromEntries(ENTITY_FIELDS.gyms.filter((f) => f !== 'plates' && f !== 'setupNotes').map((f, i) => [`fields[${i}]`, f]));
     expect(first.query).toEqual({
       'sort[0]': 'updatedAt:asc',
       'sort[1]': 'documentId:asc',

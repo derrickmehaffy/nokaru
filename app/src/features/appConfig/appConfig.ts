@@ -123,6 +123,8 @@ export const FLAGS = [
   'sessionEffort',
   /** The server checks Edit sets' `ifSetsRev` and answers `setsRev` (gym.md workout-sessions: `setsPrecondition`, a literal true). */
   'setsPrecondition',
+  /** The server stores a gym's `setupNotes` (gym.md "Setup notes": `setupNotes`, a literal true): only then the app shows and sends them. */
+  'setupNotes',
   /** The server keeps sleep nights (sleep.md §5: `sleepNights`): only then Sleep from your watch is offered and sleep syncs. */
   'sleepNights',
   /** The server stores the user's steps-ramp ceiling (profile.md `stepRampCap`): only then Settings offers it and the app sends it. */
@@ -277,6 +279,8 @@ export const serverHasBreakWrites = (): boolean => useAppConfig.getState().break
 export const serverHasPauses = (): boolean => useAppConfig.getState().pauses;
 /** Whether the server keeps day tags (app-config `dayTags: true`), as last read. */
 export const serverHasDayTags = (): boolean => useAppConfig.getState().dayTags;
+/** Whether the server stores a gym's setup notes (app-config `setupNotes: true`), as last read. */
+export const serverHasSetupNotes = (): boolean => useAppConfig.getState().setupNotes;
 /** Whether the server imports recipes from a link (app-config `recipeImportUrl: true`, with `userRecipes`), as last read. */
 export const serverHasRecipeImportUrl = (): boolean => {
   const s = useAppConfig.getState();
