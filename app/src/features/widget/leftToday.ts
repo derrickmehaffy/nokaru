@@ -52,7 +52,15 @@ export const leftForToday = (today: string): LeftSnapshot | null => {
 /** Stores the snapshot (null clears it). Returns whether it changed, so callers redraw only then. */
 export function writeLeftSnapshot(next: LeftSnapshot | null): boolean {
   const before = readLeftSnapshot();
-  if (before?.date === next?.date && before?.proteinLeftG === next?.proteinLeftG && before?.kcalLeft === next?.kcalLeft) return false;
+  let stored: string | null = null;
+  try {
+    stored = Storage.getItemSync(LEFT_KEY);
+  } catch {
+    stored = null;
+  }
+  // Unchanged: no write, no redraw. A bad stored value reads as nothing, but is still cleared.
+  const same = before?.date === next?.date && before?.proteinLeftG === next?.proteinLeftG && before?.kcalLeft === next?.kcalLeft;
+  if (same && (next !== null || stored === null)) return false;
   try {
     if (next) Storage.setItemSync(LEFT_KEY, JSON.stringify(next));
     else Storage.removeItemSync(LEFT_KEY);

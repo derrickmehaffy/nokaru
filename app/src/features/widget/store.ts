@@ -106,16 +106,9 @@ export function installWidgetSync(subscribe: (listener: (status: AuthStatus) => 
   };
 }
 
-/** Other widgets to redraw with new system colours (the left-today widget, #1022). */
-const colourRedraws = new Set<() => void>();
-export function redrawOnColourChange(redraw: () => void): () => void {
-  colourRedraws.add(redraw);
-  return () => void colourRedraws.delete(redraw);
-}
-
 /** Redraws the widgets when the system colours differ from the ones they were last drawn in (#1020). */
 export function redrawIfColoursChanged(): void {
   if (drawnColours !== null && coloursKey(widgetPalettes()) === drawnColours) return;
   void updateQuickLogWidget();
-  for (const redraw of colourRedraws) redraw();
+  void updateLeftTodayWidgets();
 }
