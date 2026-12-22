@@ -166,6 +166,32 @@ describe('remove_past_set', () => {
   });
 });
 
+describe('an assisted lift (#1125): the weight is help', () => {
+  /** The pull-down slot done on the assisted pull-up machine: two working sets at 40 kg of help. */
+  const assisted = (): Set[] => [set('lat-pulldown', 0, 40, { swapId: 'assisted-pullup' }), set('lat-pulldown', 1, 40, { swapId: 'assisted-pullup' })];
+
+  it('add: a drop set at more help is saved without asking, said as help', async () => {
+    const s = await session(alice.id, {}, assisted());
+    const out = okOf(await call('add_past_set', { sessionId: s.documentId, exercise: 'assisted-pullup', reps: 8, weight: 60, tag: 'drop' }));
+    expect(out.status).toBe('saved');
+    expect(out.say).toContain('8 with 60 kilograms of help');
+  });
+
+  it('update: a drop set at less help is harder, so it asks, in help words, and writes nothing', async () => {
+    const s = await session(alice.id, {}, assisted());
+    const asked = okOf(await call('update_past_set', { sessionId: s.documentId, exercise: 'assisted-pullup', set: 2, weight: 20, tag: 'drop' }));
+    expect(asked.status).toBe('needs_confirmation');
+    expect(asked.say).toContain('9 with 20 kilograms of help');
+    expect((await stored(s.id)).sets.map((x) => x.weight)).toEqual([40, 40]);
+  });
+
+  it('remove: the ask names the set as help', async () => {
+    const s = await session(alice.id, {}, assisted());
+    const asked = okOf(await call('remove_past_set', { sessionId: s.documentId, exercise: 'assisted-pullup', set: 2 }));
+    expect(asked.say).toContain('(9 with 40 kilograms of help)');
+  });
+});
+
 describe('which session', () => {
   it('`date` finds the one session that day; with two it asks for sessionId; with none it is No such session', async () => {
     const day = shift(today(), -5);

@@ -31,7 +31,7 @@ import { useLive } from '@/data/live';
 import { emitEnqueued, enqueueInTx, type OutboxOp } from '@/data/outbox';
 import { outbox } from '@/data/schema';
 import { hasPulled } from '@/data/syncMarks';
-import { serverHasGymPlates } from '@/features/appConfig/appConfig';
+import { serverHasGymPlates, serverHasSetupNotes } from '@/features/appConfig/appConfig';
 import { loadTrip, saveTrip } from '@/features/gym/gymToday';
 import { gymPlatesOf } from '@/features/gym/plates';
 import { workoutSessions } from '@/features/gym/schema';
@@ -144,6 +144,7 @@ export function createGym(
  * `plates` is written only with app-config `gymPlates` (refused otherwise: an older server would
  * strip it, and the row would claim what the server never stored). With the flag, an `equipment`
  * patch without `plates` drops the machines of families it no longer has, as the server does.
+ * `setupNotes` likewise only with app-config `setupNotes`.
  */
 export function updateGym(db: Db, clientId: string, patch: GymPatch): GymRow {
   const row = mustLive(db, clientId);
@@ -152,6 +153,8 @@ export function updateGym(db: Db, clientId: string, patch: GymPatch): GymRow {
   delete payload.clientId;
 
   if ('plates' in payload && !serverHasGymPlates()) refuse('This server does not store plates', 'plates');
+  // Setup notes the same way (gym.md "Setup notes"): never a row claiming what the server never stored
+  if ('setupNotes' in payload && !serverHasSetupNotes()) refuse('This server does not store setup notes', 'setupNotes');
   if (serverHasGymPlates() && 'equipment' in payload && !('plates' in payload)) {
     const stored = gymPlatesOf(row);
     const next = platesToSave(stored, payload.equipment as EquipmentProfileValue);

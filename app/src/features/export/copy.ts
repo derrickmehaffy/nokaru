@@ -8,7 +8,7 @@ export const exportCopy = {
   included:
     'Everything you’ve logged: meals, weights, water, steps, sleep, gym and workouts, your targets and settings, and what Claude changed. As spreadsheet (CSV) and JSON files in a zip.',
   // #1028, app copy, new for sign-off: what lives only on this phone joins the file, on this phone
-  notIncluded: 'Kept only on this phone, and added here, never sent to Nokaru: recovery nights and this phone’s settings.',
+  notIncluded: 'Kept only on this phone, and added here, never sent to Nokaru: recovery nights, Period dates and this phone’s settings.',
   progressPhotos: 'Include progress photos',
   progressPhotosSub: 'Only on this phone. Makes the file bigger.',
   phoneOnlyTitle: 'Nokaru export: kept only on this phone',

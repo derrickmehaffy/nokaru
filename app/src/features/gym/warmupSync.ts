@@ -18,6 +18,8 @@
  * A lift whose warm-up was removed or made a working set (⋯, `warmupsFixed`) is left alone: no row
  * comes back and none is taken away.
  */
+import { exerciseLoad } from '@nokaru/shared';
+
 import { liftInfo, type SlotId } from './library';
 import { dayExercise } from './planDraft';
 import { activeSlot, parseWeight, possibleSlots, slotOrder, type DraftSet, type GymDraft, type SlotDraft } from './draft';
@@ -84,7 +86,8 @@ export function syncWarmups(
     const x = d.exercises[slot];
     // A warm-up removed or made a working set (⋯): the lift's rows stay as the user left them.
     if (x.exercise === null || x.warmupsFixed) continue;
-    const wants = opts.mode === 'auto' && (dayExercise(d, slot)?.warmupSet === true || slot === first);
+    // An assisted lift never: its weight is help, so a lighter warm-up would be harder (#1125)
+    const wants = opts.mode === 'auto' && exerciseLoad(x.exercise) !== 'assisted' && (dayExercise(d, slot)?.warmupSet === true || slot === first);
     const plan = wants ? warmupPlan(parseWeight(x.weightText), x.unit, opts.platesOf?.(slot) ?? null, emptyBarWeight(x.exercise, x.unit)) : [];
     const sets = reconcileWarmups(x.sets, plan);
     if (sets === x.sets) continue;
@@ -96,7 +99,7 @@ export function syncWarmups(
   let added: GymDraft['added'] | null = null;
   for (const [i, x] of (d.added ?? []).entries()) {
     if (x.warmupsFixed) continue;
-    const wants = opts.mode === 'auto' && liftInfo(x.id)?.warmupSet === true;
+    const wants = opts.mode === 'auto' && exerciseLoad(x.id) !== 'assisted' && liftInfo(x.id)?.warmupSet === true;
     const plan = wants ? warmupPlan(parseWeight(x.weightText), x.unit, null, emptyBarWeight(x.id, x.unit)) : [];
     const sets = reconcileWarmups(x.sets, plan);
     if (sets === x.sets) continue;

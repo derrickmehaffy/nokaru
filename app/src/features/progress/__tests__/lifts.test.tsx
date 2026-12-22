@@ -32,6 +32,37 @@ beforeEach(() => {
   n = 0;
 });
 
+describe('#1125: an assisted move charts its help, less is stronger (the PM)', () => {
+  const series = () =>
+    liftSeries(
+      [
+        row('2026-11-02', [set('lat-pulldown', 1, { swapId: 'assisted-pullup', weight: 50 }), set('lat-pulldown', 2, { swapId: 'assisted-pullup', weight: 40, reps: 6 })]),
+        row('2026-11-09', [set('lat-pulldown', 1, { swapId: 'assisted-pullup', weight: 30, reps: 8 })]),
+        row('2026-11-16', [set('lat-pulldown', 1, { swapId: 'assisted-pullup', weight: 0, reps: 5 })]),
+      ],
+      'lb',
+    ).find((x) => x.exerciseId === 'assisted-pullup')!;
+
+  it('each session\'s least help, no estimated 1RM', () => {
+    const s = series();
+    expect(s.assisted).toBe(true);
+    expect(s.points.map((p) => [p.localDate, p.value, p.e1rm])).toEqual([
+      ['2026-11-02', 40, null],
+      ['2026-11-09', 30, null],
+      ['2026-11-16', 0, null],
+    ]);
+  });
+
+  it('the spoken summary says help, less is stronger, the least, and 0 as "no help"', () => {
+    const g = liftGeometry(series(), 320, liftChartHeight());
+    expect(g.spoken).toBe(
+      'Assisted pull-up machine, help from 40 lb of help on Nov 2 to no help on Nov 16, 3 sessions. Less help is stronger; the least was no help on Nov 16',
+    );
+    expect(g.unitLabel.text).toBe('lb help');
+    expect(g.e1rmLine).toBeNull();
+  });
+});
+
 describe('liftSeries', () => {
   it('the top done working set per session, oldest first; warm-ups and undone sets never count', () => {
     const [leg] = liftSeries(
@@ -49,7 +80,7 @@ describe('liftSeries', () => {
     expect([leg.unit, leg.converted]).toEqual(['lb', false]);
   });
 
-  it('a swap is its own series; bodyweight, band and assisted moves are left out', () => {
+  it('a swap is its own series; bodyweight and band moves are left out; an assisted move is charted (#1125)', () => {
     const series = liftSeries(
       [
         row('2026-11-02', [
@@ -63,7 +94,7 @@ describe('liftSeries', () => {
       ],
       'lb',
     );
-    expect(series.map((s) => s.exerciseId).sort()).toEqual(['goblet-squat', 'seated-leg-curl']);
+    expect(series.map((s) => s.exerciseId).sort()).toEqual(['assisted-pullup', 'goblet-squat', 'seated-leg-curl']);
     expect(series.find((s) => s.exerciseId === 'goblet-squat')!.points[0].value).toBe(35);
   });
 
@@ -229,6 +260,16 @@ describe('LiftChart card', () => {
     save(1, '2026-11-02', [set('leg-press', 1, { weight: 60, reps: 20 })]);
     await renderCard();
     expect(screen.getByTestId('lift-last')).toBeOnTheScreen();
+    expect(screen.queryByTestId('lift-e1rm')).toBeNull();
+  });
+
+  it('#1125: an assisted move\'s card says help, its least, and "No help" at 0', async () => {
+    save(1, '2026-11-02', [set('lat-pulldown', 1, { swapId: 'assisted-pullup', weight: 40 })]);
+    save(2, '2026-11-09', [set('lat-pulldown', 1, { swapId: 'assisted-pullup', weight: 0, reps: 5 })]);
+    await renderCard();
+    expect(screen.getByTestId('lift-sub')).toHaveTextContent('Help (less is stronger)');
+    expect(screen.getByTestId('lift-last')).toHaveTextContent('Last: no help on Nov 9');
+    expect(screen.getByTestId('lift-least-help')).toHaveTextContent('Least help: no help on Nov 9');
     expect(screen.queryByTestId('lift-e1rm')).toBeNull();
   });
 
