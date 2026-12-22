@@ -8,6 +8,7 @@ import Storage from 'expo-sqlite/kv-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { createDb, type Db } from '@/data/db';
+import { NO_FLAGS, useAppConfig } from '@/features/appConfig/appConfig';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { fmt } from '../copy';
 import { DRAFT_KEY, loadDraft, saveDraft } from '../draft';
@@ -52,13 +53,21 @@ it('the card: an assisted lift says "Help · lb" (and "Help · pounds"); a loade
   expect(screen.getByTestId('weight-label-leg-press')).toHaveTextContent(new RegExp(`^${fmt('lift.weight', { unit: 'lb' })}`));
   await act(async () => first.unmount());
   const d = loadDraft()!;
-  saveDraft({ ...d, exercises: { ...d.exercises, 'lat-pulldown': { ...d.exercises['lat-pulldown'], exercise: 'assisted-pullup', status: 'swap', weightText: '40' } } });
+  // Paired too (supersets): the card is the same, and still says Help
+  useAppConfig.setState({ supersets: true });
+  saveDraft({
+    ...d,
+    exercises: { ...d.exercises, 'lat-pulldown': { ...d.exercises['lat-pulldown'], exercise: 'assisted-pullup', status: 'swap', weightText: '40' } },
+    groups: [{ lifts: ['lat-pulldown', 'seated-leg-curl'], restBetweenSec: 0, restAfterSec: 90 }],
+  });
   await render(wrap(<GymDayScreen db={db} />));
   const row = screen.queryByTestId('row-lat-pulldown');
   if (row) await fireEvent.press(row);
   const label = screen.getByTestId('weight-label-lat-pulldown');
   expect(label).toHaveTextContent(/^Help · lb/);
   expect(label.props.accessibilityLabel).toMatch(/^Help · pounds/);
+  expect(screen.getByTestId('paired-lat-pulldown')).toBeOnTheScreen();
+  useAppConfig.setState({ ...NO_FLAGS });
 });
 
 it('a set\'s sheet: label, field and note say "help" on an assisted lift; "weight" otherwise', async () => {
