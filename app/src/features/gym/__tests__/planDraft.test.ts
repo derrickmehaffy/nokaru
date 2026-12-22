@@ -56,6 +56,7 @@ const PLAN: RunnablePlan = {
   lighterWeeks: [4],
   weekSets: [{ fromWeek: 2, setsDelta: 1 }],
   weekdays: null,
+  lighterLoadPct: null,
   updatedAt: new Date(T0).toISOString(),
 };
 const dayA = (week = 1, beyondPlan = false): DraftPlan => draftPlanOf(PLAN, { day: PLAN.days[0], week, beyondPlan });
@@ -77,6 +78,43 @@ describe('the day copied at Start', () => {
     expect(legs).toMatchObject({ repMin: 6, repMax: 10, restSec: 120, warmup: true, startWeight: { weight: 100, unit: 'lb' } });
     // A scheduled lighter week is lighter even without the user's choice
     expect(dayA(4).lifts[0].full.requiredSets).toBe(3);
+  });
+});
+
+describe('the week\'s reps (plan-week-values.md §1, #1003)', () => {
+  const WEEKLY: RunnablePlan = {
+    ...PLAN,
+    days: [{ ...PLAN.days[0], lifts: [lift('a-legs', 'leg-press', { repMin: 8, repMax: 12, repsByWeek: [{ fromWeek: 3, repMin: 4, repMax: 6 }] }), PLAN.days[0].lifts[1]] }],
+  };
+  const at = (week: number, weekReps?: boolean) => draftPlanOf(WEEKLY, { day: WEEKLY.days[0], week, beyondPlan: false }, { weekReps }).lifts;
+
+  it('with planWeekReps: each lift takes the week\'s range (repsInWeek), and a lift without entries its own', () => {
+    expect(at(2, true)[0]).toMatchObject({ repMin: 8, repMax: 12 });
+    expect(at(3, true)[0]).toMatchObject({ repMin: 4, repMax: 6 });
+    expect(at(4, true)[0]).toMatchObject({ repMin: 4, repMax: 6 });
+    expect(at(3, true)[1]).toMatchObject({ repMin: 10, repMax: 15 });
+    // The card and the hint read the copied range
+    expect(dayExercise({ plan: draftPlanOf(WEEKLY, { day: WEEKLY.days[0], week: 3, beyondPlan: false }, { weekReps: true }) }, 'leg-press')?.repRange).toEqual([4, 6]);
+  });
+
+  it('without it: the lift\'s own range, whatever the week', () => {
+    expect(at(3)[0]).toMatchObject({ repMin: 8, repMax: 12 });
+    expect(at(3, false)[0]).toMatchObject({ repMin: 8, repMax: 12 });
+  });
+
+  it('Start follows app-config planWeekReps', () => {
+    resetAppConfig();
+    const db = createMemoryDb();
+    const fromOne: RunnablePlan = { ...PLAN, days: [{ ...PLAN.days[0], lifts: [lift('a-legs', 'leg-press', { repsByWeek: [{ fromWeek: 1, repMin: 5, repMax: 7 }] })] }] };
+    db.insert(trainingPlans)
+      .values({ ...fromOne, active: true, source: 'scratch', templateId: null } as never)
+      .run();
+    const inputs: StartInputs = { sequenceNo: 8, localDate: '2026-12-17', now: T0, gym: BIG_BOX, lastUsed: {} as never, lastAt: {}, last: {}, holdIncrease: false, lighter: false };
+    useAppConfig.setState({ trainingPlans: true });
+    expect(startDraft(db, 's1', inputs).plan?.lifts[0]).toMatchObject({ repMin: 8, repMax: 12 });
+    useAppConfig.setState({ planWeekReps: true });
+    expect(startDraft(db, 's1', inputs).plan?.lifts[0]).toMatchObject({ repMin: 5, repMax: 7 });
+    resetAppConfig();
   });
 });
 

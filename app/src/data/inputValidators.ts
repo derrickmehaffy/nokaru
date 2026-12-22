@@ -204,7 +204,8 @@ const TrainingPlanCreate = TrainingPlanFieldsSchema.extend({ source: z.literal('
       sameJson(plan.days, p.days) &&
       sameJson(plan.weekdays ?? null, p.weekdays ?? null) &&
       sameJson(plan.lighterWeeks, p.lighterWeeks) &&
-      sameJson(plan.weekSets, p.weekSets);
+      sameJson(plan.weekSets, p.weekSets) &&
+      (plan.lighterLoadPct ?? null) === (p.lighterLoadPct ?? null);
     if (!unedited) ctx.addIssue({ code: 'custom', path: ['days'], message: 'A template’s plan, unedited' });
     for (const issue of planIssues(plan)) ctx.addIssue({ code: 'custom', path: issue.path, message: issue.message });
   });
