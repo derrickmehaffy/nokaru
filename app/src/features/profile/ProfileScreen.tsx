@@ -19,14 +19,15 @@ import { FORMULA_BASES, FORMULA_BASIS_COPY } from '@/setup/formulaBasis';
 import { FieldError, OptionRow } from '@/setup/ui';
 import type { ProfilePatch } from '@/state/profilePatch';
 import { useProfile } from '@/state/profile';
-import { cmToFtIn, HEIGHT_CM, kgToWeightText } from '@/state/setupDraft';
+import { cmToFtIn, HEIGHT_CM } from '@/state/setupDraft';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, caption, title as titleStyle } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
 
 import { PROFILE_COPY as C } from './copy';
-import { basisChange, goalSwitchPatch, heightSpoken, heightText, parseGoal, parseHeight, steadyCentreKg, weightText, joinNote } from './logic';
+import { GoalSheet } from './GoalSheet';
+import { basisChange, goalSwitchPatch, heightSpoken, heightText, parseHeight, steadyCentreKg, weightText, joinNote } from './logic';
 import { useUnitPrefs } from '@/units/display';
 import { weightSpoken } from '@/units/weight';
 
@@ -106,17 +107,16 @@ export function ProfileScreen() {
             onConfirm={() => void save(goalSwitchPatch('maintain', centreKg))}
             onCancel={() => setOpen(null)}
           />
-          <ConfirmSheet
-            open={open === 'toLose'}
-            title={C.toLoseTitle}
-            message={C.toLoseMessage}
-            confirm={C.toLoseConfirm}
-            cancel={C.keepAsIs}
-            busy={busy}
-            testID="profile-to-lose"
-            onConfirm={() => void save(goalSwitchPatch('lose', centreKg))}
-            onCancel={() => setOpen(null)}
-          />
+          {open === 'toLose' ? (
+            <GoalSheet
+              units={units}
+              kg={profile.goalWeightKg}
+              busy={busy}
+              toLose={{ belowKg: centreKg, now: weightText(centreKg, units, showBoth) }}
+              onSave={(kg) => void save(goalSwitchPatch('lose', kg))}
+              onDismiss={() => setOpen(null)}
+            />
+          ) : null}
           <Toast message={note} onHide={() => setNote(null)} />
         </>
       }
@@ -229,23 +229,6 @@ function HeightSheet({ units, cm, busy, onSave, onDismiss }: { units: Units; cm:
         </View>
       )}
       <FieldError message={value === null ? C.heightError(range) : null} />
-      <Button title={C.save} busy={busy} disabled={value === null} onPress={() => value !== null && onSave(value)} />
-      <Button variant="plain" title={C.cancel} disabled={busy} onPress={onDismiss} />
-    </Sheet>
-  );
-}
-
-function GoalSheet({ units, kg, busy, onSave, onDismiss }: { units: Units; kg: number; busy: boolean; onSave: (kg: number) => void; onDismiss: () => void }) {
-  const { t } = useTheme();
-  const [text, setText] = useState(kgToWeightText(kg, units));
-  const value = parseGoal(text, units);
-  return (
-    <Sheet onDismiss={() => (busy ? undefined : onDismiss())}>
-      <Text accessibilityRole="header" style={[titleStyle, { color: t.text }]}>
-        {C.goalTitle}
-      </Text>
-      <Field label={units === 'imperial' ? 'Pounds' : 'Kilograms'} testID="profile-goal-input" value={text} onChangeText={setText} keyboardType="decimal-pad" maxLength={6} />
-      <FieldError message={value === null ? C.goalError : null} />
       <Button title={C.save} busy={busy} disabled={value === null} onPress={() => value !== null && onSave(value)} />
       <Button variant="plain" title={C.cancel} disabled={busy} onPress={onDismiss} />
     </Sheet>

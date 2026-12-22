@@ -41,8 +41,11 @@ export const PROFILE_COPY = {
   toSteadyMessageManual: (centre: string) =>
     `Nokaru stops aiming for a loss and keeps your trend around ${centre}. Your calorie target is set by hand, so it stays as it is.`,
   toSteadyConfirm: 'Keep it steady',
-  toLoseTitle: 'Go back to losing weight?',
-  toLoseMessage: 'Nokaru aims for a moderate loss again. Check your goal weight below.',
+  // Worded for someone who started on steady too, and it asks for the goal: steady's goal weight is
+  // the current weight, a deficit with nothing to lose (QA 2 on #1066)
+  toLoseTitle: 'Aim to lose weight?',
+  toLoseMessage: "Nokaru aims for a moderate loss. Enter the weight you'd like to reach.",
+  toLoseBelow: (now: string) => `Enter a goal below your current weight (${now}).`,
   toLoseConfirm: 'Lose weight',
   keepAsIs: 'Not now',
   steadyAround: 'Steady around',
