@@ -66,6 +66,8 @@ export const FLAGS = [
   'dataExport',
   /** The server keeps day tags (day-tags.md: `dayTags`, a literal true): only then synced day tags sync. The Period tag is phone-only either way. */
   'dayTags',
+  /** Workout sets keep `eased` and skips take `sore` (eased-sets.md §6: `easedSets`, a literal true): only then the app sends `eased`. */
+  'easedSets',
   /** The server stores the profile's `eatingDisorderSafe` (profile.md): only then Settings offers it and the app sends it. */
   'eatingDisorderSafe',
   /** The export also streams from `GET /api/me/export` (#1039: `exportStream`, a literal true): only then the app downloads it natively. */
@@ -85,6 +87,8 @@ export const FLAGS = [
   /** The server stores a session's `repeatOf`, `routineId` and `routineName` (gym-repeats.md §6: `gymRepeats`): only then the app sends and asks for them. */
   'gymRepeats',
   /** The server takes added lifts and kept lifts (gym.md "App switch": `liftLibrary`, a literal true): only then "Add a lift" shows and kept lifts sync. */
+  /** The server takes imported lift history (gym.md "Imported sessions": `liftImport`, a literal true; #955): only then Import history shows. */
+  'liftImport',
   'liftLibrary',
   /** The server takes live gym snapshots and voice commands (mcp-live-gym.md §4, §9: `liveCommands`): only then the gym day publishes and polls, and the app asks Changes by Claude for gym items (§8a). */
   'liveCommands',
@@ -285,6 +289,8 @@ export const serverHasBreakWrites = (): boolean => useAppConfig.getState().break
 export const serverHasPauses = (): boolean => useAppConfig.getState().pauses;
 /** Whether the server reads package photos (app-config `packagePhoto: true`), as last read. */
 export const serverHasPackagePhoto = (): boolean => useAppConfig.getState().packagePhoto;
+/** Whether the server keeps a set's `eased` (app-config `easedSets: true`, eased-sets.md §6), as last read. */
+export const serverHasEasedSets = (): boolean => useAppConfig.getState().easedSets;
 /** Whether the server keeps day tags (app-config `dayTags: true`), as last read. */
 export const serverHasDayTags = (): boolean => useAppConfig.getState().dayTags;
 /** Whether the server stores a gym's setup notes (app-config `setupNotes: true`), as last read. */
@@ -293,6 +299,8 @@ export const serverHasSetupNotes = (): boolean => useAppConfig.getState().setupN
 export const serverHasSetEffort = (): boolean => useAppConfig.getState().setEffort;
 /** Whether the server takes supersets (app-config `supersets: true`), as last read. */
 export const serverHasSupersets = (): boolean => useAppConfig.getState().supersets;
+/** Whether the server takes imported lift history (app-config `liftImport: true`), as last read. */
+export const serverHasLiftImport = (): boolean => useAppConfig.getState().liftImport;
 /** Whether the server imports recipes from a link (app-config `recipeImportUrl: true`, with `userRecipes`), as last read. */
 export const serverHasRecipeImportUrl = (): boolean => {
   const s = useAppConfig.getState();

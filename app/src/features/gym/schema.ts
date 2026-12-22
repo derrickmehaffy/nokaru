@@ -89,6 +89,14 @@ export const workoutSessions = sqliteTable(
      * `supersets` (sync.ts FLAGGED_FIELDS); a write without it keeps the stored groups (omit-keeps).
      */
     supersets: text('supersets', { mode: 'json' }).$type<SessionSuperset[]>(),
+    /**
+     * #955 (gym.md "Imported sessions"): 'strong' or 'hevy' when the session came from another app's
+     * export, else null. Written once by the import (the bulk endpoint), never sent by sync (the
+     * server refuses it on an ordinary write); requested only while the server announces `liftImport`.
+     * An import never moves the plan or the sequence, never goes to Health Connect, and is never
+     * celebrated.
+     */
+    importedFrom: text('importedFrom').$type<'strong' | 'hevy'>(),
   },
   (t) => [
     index('workout_sessions_sequenceNo_idx').on(t.sequenceNo),

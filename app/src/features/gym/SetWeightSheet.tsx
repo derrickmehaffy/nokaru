@@ -34,6 +34,7 @@ export function SetWeightControl({
   fieldLabel,
   onStep,
   onType,
+  assisted = false,
 }: {
   /** The field's testID; the buttons are found by their spoken labels. */
   testID: string;
@@ -45,6 +46,8 @@ export function SetWeightControl({
   fieldLabel: string;
   onStep: (dir: 1 | -1) => void;
   onType: (weight: number) => void;
+  /** An assisted lift (#1125): the buttons say "help down", "help up". */
+  assisted?: boolean;
 }) {
   const { t } = useTheme();
   const [text, setText] = useState(() => formatWeight(weight));
@@ -56,10 +59,11 @@ export function SetWeightControl({
     if (parseWeight(text) !== weight) setText(formatWeight(weight));
   }
   const step = spokenWeight(weightStep(unit), unit);
+  const what = assisted ? 'help' : 'weight';
   return (
     <Stepper
-      minusLabel={`${name} weight down ${step}`}
-      plusLabel={`${name} weight up ${step}`}
+      minusLabel={`${name} ${what} down ${step}`}
+      plusLabel={`${name} ${what} up ${step}`}
       minusText={`−${weightStepText(unit)}`}
       plusText={`+${weightStepText(unit)}`}
       onMinus={() => onStep(-1)}
@@ -150,6 +154,8 @@ export interface SetWeightSheetProps {
   lift?: number;
   /** A warm-up's sheet (a saved session's edit): "Warm-up {n}" in place of "Set {n}". */
   warmup?: boolean;
+  /** An assisted lift: the number is the help (#1125), so the label, field and note say "help". */
+  assisted?: boolean;
   onStep: (dir: 1 | -1) => void;
   onType: (weight: number) => void;
   /** Absent when no set after this one is left to do. */
@@ -160,7 +166,7 @@ export interface SetWeightSheetProps {
   children?: ReactNode;
 }
 
-export function SetWeightSheet({ machine, n, weight, unit, lift, warmup, onStep, onType, onUseAfter, onClose, returnFocusRef, children }: SetWeightSheetProps) {
+export function SetWeightSheet({ machine, n, weight, unit, lift, warmup, assisted = false, onStep, onType, onUseAfter, onClose, returnFocusRef, children }: SetWeightSheetProps) {
   const { t } = useTheme();
   const keyboard = useSheetKeyboardRoom();
   const name = warmup ? fmt('warmups.tick', { n }) : fmt('lift.set', { n });
@@ -175,21 +181,22 @@ export function SetWeightSheet({ machine, n, weight, unit, lift, warmup, onStep,
       returnFocusRef={returnFocusRef}
     >
       <View testID="set-weight-sheet-body" style={{ gap: 12 }}>
-        <Text style={[label, { color: t.muted }]} accessibilityLabel={fmt('warmups.sheet.weight', { unit: spokenUnit(unit) })}>
-          {fmt('warmups.sheet.weight', { unit })}
+        <Text testID="set-weight-sheet-label" style={[label, { color: t.muted }]} accessibilityLabel={fmt(assisted ? 'lift.weight.assist' : 'warmups.sheet.weight', { unit: spokenUnit(unit) })}>
+          {fmt(assisted ? 'lift.weight.assist' : 'warmups.sheet.weight', { unit })}
         </Text>
         <SetWeightControl
           testID="set-weight-sheet-field"
           weight={weight}
           unit={unit}
           name={name}
-          fieldLabel={fmt(warmup ? 'warmups.sheet.field.a11y' : 'setWeight.sheet.field.a11y', { n, unit: spokenUnit(unit) })}
+          fieldLabel={fmt(warmup ? 'warmups.sheet.field.a11y' : assisted ? 'setWeight.sheet.field.assist.a11y' : 'setWeight.sheet.field.a11y', { n, unit: spokenUnit(unit) })}
+          assisted={assisted}
           onStep={onStep}
           onType={onType}
         />
         {lift !== undefined ? (
-          <Muted testID="set-weight-sheet-note" accessibilityLabel={fmt('setWeight.sheet.note', { weight: spokenWeight(lift, unit) })}>
-            {fmt('setWeight.sheet.note', { weight: `${formatWeight(lift)} ${unit}` })}
+          <Muted testID="set-weight-sheet-note" accessibilityLabel={fmt(assisted ? 'setWeight.sheet.note.assist' : 'setWeight.sheet.note', { weight: spokenWeight(lift, unit) })}>
+            {fmt(assisted ? 'setWeight.sheet.note.assist' : 'setWeight.sheet.note', { weight: `${formatWeight(lift)} ${unit}` })}
           </Muted>
         ) : null}
         {onUseAfter ? <UseAfterButton testID="set-weight-sheet-use-after" onPress={onUseAfter} /> : null}

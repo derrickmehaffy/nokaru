@@ -17,12 +17,14 @@
  * A refused GET writes no file and rejects with its status. Never retried by the app: each try is a
  * new export, and a finished one counts against the day's 3 (export.md §1, QA 3).
  */
+import { localDateOf } from '@nokaru/shared';
 import { File } from 'expo-file-system';
 import { shareAsync } from 'expo-sharing';
 
 import { ApiError, apiFetch, authorizedUrl } from '@/api/client';
 import { serverHasExportStream } from '@/features/appConfig/appConfig';
 import { now } from '@/data/clock';
+import { deviceTimeZone } from '@/setup/profile';
 import { shareDirectory } from '@/features/share/shareCard';
 
 import type { Db } from '@/data/db';
@@ -74,7 +76,9 @@ export function streamErrorOf(e: unknown): ExportResult {
   return { kind: 'failed' };
 }
 
-const fileName = () => `nokaru-export-${new Date(now()).toISOString().slice(0, 10)}.zip`;
+/** The file's name, with the phone's own date: not UTC's, which is already tomorrow on an evening in the Americas. */
+export const exportFileName = (at: number = now(), tz: string = deviceTimeZone()) => `nokaru-export-${localDateOf(new Date(at), tz)}.zip`;
+const fileName = () => exportFileName();
 
 /** What `exportMyData` is asked for. `phoneOnly` (#1028): add what lives only on this phone. */
 export type ExportOptions = { photos: boolean; dialogTitle: string; phoneOnlyTitle?: string; phoneOnly?: { db: Db; photos: boolean } };

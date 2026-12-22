@@ -120,6 +120,11 @@ export function SessionReview({ db, clientId, onDone }: { db: Db; clientId: stri
       <ScrollView contentContainerStyle={[styles.content, column]}>
         <View style={[styles.card, { backgroundColor: t.surface }]}>
           {where ? <Text style={[body, { color: t.muted }]}>{where}</Text> : null}
+          {row.importedFrom ? (
+            <Text testID="session-review-imported" style={[body, { color: t.muted }]}>
+              {reviewCopy[`imported.${row.importedFrom}`]}
+            </Text>
+          ) : null}
           <Text testID="session-review-time" style={[title, { color: t.text, fontFamily: fonts.numeral600 }]}>
             {time}
           </Text>
@@ -147,7 +152,8 @@ export function SessionReview({ db, clientId, onDone }: { db: Db; clientId: stri
             item={item}
             n={item.kind === 'cardio' ? 0 : ++n}
             pb={item.kind === 'exercise' && pbs.has(item.exerciseId)}
-            onSharePb={item.kind === 'exercise' ? () => setSharingPb({ exerciseId: item.exerciseId, name: item.name }) : undefined}
+            // #955: an imported session's records appear in History, never with a share prompt
+            onSharePb={item.kind === 'exercise' && !row.importedFrom ? () => setSharingPb({ exerciseId: item.exerciseId, name: item.name }) : undefined}
             next={item.kind === 'exercise' ? (next.get(item.exerciseId) ?? null) : null}
           />
         ))}

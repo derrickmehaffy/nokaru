@@ -12,6 +12,7 @@ import { exerciseLoad, kgToLb, lbToKg, topWorkingWeight, type WeightUnit } from 
 
 import { liftName } from '@/features/gym/library';
 import type { WorkoutSessionRow } from '@/features/gym/schema';
+import { isProgressSet } from '@/features/gym/setCount';
 
 export interface LiftPoint {
   localDate: string;
@@ -78,7 +79,7 @@ export function liftSeries(rows: readonly Row[], preferred: WeightUnit): LiftSer
       if (!top) continue;
       let best: Raw['best'] = null;
       for (const set of load === 'assisted' ? [] : sets) {
-        if (set.warmup || !set.done) continue;
+        if (!isProgressSet(set)) continue;
         const est = estimatedOneRepMax(set.weight, set.reps ?? null);
         if (est == null) continue;
         const inTop = convert(est, set.unit, top.unit);
