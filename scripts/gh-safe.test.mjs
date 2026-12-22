@@ -184,6 +184,28 @@ describe('runSafe', () => {
     assert.deepEqual(calls.sleeps, []);
   });
 
+  it('logs a write when gh finishes, so the next gap counts from the end of the call (#1070)', async () => {
+    const { deps, calls } = fakeDeps();
+    let t = NOW;
+    deps.now = () => t;
+    deps.exec = () => {
+      t += 5000; // a slow gh: spawn plus the request
+      return { code: 0 };
+    };
+    assert.equal(await runSafe({ lane: 'normal', args: ['x'], deps }), 0);
+    assert.deepEqual(calls.appended, [`${NOW + 5000} normal`]);
+  });
+
+  it('a gh call that throws is still logged, and the error goes on', async () => {
+    const { deps, calls } = fakeDeps();
+    deps.exec = () => {
+      throw new Error('spawn failed');
+    };
+    await assert.rejects(runSafe({ lane: 'bulk', args: ['x'], deps }), /spawn failed/);
+    assert.equal(calls.appended.length, 1);
+    assert.equal(calls.bumps, 1, 'a bulk write counts against the run before it goes');
+  });
+
   it('sleeps a normal gap under the lock', async () => {
     const { deps, calls } = fakeDeps({ log: `${NOW - 1000} normal` });
     assert.equal(await runSafe({ lane: 'normal', args: ['x'], deps }), 0);
@@ -263,7 +285,8 @@ before(() => {
   base = mkdtempSync(join(tmpdir(), 'gh-safe-test-'));
   bin = join(base, 'bin');
   mkdirSync(bin);
-  // Records "<epoch ms> <args>"; `slow` sleeps 2 s first; `limited` fails like a secondary limit
+  // Records "<monotonic ms> <args>" (process.hrtime: a wall-clock step can't skew a gap, #1070);
+  // `slow` sleeps 2 s first; `limited` fails like a secondary limit
   // once per $FAKE_GH_DIR, then succeeds; rate_limit and run list answer for the budget and
   // release-publish checks.
   writeFileSync(
@@ -279,7 +302,7 @@ if [ "$1" = limited ] && [ ! -e "$FAKE_GH_DIR/limited-once" ]; then
   echo "You have exceeded a secondary rate limit" >&2
   exit 1
 fi
-echo "$(date +%s%3N) $*" >> "$FAKE_GH_DIR/calls"
+echo "$(node -e 'process.stdout.write(String(process.hrtime.bigint() / 1000000n))') $*" >> "$FAKE_GH_DIR/calls"
 echo "out: $*"
 `
   );
@@ -305,6 +328,8 @@ const startSh = (env, args) =>
     p.on('close', (code) => resolve({ code, out }));
   });
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
+/** The fake gh's clock: monotonic ms, comparable across processes. */
+const monoMs = () => Number(process.hrtime.bigint() / 1000000n);
 
 describe('gh-safe.sh', () => {
   it('passes gh\'s output and exit code through, and logs the write', () => {
@@ -317,7 +342,18 @@ describe('gh-safe.sh', () => {
 
   it('two writers from different worktrees: the second waits for the lock, and the gap holds', async () => {
     const { dir, env } = fresh();
-    const [a, b] = await Promise.all([startSh(env, ['--', 'issue', 'create', 'a']), startSh(env, ['--', 'issue', 'create', 'b'])]);
+    // The wall clock steps back 1 s after the first call, as a CI runner's clock sync did at boot
+    // (#1070): the gap is measured on the monotonic clock, so a step can't fake a short one
+    const shim = join(dir, 'shim');
+    mkdirSync(shim);
+    const realDate = spawnSync('bash', ['-c', 'command -v date'], { encoding: 'utf8' }).stdout.trim();
+    writeFileSync(
+      join(shim, 'date'),
+      `#!/usr/bin/env bash\nt="$(${realDate} "$@")"\nif [ -e ${JSON.stringify(join(dir, 'stepped'))} ]; then echo $((t - 1000)); else : > ${JSON.stringify(join(dir, 'stepped'))}; echo "$t"; fi\n`
+    );
+    chmodSync(join(shim, 'date'), 0o755);
+    const stepped = { ...env, PATH: `${shim}:${env.PATH}` };
+    const [a, b] = await Promise.all([startSh(stepped, ['--', 'issue', 'create', 'a']), startSh(stepped, ['--', 'issue', 'create', 'b'])]);
     assert.equal(a.code, 0, a.out);
     assert.equal(b.code, 0, b.out);
     const c = calls(dir);
@@ -342,7 +378,7 @@ describe('gh-safe.sh', () => {
     mkdirSync(env.GH_SAFE_DIR, { recursive: true });
     const holder = spawn('flock', [join(env.GH_SAFE_DIR, 'gh-write.lock'), 'sleep', '2']);
     await delay(300);
-    const started = Date.now();
+    const started = monoMs();
     const r = await startSh(env, ['--', 'issue', 'create', 'x']);
     await new Promise((res) => (holder.exitCode !== null ? res() : holder.on('close', res)));
     assert.equal(r.code, 0, r.out);
@@ -382,11 +418,11 @@ describe('gh-safe.sh', () => {
     // A pid that has exited: a child run to completion
     const dead = spawnSync('true').pid;
     writeFileSync(join(env.GH_SAFE_DIR, `gh-release-waiting.${dead}`), '');
-    const started = Date.now();
+    const started = monoMs();
     const r = await startSh({ ...env, GH_SAFE_RUN: 'test' }, ['--lane', 'bulk', '--', 'bulk-write']);
     assert.equal(r.code, 0, r.out);
     assert.equal(calls(dir).length, 1);
-    assert.ok(Date.now() - started < 4000, `took ${Date.now() - started} ms: it waited on a dead mark`);
+    assert.ok(monoMs() - started < 4000, `took ${monoMs() - started} ms: it waited on a dead mark`);
     assert.doesNotMatch(r.out, /release-waiting/);
   });
 

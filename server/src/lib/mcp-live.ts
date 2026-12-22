@@ -561,7 +561,13 @@ async function status(strapi: Core.Strapi, grant: AccessGrant, now: Date): Promi
   if (!view.current) return answer(view, 'all_done', join(news, allDoneSay(view)));
   const rest = view.pending.length === 0 && view.snapshot.restEndsAt ? Math.round((ms(view.snapshot.restEndsAt) - now.getTime()) / 1000) : 0;
   const tail = view.pending.length > 0 ? 'Your phone hasn’t caught up yet; it will when you open Nokaru.' : rest > 0 ? `Rest ${rest} seconds.` : null;
-  return answer(view, 'in_workout', join(news, currentSentence(view.current), tail));
+  // supersets.md §4 (App 1): name the partner, so "what's next" needs no guess
+  const cur = view.current;
+  const at = view.queue.findIndex((r) => r.exerciseId !== cur.exerciseId);
+  const after = at >= 0 ? view.queue[at] : undefined;
+  const back = at >= 0 && view.queue.slice(at).some((r) => r.exerciseId === cur.exerciseId);
+  const paired = after && pairedWith(view.snapshot, cur.exerciseId, after.exerciseId) ? `Then ${object(spoken(detailOf(view.snapshot, after)))}${back ? `, then back to ${object(spoken(cur))}` : ''}.` : null;
+  return answer(view, 'in_workout', join(news, currentSentence(view.current), paired, tail));
 }
 
 // ——— The writes ———
@@ -710,11 +716,20 @@ async function repeated(strapi: Core.Strapi, grant: AccessGrant, clientId: strin
 
 const toUnit = (weight: number, from: 'lb' | 'kg', to: 'lb' | 'kg') => (from === to ? weight : from === 'kg' ? weight / 0.45359237 : weight * 0.45359237);
 
+/**
+ * supersets.md §4: the superset number of a lift in this session, from the snapshot (absent: none).
+ * The snapshot's own `group`, never anything the client said in words.
+ */
+const supersetOf = (snapshot: LiveSnapshot, exerciseId: string): number | undefined => snapshot.exercises.find((ex) => ex.exerciseId === exerciseId)?.group;
+const pairedWith = (snapshot: LiveSnapshot, a: string, b: string) => a !== b && supersetOf(snapshot, a) !== undefined && supersetOf(snapshot, a) === supersetOf(snapshot, b);
+
 /** "Next: set 3 of 3: 8 at 60 pounds." or, when the lift is finished, its last set and the next lift. */
 function afterSentence(view: View, before: LiveCurrent): string {
   const c = view.current;
   if (!c) return 'That was the last set. Finish the workout in the app.';
   if (sameGroup(view.snapshot, before, c)) return `Next: ${setLabel(c)}: ${setPhrase(c.reps, c.weight, c.unit)}.`;
+  // supersets.md §4: the partner's set comes next in the round; "the last set of" waits for the group's end
+  if (pairedWith(view.snapshot, before.exerciseId, c.exerciseId)) return `Next: ${object(spoken(c))}, ${setLabel(c)}: ${setPhrase(c.reps, c.weight, c.unit)}.`;
   // The lift that's now current, as "dumbbell row, 3 sets of 10 at 25 pounds"
   const next = nextOf(view.snapshot, [before, ...view.queue]) ?? toNext(view, c);
   return `That was the last set of ${object(spoken(before))}. Next: ${exercisePhrase(next)}.`;
@@ -823,7 +838,8 @@ async function logSet(strapi: Core.Strapi, grant: AccessGrant, input: LogSetInpu
       if (last && Number(last.reps) === reps && Number(last.weight) === weight && last.unit === unit) {
         return answer(view, 'needs_confirmation', `You logged ${setPhrase(reps, weight, unit)} a moment ago. Log another set?`);
       }
-      const odd = implausibleSet({ reps, weight: toUnit(weight, unit, planUnit), plannedWeight: current.weight ?? 0 });
+      // #1033: a set the user calls a drop set is lighter by design (a warm-up is never rated)
+      const odd = implausibleSet({ reps, weight: toUnit(weight, unit, planUnit), plannedWeight: current.weight ?? 0, drop: !current.warmup && input.tag === 'drop' });
       if (odd === 'reps_range') return answer(view, 'needs_confirmation', `${reps} ${reps === 1 ? 'rep' : 'reps'}? Tell me to log it, or say the right number.`);
       if (odd) {
         const planned = current.weight ?? 0;

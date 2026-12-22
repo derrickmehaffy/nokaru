@@ -1,9 +1,12 @@
 import { useMemo, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import type { Profile } from '@nokaru/shared';
+import { useRouter, type Href } from 'expo-router';
 
 import type { Db } from '@/data/db';
 import { useLive } from '@/data/live';
+import { useAppConfig } from '@/features/appConfig/appConfig';
+import { PAUSES_COPY } from '@/features/pauses/copy';
 import { dailyTargets } from '@/features/today/logic';
 import { formatAmount, unitFor } from '@/features/water/units';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -80,6 +83,7 @@ export function HistoryList({
   const { t } = useTheme();
   const [pages, setPages] = useState(1);
   const { items, summary, hasMore, targets, proteinTarget } = useHistory(db, today, profile, pages);
+  const pausesOn = useAppConfig((c) => c.pauses);
 
   return (
     <FlatList
@@ -92,12 +96,16 @@ export function HistoryList({
         if (hasMore) setPages((p) => p + 1);
       }}
       ListHeaderComponent={
-        <WeekSummary
-          stats={summary}
-          kcalTarget={profile ? (targets?.calories ?? null) : null}
-          proteinTarget={proteinTarget}
-          stepsTarget={profile?.stepsTarget ?? null}
-        />
+        <>
+          {/* Planned breaks (pauses.md, #981): only while the server offers them */}
+          {pausesOn ? <BreaksRow /> : null}
+          <WeekSummary
+            stats={summary}
+            kcalTarget={profile ? (targets?.calories ?? null) : null}
+            proteinTarget={proteinTarget}
+            stepsTarget={profile?.stepsTarget ?? null}
+          />
+        </>
       }
       renderItem={({ item }) =>
         item.type === 'week' ? (
@@ -113,6 +121,28 @@ export function HistoryList({
         )
       }
     />
+  );
+}
+
+/** History's way to "Planned breaks" (pauses.md, #981). */
+function BreaksRow() {
+  const { t } = useTheme();
+  const router = useRouter();
+  return (
+    <Pressable
+      testID="history-breaks"
+      accessibilityRole="button"
+      accessibilityLabel={`${PAUSES_COPY.row}. ${PAUSES_COPY.rowSub}`}
+      onPress={() => router.push('/history/breaks' as Href)}
+      style={[styles.breaks, { backgroundColor: t.surface }]}
+    >
+      <Icon name="event_busy" color={t.accent} />
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text style={[body, { color: t.text, fontFamily: fonts.body600 }]}>{PAUSES_COPY.row}</Text>
+        <Text style={[caption, { color: t.muted }]}>{PAUSES_COPY.rowSub}</Text>
+      </View>
+      <Icon name="chevron_right" color={t.muted} />
+    </Pressable>
   );
 }
 
@@ -212,6 +242,7 @@ function MiniBar({ row }: { row: DayRow }) {
 }
 
 const styles = StyleSheet.create({
+  breaks: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, padding: 12, borderRadius: 16, marginBottom: 12 },
   content: { paddingHorizontal: 16, paddingBottom: 96, gap: 8 },
   week: { ...label, paddingTop: 12, paddingHorizontal: 4 },
   row: { borderRadius: radii.md, paddingHorizontal: 16, paddingVertical: 12, gap: 8, minHeight: 48 },

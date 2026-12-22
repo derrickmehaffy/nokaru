@@ -60,6 +60,7 @@ import { FoodIdeasRow, useFoodIdeasRowShown } from '@/features/foods/FoodIdeasRo
 import { RemindersRows } from '@/features/reminders/RemindersRows';
 import { NoticeAlertsRow } from '@/features/notices/NoticeAlertsRow';
 import { unsyncedCounts, unsyncedPhrase } from './serverSwitch';
+import { exportCopy } from '@/features/export/copy';
 import { Row, Section, SettingsScreen, Sheet } from './ui';
 import { StepsTargetSheet, stepsTargetCopy } from './StepsTargetSheet';
 import { TimeZoneSheet, timeZoneCopy } from './TimeZoneSheet';
@@ -166,6 +167,7 @@ const SECTION_TITLE: Record<SettingsSection, string> = {
 };
 
 export function SettingsHome({ section }: { section?: SettingsSection } = {}) {
+  const dataExport = useAppConfig((c) => c.dataExport);
   const { t } = useTheme();
   const router = useRouter();
   const db = useOptionalDb();
@@ -447,8 +449,12 @@ export function SettingsHome({ section }: { section?: SettingsSection } = {}) {
           icon="shield"
           title={securityCopy['security.title']}
           onPress={() => router.push('/settings/security' as Href)}
-          last
+          last={!dataExport}
         />
+        {/* Export my data (export.md §4, #953): only on a server that builds exports */}
+        {dataExport ? (
+          <Row testID="export-row" icon="download" title={exportCopy.title} sub={exportCopy.rowSub} onPress={() => router.push('/settings/export' as Href)} last />
+        ) : null}
       </Section>
       ) : null}
 

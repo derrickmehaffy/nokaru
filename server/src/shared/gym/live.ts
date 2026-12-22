@@ -18,6 +18,8 @@ export const LIVE_MAX_QUEUE = 60;
  * (training-plans.md §2, `MAX_DAY_LIFTS`), so 22; the built-in plan's 6 slots fit well within.
  */
 export const LIVE_MAX_EXERCISES = 22;
+/** supersets.md §4: the most groups a live session holds (every exercise paired). */
+export const LIVE_MAX_GROUPS = LIVE_MAX_EXERCISES / 2;
 /** The most lifts a session may add (the app's MAX_ADDED_LIFTS). */
 export const LIVE_MAX_ADDED = 8;
 export const LIVE_MAX_SETS_PER_EXERCISE = 20;
@@ -116,6 +118,11 @@ export const LiveSnapshot = z.strictObject({
         added: z.literal(true).optional(),
         skipped: z.literal(true).optional(),
         notSetUp: z.literal(true).optional(),
+        /**
+         * supersets.md §4 (#956): the same number for the lifts paired in this session, 1–11 (22
+         * exercises, paired). Sent only with app-config `supersets`; absent is not grouped.
+         */
+        group: z.int().min(1).max(LIVE_MAX_GROUPS).optional(),
       })
     )
     .max(LIVE_MAX_EXERCISES),
@@ -228,7 +235,7 @@ export interface Projection {
 /**
  * The server's view of the session (§5): the snapshot's queue with the pending commands applied in
  * order. `set_done` takes its set out of the queue; `do_later` moves every queued set of the first
- * entry's exercise to the end; `undo` puts the set the reverted command ticked back at the front.
+ * entry's exercise to the end, and with supersets.md §4 every queued set of its group (in order); `undo` puts the set the reverted command ticked back at the front.
  * `ticked` maps a `set_done` command's clientId to its set, for undos of commands the phone already
  * applied (and so no longer pending). Pure: the inputs are never changed.
  *
@@ -255,8 +262,11 @@ export function projectLive(
       if (at >= 0) queue.splice(at, 1);
       sets.set(c.clientId, c.expectedSet);
     } else if (c.kind === 'do_later' && queue.length > 0) {
+      // supersets.md §4: a grouped lift takes its group's queued sets along (a finished partner has none)
       const lift = queue[0].exerciseId;
-      queue = [...queue.filter((r) => r.exerciseId !== lift), ...queue.filter((r) => r.exerciseId === lift)];
+      const group = (snapshot.exercises ?? []).find((e) => e.exerciseId === lift)?.group;
+      const moved = new Set(group === undefined ? [lift] : (snapshot.exercises ?? []).filter((e) => e.group === group).map((e) => e.exerciseId));
+      queue = [...queue.filter((r) => !moved.has(r.exerciseId)), ...queue.filter((r) => moved.has(r.exerciseId))];
     } else if (c.kind === 'skip_lift' && c.expectedExercise) {
       queue = queue.filter((r) => r.exerciseId !== c.expectedExercise);
       others.set(c.clientId, c);
@@ -299,14 +309,17 @@ export type Implausible = 'tenfold' | 'weight_far' | 'reps_range';
  * spoken 0 against a weighted plan is `weight_far` (more likely misheard than a real set; QA 3). A
  * planned weight of 0 (body weight) checks reps only. Both weights are in the same unit: the caller
  * converts a spoken weight to the plan's unit first.
+ *
+ * #1033: a set tagged `drop` is lighter by design, so a weight below the plan isn't `weight_far`. A
+ * tenfold slip, a 0, a heavier "drop" and the reps are still checked.
  */
-export function implausibleSet(input: { reps: number; weight: number; plannedWeight: number }): Implausible | null {
-  const { reps, weight, plannedWeight: planned } = input;
+export function implausibleSet(input: { reps: number; weight: number; plannedWeight: number; drop?: boolean }): Implausible | null {
+  const { reps, weight, plannedWeight: planned, drop = false } = input;
   if (planned > 0 && weight <= 0) return 'weight_far';
   if (planned > 0 && weight > 0) {
     const near = (a: number, b: number) => Math.abs(a - b) <= 0.05 * b;
     if (near(weight * 10, planned) || near(weight, planned * 10)) return 'tenfold';
-    if (Math.abs(weight - planned) >= 0.25 * planned) return 'weight_far';
+    if (Math.abs(weight - planned) >= 0.25 * planned && !(drop && weight < planned)) return 'weight_far';
   }
   if (reps < 1 || reps > 30) return 'reps_range';
   return null;

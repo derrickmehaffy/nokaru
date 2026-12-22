@@ -98,12 +98,18 @@ export const daysAtTarget = (days: readonly BarDay[], target: number): number =>
 
 /**
  * Days at the target in a row, ending today if today is already there, else ending yesterday
- * (today is still going, so it never breaks a streak).
+ * (today is still going, so it never breaks a streak). A `skipped` day (a planned break,
+ * pauses.md §3c) neither counts nor breaks it: the run steps over it.
  */
-export function streak(valueOf: (date: string) => number | null, target: number, today: string, start: string): number {
-  let d = (valueOf(today) ?? 0) >= target ? today : addDays(today, -1);
+export function streak(valueOf: (date: string) => number | null, target: number, today: string, start: string, skipped: (date: string) => boolean = () => false): number {
+  let d = (valueOf(today) ?? 0) >= target || skipped(today) ? today : addDays(today, -1);
   let n = 0;
-  while (d >= start && (valueOf(d) ?? 0) >= target) {
+  while (d >= start) {
+    if (skipped(d)) {
+      d = addDays(d, -1);
+      continue;
+    }
+    if ((valueOf(d) ?? 0) < target) break;
     n++;
     d = addDays(d, -1);
   }

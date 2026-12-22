@@ -35,6 +35,8 @@ export const ImportSession = WorkoutSessionInput.extend({
   gymId: z.null().optional(),
   repeatOf: z.null().optional(),
   routineId: z.null().optional(),
+  // supersets.md §3 (QA 3 on #1061): an import carries no groups, so none can skip the done-set check
+  supersets: z.null().optional(),
   routineName: z.null().optional(),
   planId: z.null().optional(),
   planDay: z.null().optional(),

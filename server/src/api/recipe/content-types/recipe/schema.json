@@ -18,6 +18,9 @@
     "servings": { "type": "decimal", "min": 0, "required": true, "columnType": { "type": "decimal", "args": [6, 2] } },
     "caloriesPerServing": { "type": "integer", "min": 1, "required": true },
     "proteinPerServing": { "type": "decimal", "min": 0, "required": true, "columnType": { "type": "decimal", "args": [6, 1] } },
-    "tags": { "type": "json" }
+    "tags": { "type": "json" },
+    "equipment": { "type": "json" },
+    "keepsDays": { "type": "integer", "min": 0, "max": 7 },
+    "freezes": { "type": "boolean" }
   }
 }

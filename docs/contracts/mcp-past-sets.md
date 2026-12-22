@@ -115,6 +115,11 @@ before the cutoff. A test runs the migration after an edit and checks nothing ch
   - The reference weight is the nearest other set of the same kind in that exercise in the same
     session (the set above, else the one below), converted to the sent unit. With none, only the
     reps are checked.
+  - **A drop set** (#1033): a working set tagged `drop` (sent, or already stored on an update) is
+    lighter by design, so a weight below the reference isn't asked about. A tenfold slip, a 0, a
+    "drop" heavier than the reference, and the reps are still checked.
+  - **A drop set is never the reference** (QA 3 on #1045): the reference skips drop-tagged sets,
+    so the sets after a drop set are still checked against the working weight.
 - **Remove:** always asks first.
 - **The answer:** `status: "needs_confirmation"`, a `say` that names the set and the numbers, and
   nothing written. Then the caller calls again with `confirm: true` and a new `clientId`.

@@ -123,6 +123,9 @@
       "type": "enumeration",
       "enum": ["strong", "hevy"]
     },
+    "supersets": {
+      "type": "json"
+    },
     "importedAt": {
       "type": "datetime",
       "private": true

@@ -12,24 +12,34 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, caption, fonts } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
-import { dismissWelcomeBack, lastLoggedDay, LOGGED_TABLES, welcomeBackDue, welcomeBackSeen } from './comingBack';
+import { livePauses } from '@/features/pauses/data';
+import { breakInGap, dismissWelcomeBack, lastLoggedDay, LOGGED_TABLES, welcomeBackDue, welcomeBackSeen } from './comingBack';
 
 export const welcomeBackCopy = {
   // App copy, new for sign-off (coming-back.md A1's wording)
   title: 'Welcome back.',
+  // App copy, new for sign-off (pauses.md §3c): after a planned break, in place of the title
+  titleAfterBreak: 'Welcome back from your break.',
   sub: 'Pick up wherever suits you.',
   weight: 'Log today’s weight',
   gym: 'See what’s next at the gym',
   dismiss: 'Hide this',
 } as const;
 
-/** The gap's last logged day while the card is due, else null. Live: a log anywhere ends it. */
-export function useWelcomeBack(db: Db, today: string): { lastLogged: string; dismiss: () => void } | null {
+/**
+ * The gap's last logged day while the card is due, else null. Live: a log anywhere ends it. A
+ * planned break (pauses.md §3c): none while it runs, and the "from your break" card after it.
+ */
+export function useWelcomeBack(db: Db, today: string): { lastLogged: string; afterBreak: boolean; dismiss: () => void } | null {
   const lastLogged = useLive(() => lastLoggedDay(db, today), [db, today], LOGGED_TABLES);
+  const breaks = useLive(() => livePauses(db), [db], ['pauses']);
   const [seen, setSeen] = useState(welcomeBackSeen);
   if (!welcomeBackDue({ today, lastLogged, seen })) return null;
+  const brk = breakInGap(breaks, lastLogged!, today);
+  if (brk === 'during') return null;
   return {
     lastLogged: lastLogged!,
+    afterBreak: brk === 'after',
     dismiss: () => {
       dismissWelcomeBack(lastLogged!);
       setSeen(lastLogged);
@@ -37,7 +47,7 @@ export function useWelcomeBack(db: Db, today: string): { lastLogged: string; dis
   };
 }
 
-export function WelcomeBackCard({ onWeigh, onGym, onDismiss }: { onWeigh: () => void; onGym: () => void; onDismiss: () => void }) {
+export function WelcomeBackCard({ onWeigh, onGym, onDismiss, afterBreak = false }: { onWeigh: () => void; onGym: () => void; onDismiss: () => void; afterBreak?: boolean }) {
   const { t } = useTheme();
   const action = (testID: string, icon: string, title: string, onPress: () => void) => (
     <Pressable
@@ -55,7 +65,7 @@ export function WelcomeBackCard({ onWeigh, onGym, onDismiss }: { onWeigh: () => 
     <View testID="welcome-back" style={[styles.card, { backgroundColor: t.surface }]}>
       <View style={styles.head}>
         <View accessible accessibilityRole="header" style={{ flex: 1, gap: 2 }}>
-          <Text style={[body, { color: t.text, fontFamily: fonts.body600 }]}>{welcomeBackCopy.title}</Text>
+          <Text style={[body, { color: t.text, fontFamily: fonts.body600 }]}>{afterBreak ? welcomeBackCopy.titleAfterBreak : welcomeBackCopy.title}</Text>
           <Text style={[caption, { color: t.muted }]}>{welcomeBackCopy.sub}</Text>
         </View>
         <Pressable testID="welcome-back-dismiss" accessibilityRole="button" accessibilityLabel={welcomeBackCopy.dismiss} hitSlop={8} onPress={onDismiss} style={styles.close}>

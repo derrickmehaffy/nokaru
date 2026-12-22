@@ -216,7 +216,7 @@ describe('goalDateRange', () => {
 });
 
 describe('weighInsSince', () => {
-  it('reads one weigh-in per date in the range (the later one), and the 90-day window uses it', async () => {
+  it('reads one weigh-in per date in the range (the shared pick: both manual, the earlier), and the 90-day window uses it (#1036)', async () => {
     setClock(() => Date.parse('2026-11-28T18:00:00Z'));
     const db = createDb('memory');
     let n = 0;
@@ -233,9 +233,9 @@ describe('weighInsSince', () => {
     await weigh('2026-12-01', 68, '07:00'); // after the range
     expect(weighInsSince(db, '2026-01-01', '2026-11-28')).toEqual([
       { localDate: '2026-01-05', weightKg: 71 },
-      { localDate: '2026-11-27', weightKg: 69.2 },
+      { localDate: '2026-11-27', weightKg: 69.5 },
     ]);
-    expect(weighInWindow(db, '2026-11-28')).toEqual([{ localDate: '2026-11-27', weightKg: 69.2 }]);
+    expect(weighInWindow(db, '2026-11-28')).toEqual([{ localDate: '2026-11-27', weightKg: 69.5 }]);
     setClock(null);
   });
 });

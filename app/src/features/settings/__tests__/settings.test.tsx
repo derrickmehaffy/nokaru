@@ -207,6 +207,7 @@ function seedEverything(db: Db) {
   db.run(sql`insert into body_measurements (clientId, updatedAt, localDate, measuredAt, waistCm) values ('b1', ${NOW}, '2026-11-28', ${NOW}, 96.5)`);
   db.run(sql`insert into kept_lifts (clientId, updatedAt, exerciseId, addedAt) values ('k1', ${NOW}, 'lift-x', ${NOW})`);
   db.run(sql`insert into training_plans (clientId, updatedAt, name, source, weeks, days, lighterWeeks, weekSets, active, revision) values ('t1', ${NOW}, 'Example plan', 'scratch', 4, '[]', '[]', '[]', 1, 1)`);
+  db.run(sql`insert into pauses (clientId, updatedAt, fromDate, toDate) values ('p1', ${NOW}, '2026-03-10', '2026-03-16')`);
   // P10 PR B: a progress photo's row (local only); its file goes with the wipe too
   db.run(sql`insert into body_photos (localDate, pose, file) values ('2026-11-28', 'front', ${'a'.repeat(32) + '.jpg'})`);
   enqueueOne(db);
@@ -546,7 +547,7 @@ describe('server switch', () => {
     Storage.setItemSync(USER_ID_KEY, 'sam1');
     Storage.setItemSync(START_SEEDED_KEY, 'sam1');
     const tables = userTables(mockDb);
-    expect(tables).toEqual(expect.arrayContaining(['meal_entries', 'weight_entries', 'saved_meals', 'day_offs', 'sync_state', 'outbox', 'workout_sessions', 'rekey_map', 'incline_feedback', 'check_ins', 'daily_steps', 'water_entries', 'my_foods', 'activity_sessions', 'user_recipes', 'sleep_nights', 'body_measurements', 'body_photos', 'kept_lifts', 'training_plans']));
+    expect(tables).toEqual(expect.arrayContaining(['meal_entries', 'weight_entries', 'saved_meals', 'day_offs', 'sync_state', 'outbox', 'workout_sessions', 'rekey_map', 'incline_feedback', 'check_ins', 'daily_steps', 'water_entries', 'my_foods', 'activity_sessions', 'user_recipes', 'sleep_nights', 'body_measurements', 'body_photos', 'kept_lifts', 'training_plans', 'pauses']));
     for (const t of tables) expect(rowCount(mockDb, t)).toBeGreaterThan(0);
 
     await render(
