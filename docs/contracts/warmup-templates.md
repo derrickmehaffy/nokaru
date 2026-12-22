@@ -25,9 +25,17 @@ Shared schemas: `WarmupSet`, `WarmupTemplateInput`, `WarmupTemplate`.
 | Field | Type | Rules |
 |---|---|---|
 | `clientId` | uuid v4 | fixed at create |
-| `exerciseId` | string 1–64 | a lift the plan builder takes (`isPlanLift`, a closed set: the bundled library and the catalogue). Anything else is 400. Fixed at create (ignored on update) |
+| `exerciseId` | string 1–64 | a lift the plan builder takes (`isPlanLift`, a closed set: the bundled library and the catalogue) **and** loaded with external weight (`exerciseLoad(id) === 'external'`). Anything else is 400. Fixed at create (ignored on update) |
 | `sets` | array of 1–2 `WarmupSet` | the ramp, lightest first. See below |
 | `documentId`, `updatedAt`, `deletedAt` | server | as on every per-user type |
+
+**Only external-load lifts** (QA 3 on #1183). A template is a share of the working weight, and the
+app ramps by weight only for those: an assisted lift never gets warm-up sets (its weight is help, so
+a lighter "warm-up" would be harder; `warmupSync.ts`, as in [`plan-week-values.md`](plan-week-values.md)
+§2), and bodyweight and band lifts get the weightless "easy" warm-up, with no working weight to take a
+share of. So an assisted, bodyweight or band lift is 400 at `exerciseId`, and the server never stores
+a template the app can't apply. Widening this later is additive; narrowing it would mean tombstoning
+rows.
 
 **`WarmupSet`** is `{ pct, reps }`, and nothing else:
 
@@ -54,8 +62,10 @@ Shared schemas: `WarmupSet`, `WarmupTemplateInput`, `WarmupTemplate`.
   update to it).
 - **At most 200 live rows** per user (`MAX_WARMUP_TEMPLATES`). The next create, or a revive, is
   **400** with `error.details.code` `too_many_warmup_templates`. Tombstoned rows don't count, and
-  tombstones always work. With one live row per lift and 135 plan lifts today, the cap can't be
-  reached yet: it's a guard for a growing catalogue, and its tests fill rows straight into the table.
+  tombstones always work. With one live row per lift and 99 external-load plan lifts today, the cap can't be
+  reached yet: it's a guard for a growing catalogue. Its tests fill rows straight into the table, each
+  with its own placeholder id that needn't pass the lift rules, so the next real create meets the cap,
+  not a 409.
 - **Both checks and the write are one step under the owner's lock** (`owner-lock.ts`), as for kept
   lifts, so parallel creates can't pass the checks together. A row whose owner can't be found is
   refused (fail closed). Tests on SQLite and Postgres:
@@ -79,8 +89,10 @@ Shared schemas: `WarmupSet`, `WarmupTemplateInput`, `WarmupTemplate`.
   appear in `error.details` values.
 - **Connector:** no change in this build. Templates aren't read or written by any tool, and parity
   is a later item.
-- **Privacy:** it's new user data, though only lift ids and small numbers. Site writes the privacy
-  line ("warm-up ramps you saved for a lift"), and the app release waits until it's live.
+- **Privacy:** it's new user data, though only lift ids and small numbers. Site's privacy line
+  (#1182) reads "your saved warm-up for a lift if you save one (up to two sets, each a percentage of
+  your working weight and a number of reps)", and this contract stays within it: at most 2 sets of
+  `{ pct, reps }`, strict, no other field. The app release waits until the line is live.
 
 ## 3. App switch
 
@@ -96,7 +108,7 @@ that it never calls `/api/warmup-templates`. Older apps ignore it.
 2. **Older apps** never call `/api/warmup-templates` and never read the flag.
 3. **Offline:** templates sit in the outbox. A 409 `already_exists` is adopted by the outbox. Two
    offline phones passing the cap together are handled app-side (the 400 drops the op).
-4. **Abuse:** owner-only, at most 200 live rows, one per lift, `isPlanLift` ids only, at most 2 sets
+4. **Abuse:** owner-only, at most 200 live rows, one per lift, external-load `isPlanLift` ids only, at most 2 sets
    of small integers, strict keys, checked under the owner's lock. No free text is stored.
 5. **Privacy:** lift ids and percentages. Exported and deleted with the account, never logged, not
    on the connector.
@@ -109,11 +121,12 @@ that it never calls `/api/warmup-templates`. Older apps ignore it.
    - 400 at the field for: an empty array, 3 sets, `pct` 15, 100, 52 or 50.5, `reps` 0, 21 or 2.5,
      equal or falling `pct`, a missing `reps`, and an extra key in a set;
    - a `PUT` replaces `sets` whole, and one without `sets` keeps it.
-3. **`exerciseId`:** a library lift and a catalogue lift are accepted; an id outside `isPlanLift` is
-   400 naming the field only; it's ignored on update.
+3. **`exerciseId`:** an external-load library lift and catalogue lift are accepted; an id outside
+   `isPlanLift`, an assisted lift (`assisted-pullup`), a bodyweight lift and a band lift are 400
+   naming the field only; it's ignored on update.
 4. **Live rows:** a second live row for one lift, and a revive onto a live lift, are 409
    `already_exists` with its details; after a tombstone the lift is free again.
-5. **The cap:** 200 live rows accepted; the 201st and a revive past 200 are
+5. **The cap** (filler rows with distinct placeholder ids): 200 live rows accepted; the 201st and a revive past 200 are
    `too_many_warmup_templates`; a tombstone at 200 works.
 6. **Races:** the two tests in §2, on SQLite and Postgres.
 7. **Export and deletion** include the type (the per-user registry test).
