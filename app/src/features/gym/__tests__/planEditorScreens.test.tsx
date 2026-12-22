@@ -7,6 +7,7 @@
 import { Stack } from 'expo-router';
 import { fireEvent, renderRouter, screen, waitFor, within } from 'expo-router/testing-library';
 import { PLAN_TEMPLATES, type PlanDay } from '@nokaru/shared';
+import { Keyboard } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import DayRoute from '@/app/settings/plan-edit-day';
@@ -330,5 +331,34 @@ describe('the start-weight pad (QA 2 on #1176)', () => {
     expect(start()).toEqual({ weight: 2000, unit: 'lb' });
     await fireEvent.press(within(pad).getByTestId('pad-key-del'));
     expect(screen.queryByTestId('number-pad-max')).toBeNull();
+  });
+});
+
+describe('the day editor’s sheets (QA 2 on #1177)', () => {
+  it('the lift sheet, its pad and the picker are placed against the screen, never inside the scrolled day', async () => {
+    usePlanEditor.getState().open(setName(addLift(blankDraft('Day A'), 'day-1', 'barbell-deadlift'), 'Example plan'));
+    await renderRouter(routes, { initialUrl: '/settings/plan-edit-day?key=day-1' });
+    const key = usePlanEditor.getState().draft!.days[0]!.lifts[0]!.key;
+    const body = await screen.findByTestId('plan-day-body');
+    await fireEvent.press(screen.getByTestId(`plan-day-lift-${key}-edit`));
+    expect(screen.getByTestId('plan-lift-standin')).toBeTruthy();
+    expect(within(body).queryByTestId('plan-lift-standin')).toBeNull();
+    await fireEvent.press(screen.getByTestId('plan-lift-start'));
+    expect(screen.getByTestId('number-pad-standin')).toBeTruthy();
+    expect(within(body).queryByTestId('number-pad-standin')).toBeNull();
+  });
+
+  it('picking a lift closes the search keyboard', async () => {
+    const dismiss = jest.spyOn(Keyboard, 'dismiss');
+    usePlanEditor.getState().open(blankDraft('Day A'));
+    await renderRouter(routes, { initialUrl: '/settings/plan-edit-day?key=day-1' });
+    const body = await screen.findByTestId('plan-day-body');
+    await fireEvent.press(screen.getByTestId('plan-day-add'));
+    expect(screen.getByTestId('lift-picker-standin')).toBeTruthy();
+    expect(within(body).queryByTestId('lift-picker-standin')).toBeNull();
+    await fireEvent.changeText(await screen.findByTestId('picker-search'), 'deadlift barbell');
+    await fireEvent.press(screen.getByTestId('picker-lift-barbell-deadlift'));
+    expect(dismiss).toHaveBeenCalled();
+    dismiss.mockRestore();
   });
 });
