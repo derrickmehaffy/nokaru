@@ -5,9 +5,10 @@
  * shown with the shared `formatWeight`, which rounds back to one decimal. Every tenth of
  * a pound survives that round trip exactly (see the property test).
  */
-import { emaTrend, kgToLb, lbToKg, localDateOf, type Units } from '@nokaru/shared';
+import { dailyWeighIns, emaTrend, kgToLb, lbToKg, localDateOf, type Units } from '@nokaru/shared';
 
-import { weightFigure, weightText } from '@/units/weight';
+import type { UnitPrefs } from '@/units/display';
+import { weightFigure, weightSpoken, weightText } from '@/units/weight';
 import Storage from 'expo-sqlite/kv-store';
 
 import { readStoredUserId, START_SEEDED_KEY } from '@/auth/accountGuard';
@@ -67,6 +68,32 @@ export async function logWeight(
   // A scale's weigh-in for the same moment came in from Health Connect: the typed one wins (P3)
   await dropImportedTwins(db, { at: p.at, weightKg: p.weightKg, clientId });
   return clientId;
+}
+
+/**
+ * What Progress says after a save (#1136): it's saved, and on a day that already had a weigh-in,
+ * which one counts. The day's weigh-in is the shared pick (weight-trend.md A2, unchanged): a typed
+ * one beats a Health Connect import, then the earliest. `day` is every live weigh-in of the saved
+ * one's date, the saved one included; `savedAt` is its measuredAt.
+ */
+export function savedWeighInLine(
+  day: readonly { weightKg: number; measuredAt: string; manual: boolean }[],
+  savedAt: string,
+  prefs: UnitPrefs,
+): { text: string; spoken: string } {
+  const saved = day.find((w) => w.measuredAt === savedAt);
+  const pick = dailyWeighIns(day.map((w) => ({ ...w, localDate: 'day' })))[0];
+  if (!saved || !pick) return { text: 'Saved.', spoken: 'Saved.' };
+  const head = { text: `Saved ${weightText(saved.weightKg, prefs)}.`, spoken: `Saved ${weightSpoken(saved.weightKg, prefs)}.` };
+  if (day.length < 2) return head;
+  if (pick.measuredAt === savedAt) {
+    const tail = " It counts as today's weigh-in.";
+    return { text: head.text + tail, spoken: head.spoken + tail };
+  }
+  return {
+    text: `${head.text} Today's weigh-in stays ${weightText(pick.weightKg, prefs)}, the first one you logged.`,
+    spoken: `${head.spoken} Today's weigh-in stays ${weightSpoken(pick.weightKg, prefs)}, the first one you logged.`,
+  };
 }
 
 export interface TrendSummary {

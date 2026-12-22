@@ -65,6 +65,7 @@ import { Row, Section, SettingsScreen, Sheet } from './ui';
 import { StepsTargetSheet, stepsTargetCopy } from './StepsTargetSheet';
 import { TimeZoneSheet, timeZoneCopy } from './TimeZoneSheet';
 import { deviceTimeZone } from '@/setup/profile';
+import { RateSetsRow } from '@/features/gym/RateSetsRow';
 
 const THEMES: { value: ThemePreference; label: string; icon: string }[] = [
   { value: 'dark', label: 'Dark', icon: 'dark_mode' },
@@ -553,6 +554,7 @@ export function SettingsHome({ section }: { section?: SettingsSection } = {}) {
         <BodyFigureRow />
         <MusicButtonsRow />
         <TickVibrateRow />
+        <RateSetsRow />
         {/* How you check in at the gym ("Check in: key fob" on Move): a gym display choice, not a notification */}
         <CheckInReminderRow />
         {/* A pointer to Claude access, where Gym write turns voice logging on (settings audit 2026-12-17, E) */}

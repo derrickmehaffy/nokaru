@@ -50,7 +50,7 @@ describe('the profile answer and PATCH (§2)', () => {
 
   it('two PATCHes to different keys at the same moment both land', async () => {
     const u = await seedUser('Par Parallel');
-    const keys = [{ showBothUnits: true }, { gymDayLayout: 'swipe' }, { warmupSets: 'off' }, { musicButtons: true }, { checkInLine: true }, { tickVibrate: false }];
+    const keys = [{ showBothUnits: true }, { gymDayLayout: 'swipe' }, { warmupSets: 'off' }, { musicButtons: true }, { checkInLine: true }, { tickVibrate: false }, { rateSets: true }];
     const answers = await Promise.all(keys.map((p) => patch(u, { preferences: p })));
     for (const a of answers) expect(a.status).toBe(200);
     expect(await me(u)).toMatchObject({ preferences: Object.assign({}, ...keys) });
