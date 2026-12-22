@@ -38,3 +38,11 @@ it('the left-today widget is reconfigurable and redrawn every 30 minutes (a stal
   expect(WIDGET.updatePeriodMillis).toBe(0);
   expect(WIDGET.widgetFeatures).toBeUndefined();
 });
+
+it('each widget has its own picker preview, and the file exists (QA 2 on #1022)', () => {
+  const fs = require('fs');
+  const path = require('path');
+  expect(LEFT_WIDGET.previewImage).toBe('./assets/widget-lefttoday-preview.png');
+  expect(LEFT_WIDGET.previewImage).not.toBe(WIDGET.previewImage);
+  for (const w of [WIDGET, LEFT_WIDGET]) expect(fs.existsSync(path.join(__dirname, '../..', w.previewImage))).toBe(true);
+});

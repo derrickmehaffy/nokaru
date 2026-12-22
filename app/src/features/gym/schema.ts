@@ -3,7 +3,7 @@
  * Same common sync columns as every other per-user table (src/data/schema.ts).
  */
 import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
-import type { ActivityEnrichment, CardioBlock, WorkoutSet as SharedWorkoutSet } from '@nokaru/shared';
+import type { ActivityEnrichment, CardioBlock, SessionSuperset, WorkoutSet as SharedWorkoutSet } from '@nokaru/shared';
 
 /** Validation is the shared contract schema (docs/contracts/gym.md); no local copy. */
 export { WorkoutSessionInput } from '@nokaru/shared';
@@ -83,6 +83,20 @@ export const workoutSessions = sqliteTable(
     planDay: text('planDay'),
     planRevision: integer('planRevision'),
     planWeekNo: integer('planWeekNo'),
+    /**
+     * supersets.md §3 (#956): the lifts done paired this session, each group 2–3 sets' `exerciseId`s
+     * (never a swapId). Null or absent: none. Sent and requested only while the server announces
+     * `supersets` (sync.ts FLAGGED_FIELDS); a write without it keeps the stored groups (omit-keeps).
+     */
+    supersets: text('supersets', { mode: 'json' }).$type<SessionSuperset[]>(),
+    /**
+     * #955 (gym.md "Imported sessions"): 'strong' or 'hevy' when the session came from another app's
+     * export, else null. Written once by the import (the bulk endpoint), never sent by sync (the
+     * server refuses it on an ordinary write); requested only while the server announces `liftImport`.
+     * An import never moves the plan or the sequence, never goes to Health Connect, and is never
+     * celebrated.
+     */
+    importedFrom: text('importedFrom').$type<'strong' | 'hevy'>(),
   },
   (t) => [
     index('workout_sessions_sequenceNo_idx').on(t.sequenceNo),

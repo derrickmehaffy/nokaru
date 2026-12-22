@@ -149,6 +149,7 @@ import { PlanPreview } from './PlanPreview';
 import { emptyBarWeight, weightBasisCardText, weightBasisOf, weightBasisText } from './weightBasis';
 import { liftAsExercise, liftInfo, liftName, rirFor, SLOT_EXERCISES, swapInfo, type ExerciseInfo, type SlotId } from './library';
 import { dayExercises, planHintOpts, planRestSeconds } from './planDraft';
+import { groupOf, groupRestSec, groupStep, liftRestSec, pairPartner, pairWithNext, unpair } from './supersets';
 import { notHere, pickBusy, skipForSession, swapTo, swapToCatalogue } from './swap';
 import { SwapSheet, type SwapReason } from './SwapSheet';
 import { LiftPickerSheet } from './LiftPickerSheet';
@@ -1321,8 +1322,26 @@ function GymDay({
       const after = { afterSlot: e.slot, afterIndex: slotOrder(draftRef.current).indexOf(e.slot) };
       // A warm-up's rest is shorter: 45 s after warm-up 1, 60 s after the ramp (warmup.ts).
       // A custom plan's lift rests its own time (planRestSeconds); the built-in plan's is 90 s.
-      const seconds = cur.warmup ? warmupRestSeconds(cur.step === 2 ? 2 : 1) : planRestSeconds(draftRef.current, e.slot);
-      startRest(nextLabelAfter(draftRef.current, after.afterSlot, after.afterIndex), after, seconds);
+      // A superset's working set: the group's rest between lifts or after a round (supersets.md §2);
+      // none between (0 s): no timer, the partner's card is current at once
+      const grouped = cur.warmup ? undefined : groupRestSec(draftRef.current, e.slot);
+      const seconds = cur.warmup ? warmupRestSeconds(cur.step === 2 ? 2 : 1) : (grouped ?? planRestSeconds(draftRef.current, e.slot));
+      if (grouped !== 0) startRest(nextLabelAfter(draftRef.current, after.afterSlot, after.afterIndex), after, seconds);
+      else if (draftRef.current.rest) {
+        // None between (0 s): the partner is next now, so a rest still running (a warm-up's, or the
+        // round's) ends here, as the notification's action does (restAction)
+        restEnded();
+        update((d) => ({ ...d, rest: null }));
+      }
+      // Swipe: a superset's next lift is another page, so the page moves to it (a tap's tick, never voice's)
+      const step = grouped === undefined ? null : groupStep(draftRef.current, e.slot);
+      if (swipeOn && step?.next && step.next !== e.slot && Object.prototype.hasOwnProperty.call(draftRef.current.exercises, step.next)) {
+        // goTo's steps (it's declared with the pages, below)
+        setSwipeFocus((n) => n + 1);
+        setSwipePage({ kind: 'slot', slot: step.next as SlotId });
+        setPick(step.next as SlotId);
+        setAddedPick(null);
+      }
     }
   };
 
@@ -1607,6 +1626,23 @@ function GymDay({
     laterAndMove(slot, true);
   };
   const moreName = moreFor ? slotName(draft, moreFor.slot) : '';
+  // Supersets (supersets.md §3): pair with the next lift, or unpair, for this session only
+  const supersetsOn = useAppConfig((s) => s.supersets);
+  const morePartner = supersetsOn && moreFor ? pairPartner(draft, moreFor.slot) : null;
+  const morePaired = supersetsOn && moreFor ? groupOf(draft, moreFor.slot) : null;
+  const pairedName = (g: { lifts: string[] }, key: string) =>
+    g.lifts
+      .filter((k) => k !== key)
+      .map((k) => slotName(draft, k as SlotId))
+      .join(copy['lift.paired.and']);
+  const morePair = (slot: SlotId) => {
+    closeMore();
+    update((d) => pairWithNext(d, slot, (k) => liftRestSec(d, k)));
+  };
+  const moreUnpair = (slot: SlotId) => {
+    closeMore();
+    update((d) => unpair(d, slot));
+  };
   // The open card's ⋯: the screen reader's focus goes back to it when its menu or swap sheet closes.
   const moreButton = useRef<ComponentRef<typeof View>>(null);
 
@@ -1787,6 +1823,21 @@ function GymDay({
     lighterChanges: draft.localDate === today && lighterChanges(draft),
     startLight: holdsIncrease(readiness) || draft.holdIncrease === true,
   });
+  // Supersets (supersets.md §3): a "Superset: A and B" line before a group's first lift in the list.
+  // A line of its own, never a wrapper, so every row stays a direct child of the list.
+  const supersetLine = (slot: SlotId): ReactElement | null => {
+    if (!supersetsOn) return null;
+    const g = groupOf(draft, slot);
+    if (!g) return null;
+    const shown = order.filter((s) => g.lifts.includes(s) && possibleSlots(draft).includes(s));
+    if (shown[0] !== slot || shown.length < 2) return null;
+    const names = shown.map((s) => slotName(draft, s));
+    return (
+      <Muted key={`superset-${slot}`} testID={`superset-${slot}`}>
+        {fmt('lift.superset', { lifts: names.join(copy['lift.paired.and']) })}
+      </Muted>
+    );
+  };
   const recoveryLine = recoveryShown ? (
     <RecoveryLine
       key="recovery-line"
@@ -1955,6 +2006,8 @@ function GymDay({
   const cardIdx = expanded ? DAY.findIndex((x) => x.slot === expanded) : -1;
   const cardEx = cardIdx >= 0 ? DAY[cardIdx] : null;
   const cardVariant = cardEx ? (draft.exercises[cardEx.slot].exercise ?? cardEx.id) : null;
+  const cardGroup = cardEx && supersetsOn ? groupOf(draft, cardEx.slot) : null;
+  const cardPaired = cardEx && cardGroup ? pairedName(cardGroup, cardEx.slot) : null;
   const card =
     cardEx && cardVariant ? (
       <MachineCard
@@ -1982,6 +2035,7 @@ function GymDay({
         platesRef={platesButton}
         last={last[cardVariant]}
         atGym={otherGymWords(db, lastAt[cardVariant])}
+        pairedWith={cardPaired}
         holdIncrease={draft.holdIncrease === true}
         suggested={draft.suggested === true}
         onWeightText={(text) => patchExercise(cardEx.slot, (x) => ({ ...x, weightText: text }))}
@@ -2263,6 +2317,7 @@ function GymDay({
     setFor && setSlot && setIdx >= 0 ? (
       <SetWeightSheet
         machine={slotName(draft, setFor.slot)}
+        assisted={exerciseLoad(variantOfSet(setSlot, setIdx) ?? setSlot.exercise ?? setFor.slot) === 'assisted'}
         n={setFor.setIndex}
         weight={setWeight(setSlot, setIdx)}
         unit={setSlot.unit}
@@ -2610,9 +2665,10 @@ function GymDay({
               {gymSection}
               {warmupRow}
               {recoveryLine}
-              {order.map((slot) => {
+              {order.flatMap((slot) => {
                 const exIdx = DAY.findIndex((x) => x.slot === slot);
-                return skippedRow(exIdx) ?? exerciseRow(exIdx, slot === expanded);
+                const skipped = skippedRow(exIdx);
+                return skipped ? [skipped] : [supersetLine(slot), exerciseRow(exIdx, slot === expanded)];
               })}
               {addedList.map((a) => addedRow(a, a.id === openAddedId))}
               {notSetUpList.map((a) => notSetUpRow(a))}
@@ -2665,8 +2721,9 @@ function GymDay({
                 // Task QW: the finished lifts fold into one row above the open card.
                 if (folded.includes(slot)) return slot === foldAt ? [foldBlock] : [];
                 // Task ONEPAGE: the "Up next" line under the open card.
-                if (slot === expanded) return [...(slot === foldAt ? [foldBlock] : []), card, ...(upNext ? [upNext] : [])];
-                return pageOnly ? [] : [exerciseRow(exIdx)];
+                const line = supersetLine(slot);
+                if (slot === expanded) return [...(slot === foldAt ? [foldBlock] : []), ...(line ? [line] : []), card, ...(upNext ? [upNext] : [])];
+                return pageOnly ? [] : [...(line ? [line] : []), exerciseRow(exIdx)];
               })}
               {/* Added lifts (lift library), in the order added, then "Add a lift" */}
               {addedList.flatMap((a) => (a.id === openAddedId ? [addedCard, ...(upNext ? [upNext] : [])] : pageOnly ? [] : [addedRow(a)]))}
@@ -2898,6 +2955,24 @@ function GymDay({
               hint={fmt('lift.more.later.a11y.hint', { machine: moreName })}
               onPress={() => moreLater(moreFor.slot)}
             />
+            {morePartner !== null ? (
+              <MenuItem
+                testID={`more-pair-${moreFor.slot}`}
+                icon="link"
+                text={copy['lift.more.pair']}
+                hint={fmt('lift.more.pair.a11y.hint', { partner: slotName(draft, morePartner as SlotId) })}
+                onPress={() => morePair(moreFor.slot)}
+              />
+            ) : null}
+            {morePaired !== null ? (
+              <MenuItem
+                testID={`more-unpair-${moreFor.slot}`}
+                icon="link_off"
+                text={copy['lift.more.unpair']}
+                hint={fmt('lift.more.unpair.a11y.hint', { partner: pairedName(morePaired, moreFor.slot) })}
+                onPress={() => moreUnpair(moreFor.slot)}
+              />
+            ) : null}
             <GymButton testID={`more-close-${moreFor.slot}`} label={copy['lift.more.close']} onPress={closeMore} />
           </View>
         ) : null}
@@ -4136,6 +4211,7 @@ function MachineCard({
   setupSeen: seen,
   last,
   atGym,
+  pairedWith = null,
   holdIncrease = false,
   suggested = false,
   onWeightText,
@@ -4256,6 +4332,8 @@ function MachineCard({
   last: LastWeight | undefined;
   /** Last time's sets are from another gym: its words for "at {gym}". */
   atGym: string | null;
+  /** The lifts it's paired with this session (supersets), by name: "Paired with …". */
+  pairedWith?: string | null;
   /** The session holds increases (GymDraft.holdIncrease): an increase hint says why the weight stayed. */
   holdIncrease?: boolean;
   /** The draft pre-filled the suggestion (GymDraft.suggested): an increase or back-off line explains today's weight. */
@@ -4362,13 +4440,15 @@ function MachineCard({
   // A plate-loaded lift above 1×: "plates only, not the sled" no longer fits beside the 56 dp field with
   // the label and Plates (QA 2 on #816), so it takes its own full-width line under the row
   const basisOwnLine = !!onOpenPlates && !!basis && fontScale > 1;
+  // An assisted lift's number is the help (#1125)
+  const weightKey = load === 'assisted' ? 'lift.weight.assist' : 'lift.weight';
   const weightLabel = (
     <Text
       testID={`weight-label-${e.id}`}
-      accessibilityLabel={fmt('lift.weight', { unit: spokenUnit(draft.unit) }) + (basis ? `, ${basis}` : '')}
+      accessibilityLabel={fmt(weightKey, { unit: spokenUnit(draft.unit) }) + (basis ? `, ${basis}` : '')}
       style={[label, { color: t.muted }, onOpenPlates ? null : stacked ? { width: '100%' } : { flex: 1, minWidth: 48 }]}
     >
-      {fmt('lift.weight', { unit: draft.unit })}
+      {fmt(weightKey, { unit: draft.unit })}
       {basisLine && !onOpenPlates ? <Text>{'\n'}</Text> : null}
       {onOpenPlates ? null : basisLine}
     </Text>
@@ -4488,6 +4568,7 @@ function MachineCard({
           {firstTimeLine(variantId, (swap ?? e).repRange)}
         </Muted>
       )}
+      {pairedWith ? <Muted testID={`paired-${e.id}`}>{fmt('lift.paired', { partner: pairedWith })}</Muted> : null}
       {last ? (
         <Muted testID={`last-${e.id}`} accessibilityLabel={lastLine(last, variantId, atGym, true, lastForm)}>
           {lastLine(last, variantId, atGym, false, lastForm)}

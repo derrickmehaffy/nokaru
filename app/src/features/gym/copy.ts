@@ -104,6 +104,8 @@ export const copy = {
   'lift.set': 'Set {n}',
   'lift.warmupSet': 'Warm-up set',
   'lift.weight': 'Weight · {unit}',
+  // An assisted lift's number is the help (#1125): its field says so, in sight and spoken
+  'lift.weight.assist': 'Help · {unit}',
   // App copy, new for sign-off (owner decision 2026-12-16): what the weight number means, under it
   'weight.basis.per_dumbbell': 'per dumbbell',
   'weight.basis.dumbbell': 'dumbbell',
@@ -185,6 +187,13 @@ export const copy = {
   'lift.more.later': 'Do later',
   'lift.more.later.a11y.hint': "Moves {machine} to the end of today's list",
   'lift.more.close': 'Close menu',
+  'lift.more.pair': 'Pair with next lift',
+  'lift.more.pair.a11y.hint': 'Alternates sets with {partner}, for this session only',
+  'lift.more.unpair': 'Unpair',
+  'lift.more.unpair.a11y.hint': 'Stops alternating with {partner}. Done sets stay as they are',
+  'lift.paired': 'Paired with {partner}',
+  'lift.paired.and': ' and ',
+  'lift.superset': 'Superset: {lifts}',
   // Copy deck "Compact gym-day layout": the collapsed exercise rows ({weight} is the slot's
   // weight in its own unit). lift.row.next takes {setsWord} (deck: "{sets} sets"), so one set
   // reads "1 set".
@@ -837,8 +846,10 @@ export const copy = {
   'setWeight.sheet.title': '{machine} · Set {n}',
   // App copy, new for sign-off: the typed weight, spoken.
   'setWeight.sheet.field.a11y': 'Set {n} weight in {unit}',
+  'setWeight.sheet.field.assist.a11y': 'Set {n} help in {unit}',
   // App copy, new for sign-off
   'setWeight.sheet.note': "Changes this set only. The lift's weight stays {weight}.",
+  'setWeight.sheet.note.assist': "Changes this set only. The lift's help stays {weight}.",
   // App copy, new for sign-off (PM ruling 1: in the sheet, one tap).
   'setWeight.useAfter': 'Use for the sets after this',
   // App copy, new for sign-off
