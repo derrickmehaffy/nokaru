@@ -26,6 +26,7 @@ export const SHIPPED_FLAGS = [
   'liftLibrary',
   'liveCommands',
   'liveLiftUnit',
+  'liveRateSet',
   'liveVariant',
   'maintenanceGoal',
   'mcpRecipes',
