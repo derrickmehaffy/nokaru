@@ -3,7 +3,7 @@
  * pruned to done lifts, a stored draft's groups checked, plan-day groups and a repeat's. Synthetic data.
  */
 import { currentSlot, doLater, loadDraft, nextSlotAfter, slotOrder, saveDraft, toSessionInput, toggleSetDone, type GymDraft } from '../draft';
-import { liveQueue } from '../live/snapshot';
+import { buildSnapshot, liftExerciseId, liveQueue } from '../live/snapshot';
 import { liveDraft, T0 } from '../live/testing';
 import { REST_SECONDS } from '../plan';
 import { skipForSession } from '../swap';
@@ -210,5 +210,28 @@ describe('Do later and Skip on a grouped lift (supersets.md §4)', () => {
     expect(groupStep(d, a!)).toEqual({ next: a, rest: 'own' });
     expect(groupRestSec(d, a!)).toBe(liftRestSec(d, a!));
     expect(nextSlotAfter(d, a as never)).toBe(a);
+  });
+});
+
+describe('the live snapshot names the group (supersets.md §4)', () => {
+  it('each grouped lift says its group, only when the server takes it', () => {
+    const d0 = liveDraft();
+    const [a, b, c, e] = liftOrder(d0);
+    const d = pairWithNext(pairWithNext(d0, a!, rest), c!, rest);
+    const on = buildSnapshot(d, { version: 0, units: 'lb', now: T0, supersets: true })!;
+    const groupOfEx = (s: typeof on, k: string) => s.exercises?.find((x) => x.exerciseId === liftExerciseId(d, k))?.group;
+    expect([a, b, c, e].map((k) => groupOfEx(on, k!))).toEqual([1, 1, 2, 2]);
+    const off = buildSnapshot(d, { version: 0, units: 'lb', now: T0 })!;
+    expect(off.exercises?.some((x) => 'group' in x)).toBe(false);
+  });
+
+  it('an ungrouped lift has no group', () => {
+    const d0 = liveDraft();
+    const [a, b, c] = liftOrder(d0);
+    const d = pairWithNext(d0, a!, rest);
+    const on = buildSnapshot(d, { version: 0, units: 'lb', now: T0, supersets: true })!;
+    const ex = on.exercises?.find((x) => x.exerciseId === liftExerciseId(d, c!));
+    expect(ex && 'group' in ex).toBe(false);
+    expect(b).toBeDefined();
   });
 });

@@ -19,7 +19,7 @@
  * (a 10th warm-up, or no key left under 60) makes its whole lift unkeyed: that lift is left out of
  * the snapshot's queue and exercises, so voice can't target it, and the rest still publishes.
  */
-import { LIVE_ACCEPTS, LiveExerciseId, LiveSnapshot, LIVE_MAX_ADDED, LIVE_MAX_EXERCISES, LIVE_MAX_QUEUE, LIVE_MAX_SETS_PER_EXERCISE, kgToLb, lbToKg, type LiveSetRef, type WeightUnit } from '@nokaru/shared';
+import { LIVE_ACCEPTS, LiveExerciseId, LiveSnapshot, LIVE_MAX_ADDED, LIVE_MAX_EXERCISES, LIVE_MAX_GROUPS, LIVE_MAX_QUEUE, LIVE_MAX_SETS_PER_EXERCISE, kgToLb, lbToKg, type LiveSetRef, type WeightUnit } from '@nokaru/shared';
 
 import {
   activeSlot,
@@ -345,6 +345,12 @@ export interface SnapshotInput {
    * take their lift's. Off, every weight converted to `units` and no `unit`, as an older server expects.
    */
   liftUnit?: boolean;
+  /**
+   * The server takes `exercises[].group` (app-config `supersets`, supersets.md §4): each grouped
+   * lift says its group's number (1-based, in the draft's group order). Off, no `group`, as an older
+   * server's strict schema expects.
+   */
+  supersets?: boolean;
 }
 
 /** The unit the open card enters a lift in (its stepper's and plates' unit), or null when it isn't on the card. */
@@ -352,6 +358,13 @@ export const entryUnitOf = (d: GymDraft, key: LiftKey): WeightUnit | null => lif
 
 /** The kinds this build applies beyond the first three (§2): fixed per build, never per lift. */
 export const APP_ACCEPTS: LiveSnapshot['accepts'] = [...LIVE_ACCEPTS];
+
+/** A grouped lift's `group` (1-based, the draft's group order), only when the server takes it. */
+const groupField = (d: GymDraft, key: LiftKey, on: boolean): { group: number } | Record<string, never> => {
+  if (!on) return {};
+  const at = (d.groups ?? []).findIndex((g) => g.lifts.includes(key));
+  return at >= 0 && at < LIVE_MAX_GROUPS ? { group: at + 1 } : {};
+};
 
 /** A plan slot's plates (an added lift has none). */
 const platesFor = (d: GymDraft, platesOf: PlatesOf | undefined, key: LiftKey) => (isSlotKey(d, key) ? (platesOf?.(key) ?? null) : null);
@@ -474,6 +487,7 @@ export function buildSnapshot(draft: GymDraft, input: SnapshotInput): LiveSnapsh
           done: s.done,
         })),
         ...unitField(d, key, own),
+        ...groupField(d, key, input.supersets === true),
         ...(a ? { added: true as const } : {}),
         ...(a?.skipped ? { skipped: true as const } : {}),
         ...(a?.notSetUp ? { notSetUp: true as const } : {}),
