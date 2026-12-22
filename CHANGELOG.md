@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Rate each set Easy, OK or Hard, and tag drop or failure sets; a hard last set holds the next weight (#1027, #1034, #1040)
 - Day tags on Today (sick, travel, poor sleep and more); a tagged week holds the check-in's suggestion, and the Period tag stays on your phone (#941, #975, #1012)
 - Planned breaks: plan a break from History; break days don't count as missed, reminders go quiet, the check-in and steps target hold, and you get "Welcome back from your break" (#1098, #1109, #1116, #1118)
-- Keep my weight steady (maintenance mode) in setup and Profile, with its own check-in (#1051, #1057, #1066)
+- The weekly check-in is ready for a "keep my weight steady" goal; choosing it in setup and Profile comes in the next release (#1051, #1057)
 - Export my data from Settings as a zip, now including what's kept only on your phone (#1032, #1038, #1103, #1121)
 - Add a food from photos of the package when a barcode isn't found (#1064, #1078)
 - A per-lift setup note at each gym, such as seat height or pin position (#1007, #1018)
