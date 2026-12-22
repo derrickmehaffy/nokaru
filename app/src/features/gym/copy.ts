@@ -765,6 +765,17 @@ export const copy = {
   // App copy, new for sign-off
   'warmups.more.remove.hint': "It won't be saved with the session",
   // App copy, new for sign-off (UI/UX deep dive #2): the warm-up menu's way to switch them off.
+  // App copy, new for sign-off: saved warm-ups per lift (#976, warmup-templates.md). Lift names are
+  // library names.
+  'warmups.template.save': 'Save as my warm-up for {lift}',
+  'warmups.template.update': 'Update my warm-up for {lift}',
+  'warmups.template.save.hint': 'These warm-ups, as a share of your working weight, each time you start this lift',
+  'warmups.template.saved': 'Saved. {lift} starts with this warm-up from now on.',
+  'warmups.template.standard': 'Use the standard warm-up',
+  'warmups.template.standard.hint': 'Forget the warm-up saved for {lift}',
+  'warmups.template.removed': '{lift} is back to the standard warm-up.',
+  'warmups.template.full': 'You have 200 saved warm-ups, the most there can be.',
+  'warmups.template.failed': 'The warm-up couldn’t be saved · try again',
   'warmups.more.off': 'Turn off warm-up sets',
   // App copy, new for sign-off
   'warmups.more.off.hint': 'For this workout, or always',

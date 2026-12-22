@@ -195,9 +195,10 @@ import { stateWord, SwipeNav, SwipeNextButton, SwipeStrip, SwipeVoiceLine, WrapR
 import { useWorkoutLayout } from './workoutLayout';
 import { buildRepeatDraft, repeatHeader, type RepeatRequest } from './repeat';
 import { sessionById } from './reviewData';
-import { warmupRestSeconds, warmupSpoken, warmupValueText } from './warmup';
+import { templateFromWarmups, warmupRestSeconds, warmupSpoken, warmupValueText } from './warmup';
 import { changePref } from '@/features/preferences/prefs';
 import { useWarmupMode } from './warmupSetting';
+import { canSaveWarmupTemplate, removeWarmupTemplate, saveWarmupTemplate, TooManyWarmupTemplates, warmupTemplatesMap } from './warmupTemplates';
 import { MusicRow } from './MusicRow';
 import { useMusicButtons } from './musicButtons';
 import { setTickHaptic } from './haptics';
@@ -1023,12 +1024,18 @@ function GymDay({
   // comes and goes) and the session's first lift, after every edit (syncWarmups returns the same
   // draft when nothing changes, so this settles at once).
   const warmMode = useWarmupMode();
+  // Saved warm-ups per lift (#976): a lift's rows follow its template until the lift begins. Read at
+  // open and after a save or removal here (a template saved elsewhere applies from the next session)
+  const templatesOn = useAppConfig((c) => c.warmupTemplates);
+  const [templatesRead, rereadTemplates] = useState(0);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- templatesRead is the re-read signal
+  const warmupTemplates = useMemo(() => warmupTemplatesMap(db), [db, templatesOn, templatesRead]);
   useEffect(() => {
     if (saved) return;
-    const next = syncWarmups(draftRef.current, { mode: warmMode, platesOf: platesSetupOf });
+    const next = syncWarmups(draftRef.current, { mode: warmMode, platesOf: platesSetupOf, templateOf: (id) => warmupTemplates.get(id)?.sets });
     if (next !== draftRef.current) update(() => next);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- platesSetupOf follows draft and gymPlates
-  }, [draft, warmMode, gymPlates, saved, update]);
+  }, [draft, warmMode, gymPlates, saved, update, warmupTemplates]);
   // A warm-up's weight as shown and saved: its own, else the suggestion (plates included).
   const warmupWeightOf = (slot: SlotId, s: DraftSet) =>
     warmupSetWeight(s, parseWeight(draft.exercises[slot].weightText), draft.exercises[slot].unit, platesSetupOf(slot), emptyBarWeight(draft.exercises[slot].exercise, draft.exercises[slot].unit));
@@ -2441,6 +2448,56 @@ function GymDay({
               />,
             ];
           })}
+          {(() => {
+            // #976: save this lift's warm-up as it is now (its shares of the working weight), or go
+            // back to the standard one. Only for a lift that can hold one, with a working weight.
+            const x = draft.exercises[warmupMenuFor];
+            const id = x.exercise;
+            if (!id || !canSaveWarmupTemplate(id)) return null;
+            const working = parseWeight(x.weightText);
+            const rows = x.sets.filter((s) => s.warmup).map((s) => ({ weight: warmupWeightOf(warmupMenuFor, s), reps: s.reps }));
+            const sets = templateFromWarmups(rows, working);
+            const has = warmupTemplates.has(id);
+            const name = slotName(draft, warmupMenuFor);
+            const say = (m: string) => AccessibilityInfo.announceForAccessibility(m);
+            return (
+              <>
+                {sets ? (
+                  <MenuItem
+                    testID={`warmup-save-${warmupMenuFor}`}
+                    icon="bookmark_add"
+                    text={fmt(has ? 'warmups.template.update' : 'warmups.template.save', { lift: name })}
+                    hint={copy['warmups.template.save.hint']}
+                    onPress={() => {
+                      closeWarmupMenu();
+                      try {
+                        saveWarmupTemplate(db, id, sets);
+                        rereadTemplates((n) => n + 1);
+                        say(fmt('warmups.template.saved', { lift: name }));
+                      } catch (e) {
+                        say(copy[e instanceof TooManyWarmupTemplates ? 'warmups.template.full' : 'warmups.template.failed']);
+                      }
+                    }}
+                  />
+                ) : null}
+                {has ? (
+                  <MenuItem
+                    testID={`warmup-standard-${warmupMenuFor}`}
+                    icon="restart_alt"
+                    text={copy['warmups.template.standard']}
+                    hint={fmt('warmups.template.standard.hint', { lift: name })}
+                    onPress={() => {
+                      closeWarmupMenu();
+                      if (removeWarmupTemplate(db, id)) {
+                        rereadTemplates((n) => n + 1);
+                        say(fmt('warmups.template.removed', { lift: name }));
+                      }
+                    }}
+                  />
+                ) : null}
+              </>
+            );
+          })()}
           <MenuItem
             testID="warmups-off"
             icon="do_not_disturb_on"
