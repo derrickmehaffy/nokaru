@@ -3,7 +3,7 @@
  * "Unpair" (only with app-config `supersets`), a paired card says who it's paired with, and the
  * list names the pair once above its first lift. Synthetic data.
  */
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import Storage from 'expo-sqlite/kv-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { SLOTS } from '@nokaru/shared';
@@ -12,7 +12,7 @@ import { createDb, type Db } from '@/data/db';
 import { NO_FLAGS, useAppConfig } from '@/features/appConfig/appConfig';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { copy, fmt } from '../copy';
-import { createDraft, DRAFT_KEY, loadDraft, slotName } from '../draft';
+import { addWorkingSet, createDraft, DRAFT_KEY, loadDraft, saveDraft, slotName } from '../draft';
 import { GymDayScreen } from '../GymDayScreen';
 import type { SlotId } from '../library';
 import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readiness';
@@ -88,6 +88,11 @@ it('Pair with next lift pairs it for this session and the card says so; Unpair u
 
 it('none between (0 s): a working set of a pair ends a rest still running, a warm-up\'s or the round\'s (QA 2 on #1111)', async () => {
   useAppConfig.setState({ supersets: true });
+  // Week 1 has one working set a lift: add a second to each, so there's an A2 (as Add a set does)
+  const first = await openDay();
+  await act(async () => first.unmount());
+  const d0 = loadDraft()!;
+  saveDraft({ ...d0, exercises: { ...d0.exercises, 'leg-press': addWorkingSet(d0.exercises['leg-press'], 8), 'chest-press': addWorkingSet(d0.exercises['chest-press'], 8) } });
   await openDay();
   await fireEvent.press(screen.getByTestId('more-leg-press'));
   await fireEvent.press(screen.getByTestId('more-pair-leg-press'));
@@ -101,6 +106,7 @@ it('none between (0 s): a working set of a pair ends a rest still running, a war
   const warm = sets('leg-press').findIndex((x) => x.warmup);
   const a = sets('leg-press').map((x, i) => (x.warmup ? -1 : i)).filter((i) => i >= 0);
   expect(warm).toBeGreaterThanOrEqual(0);
+  expect(a.length).toBeGreaterThanOrEqual(2);
   await tick('leg-press', warm);
   expect(loadDraft()!.rest).not.toBeNull();
   await tick('leg-press', a[0]!);
