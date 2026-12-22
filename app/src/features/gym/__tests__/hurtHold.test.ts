@@ -78,9 +78,14 @@ describe('the weight and the card', () => {
     expect(held.weight).toBeGreaterThanOrEqual(100);
   });
 
-  it('the card says why, with no advice: the area, or "something" for other', () => {
-    expect(hintLine({ last: top('leg-press', 100), variantId: 'leg-press', holdIncrease: KNEE })).toBe('Same as last time: you said your knee hurt');
-    expect(hintLine({ last: top('cable-curl', 60), variantId: 'cable-curl', holdIncrease: { area: 'other' } })).toBe('Same as last time: you said something hurt');
+  it('the card says why with no advice, and never the area (shown and spoken alike; the PM on #1167)', () => {
+    const line = 'Same as last time: you said something hurt';
+    expect(hintLine({ last: top('leg-press', 100), variantId: 'leg-press', holdIncrease: KNEE })).toBe(line);
+    expect(hintLine({ last: top('leg-press', 100), variantId: 'leg-press', holdIncrease: KNEE, spoken: true })).toBe(line);
+    expect(hintLine({ last: top('cable-curl', 60), variantId: 'cable-curl', holdIncrease: { area: 'other' } })).toBe(line);
+    for (const area of ['knee', 'back', 'shoulder'] as const) {
+      expect(hintLine({ last: top('seated-row', 60), variantId: 'seated-row', holdIncrease: { area } }) ?? '').not.toMatch(/knee|back|shoulder/i);
+    }
     // An unheld lift keeps its own line
     expect(hintLine({ last: top('chest-press', 50), variantId: 'chest-press', holdIncrease: KNEE })).not.toMatch(/hurt/);
     // Readiness keeps its own line
@@ -97,6 +102,16 @@ describe('the weight and the card', () => {
     for (const bad of [{ area: 'elbow' }, { area: 1 }, 'knee', null, undefined]) expect(parseHurtHold(bad)).toBeUndefined();
     expect(parseHurtHold({ area: null })).toEqual({ area: null });
   });
+});
+
+it('no hurt wording reaches a notification, the lock-screen or Live Update card, or the widget', () => {
+  const fs = jest.requireActual<typeof import('fs')>('fs');
+  const path = jest.requireActual<typeof import('path')>('path');
+  const files = ['restAlerts.tsx', 'restCountdown.ts', 'notify.ts', 'sessionCard.ts'].map((f) => path.join(__dirname, '..', f));
+  for (const f of fs.readdirSync(path.join(__dirname, '../../widget'))) if (/\.tsx?$/.test(f)) files.push(path.join(__dirname, '../../widget', f));
+  for (const f of files) {
+    expect([path.basename(f), /hurt|somethingHurt|hintLine|todayHint/i.test(fs.readFileSync(f, 'utf8'))]).toEqual([path.basename(f), false]);
+  }
 });
 
 describe('where the hold comes from', () => {

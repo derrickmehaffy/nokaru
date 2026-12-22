@@ -264,11 +264,10 @@ export function todayHint(a: {
   const assisted = exerciseLoad(variantId) === 'assisted';
   // The weight field started at last time's weight instead of this increase: say so, in its place.
   if (a.holdIncrease === true && raisesWeight(hint)) return copy[assisted ? 'hint.startLight.assist' : 'hint.startLight'];
-  // A hurt hold on this lift (#994): the weight stays, and the card says why (no advice)
+  // A hurt hold on this lift (#994): the weight stays, and the card says why with no advice. Never
+  // the area: the cover is read at the gym (Security, the PM on #1167); it shows only on the review
   if (a.holdIncrease && a.holdIncrease !== true && holdsFor(a.holdIncrease, variantId) && raisesWeight(hint)) {
-    const area = a.holdIncrease.area;
-    if (area === null || area === 'other') return copy[assisted ? 'hint.hurtHold.other.assist' : 'hint.hurtHold.other'];
-    return fmt(assisted ? 'hint.hurtHold.assist' : 'hint.hurtHold', { area: copy[`hint.hurtHold.area.${area}`] });
+    return copy[assisted ? 'hint.hurtHold.assist' : 'hint.hurtHold'];
   }
   // The field started at this suggestion: say why today's number is what it is.
   if (a.suggested && (raisesWeight(hint) || hint.type === 'backOff')) {

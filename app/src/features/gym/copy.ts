@@ -314,14 +314,10 @@ export const copy = {
   // start light (the weight field keeps last time's weight then).
   'hint.startLight': 'Same as last time: your readiness check said start light',
   'hint.startLight.assist': 'Same help as last time: your readiness check said start light',
-  // #994: a hurt hold on this lift (no advice: what stayed and why)
-  'hint.hurtHold': 'Same as last time: you said your {area} hurt',
-  'hint.hurtHold.assist': 'Same help as last time: you said your {area} hurt',
-  'hint.hurtHold.other': 'Same as last time: you said something hurt',
-  'hint.hurtHold.other.assist': 'Same help as last time: you said something hurt',
-  'hint.hurtHold.area.knee': 'knee',
-  'hint.hurtHold.area.back': 'back',
-  'hint.hurtHold.area.shoulder': 'shoulder',
+  // #994: a hurt hold on this lift (no advice: what stayed and why). Never the area: the gym day is
+  // read in public (the PM on #1167); the area shows only on the session's review
+  'hint.hurtHold': 'Same as last time: you said something hurt',
+  'hint.hurtHold.assist': 'Same help as last time: you said something hurt',
   // App copy, PM-approved: in place of the hint when the weight field started at the
   // suggestion, so the line explains today's number ({step}: the change, "5 lb", only when it is the
   // normal step; {weight}: today's).
