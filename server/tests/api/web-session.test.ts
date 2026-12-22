@@ -389,6 +389,8 @@ describe('app-only routes are refused for a web session (deny by default)', () =
     'sleep-nights',
     'training-plans',
     'user-recipes',
+    // warmup-templates.md §2: a per-user type like kept-lifts, owner-scoped on the web too
+    'warmup-templates',
     'water-entries',
     'weight-entries',
     'workout-sessions',

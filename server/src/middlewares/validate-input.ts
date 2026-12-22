@@ -10,6 +10,7 @@ import { labelRows, limitAmountGuesses, mergeItems, nutrientsOffLabel, removedAf
 import { PauseFields } from '../shared/pauses';
 import { GymPlates, sortedPlates, UserRecipeInput, ActivitySessionInput, WorkoutSessionPatches, activityIssues, MyFoodInput, CheckInInput, Correction, DailyStepsInput, WaterEntryInput, DayOffInput, DayTagInput, IsoDateTime, MealEntryInput, SavedMealInput, WeightEntryInput, WorkoutSessionInput, GymInput, SleepNightInput, sleepIssues, BodyMeasurementInput, bodyIssues, KeptLiftInput, sessionRepeatIssues, USER_RECIPE_LIMITS, pruneSupersets, supersetLiftsNotDone, type SessionSuperset } from '../shared/schemas';
 import { PLAN_CONTENT_FIELDS, TrainingPlanFieldsSchema, planIssues } from '../shared/gym/plans';
+import { WarmupTemplateInput } from '../shared/gym/warmup-templates';
 import { plainText } from '../services/off';
 
 /** The shared contract schema of each per-user type's input. */
@@ -24,6 +25,8 @@ const INPUTS: Record<string, z.ZodObject> = {
   'api::sleep-night.sleep-night': SleepNightInput,
   'api::body-measurement.body-measurement': BodyMeasurementInput,
   'api::kept-lift.kept-lift': KeptLiftInput,
+  // warmup-templates.md §1: strict; one live row per lift and the cap are document/lift-row-rules.ts
+  'api::warmup-template.warmup-template': WarmupTemplateInput,
   'api::workout-session.workout-session': WorkoutSessionInput,
   'api::gym.gym': GymInput,
   'api::check-in.check-in': CheckInInput,

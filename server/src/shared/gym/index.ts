@@ -7,4 +7,5 @@ export * from './muscles';
 export * from './live';
 export * from './weightBasis';
 export * from './plans';
+export * from './warmup-templates';
 export * from './plan-templates';
