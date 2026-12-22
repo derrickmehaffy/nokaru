@@ -424,13 +424,16 @@ describe('E. Swap and Do later in the card ⋯ menu', () => {
     expect(order).toEqual(['chest-press', 'seated-row', 'lat-pulldown', 'seated-leg-curl', 'shoulder-press', 'leg-press']);
   });
 
-  it('a logged set still locks the swap: the menu opens the sheet with Wait and Do later only', async () => {
+  it('a logged set: the menu opens the sheet with "Do the rest on…" (#992), Wait and Do later', async () => {
     await openDay();
     await expand('chest-press');
     await fireEvent.press(screen.getByTestId('toggle-chest-press-0'));
     const menu = await openMore('chest-press');
     await fireEvent.press(within(menu).getByTestId('swap-open-chest-press'));
     expect(screen.getByTestId('swap-logged')).toBeOnTheScreen();
+    expect(screen.getByTestId('swap-wait')).toBeOnTheScreen();
+    // No reason chips: the logged set stays; the list is for the rest
+    expect(screen.queryByTestId('swap-reason-busy')).toBeNull();
   });
 });
 

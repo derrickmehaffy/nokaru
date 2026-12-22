@@ -146,6 +146,9 @@ export const copy = {
   'lift.swap.notHere.which': "Which one isn't here?",
   // added (PM ruling on the H review, option b): the swap sheet once the slot has a done set.
   'lift.swap.logged': "You've logged sets here. Finish this one, or do it later.",
+  // #992: the machine got taken after a set or two; the sets done stay as they were
+  'lift.swap.rest.intro': 'Your logged sets stay as {machine}. Do the rest on another lift, wait, or do it later.',
+  'lift.swap.rest': 'Do the rest on',
   'lift.skip.row': '{machine} · not possible here',
   'lift.skip.change': 'Change equipment',
   'lift.last.otherGym': 'Last time: {weight} × {reps} at {gym}',

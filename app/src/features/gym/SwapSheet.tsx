@@ -33,7 +33,7 @@ import { copy, fmt } from './copy';
 import { hasDoneSet, type GymDraft } from './draft';
 import { liftName, type LiftInfo, type SlotId } from './library';
 import { safetiesGated } from './liftPicker';
-import { catalogueSwapsFor, familiesToAsk, swapOptions } from './swap';
+import { catalogueSwapsFor, familiesToAsk, restOptions, swapOptions } from './swap';
 import { weightBasisOf, weightBasisText } from './weightBasis';
 import { GYM_TARGET, GymButton } from './ui';
 
@@ -80,6 +80,9 @@ export function SwapSheet({ slot, draft, gymName, onClose, onPick, equipment, on
   const options = swapOptions(draft, slot);
   const gateEquip = equipment ?? draft.equipment;
   const library = onPickCatalogue ? catalogueSwapsFor(draft, slot, gateEquip) : [];
+  // #992: with a set done, "Do the rest on…" lists the slot's other lifts and the library's
+  const rest = restOptions(draft, slot);
+  const restLibrary = onPickCatalogue ? catalogueSwapsFor(draft, slot, gateEquip, { rest: true }) : [];
   // The rack question for a catalogue lift that needs safeties (the lift picker's, #773)
   const [safety, setSafety] = useState<LiftInfo | null>(null);
   const pickLibrary = (l: LiftInfo) => {
@@ -112,8 +115,9 @@ export function SwapSheet({ slot, draft, gymName, onClose, onPick, equipment, on
     </Pressable>
   );
   const machine = liftName(slot);
-  // Once a set is logged here, the slot stays on what was done: Wait or Do later only.
+  // Once a set is logged here, the done sets stay as they were: "Do the rest on…" (#992), Wait or Do later.
   const logged = hasDoneSet(draft.exercises[slot]);
+  const currentName = liftName(draft.exercises[slot].exercise ?? slot);
 
   return (
     <AdaptiveSheet
@@ -125,17 +129,7 @@ export function SwapSheet({ slot, draft, gymName, onClose, onPick, equipment, on
       testID={`swap-sheet-${slot}`}
       returnFocusRef={returnFocusRef}
     >
-      {logged ? (
-        <View testID={`swap-sheet-${slot}`} style={{ gap: 12 }}>
-          <Text testID="swap-logged" style={[body, { color: t.text }]}>
-            {copy['lift.swap.logged']}
-          </Text>
-          <GymButton testID="swap-wait" label={copy['lift.swap.wait']} onPress={onClose} />
-          {onLater ? (
-            <GymButton testID="swap-later" icon="schedule" label={copy['lift.swap.later']} onPress={onLater} />
-          ) : null}
-        </View>
-      ) : safety ? (
+      {safety ? (
         <View testID="swap-safeties" style={{ gap: 12 }}>
           <Text style={[body, { color: t.text }]}>{fmt('picker.safeties.ask', { lift: safety.name })}</Text>
           <Text accessibilityRole="header" style={[body, { color: t.text }]}>
@@ -152,6 +146,29 @@ export function SwapSheet({ slot, draft, gymName, onClose, onPick, equipment, on
           {/* No or Not sure: not taken; back to the list, where the slot's own swaps are */}
           <GymButton testID="swap-safeties-no" label={gymsCopy['equip.rack.no']} onPress={() => setSafety(null)} />
           <GymButton testID="swap-safeties-notSure" label={gymsCopy['equip.attr.notSure']} onPress={() => setSafety(null)} />
+        </View>
+      ) : logged ? (
+        <View testID={`swap-sheet-${slot}`} style={{ gap: 12 }}>
+          {rest.length + restLibrary.length > 0 ? (
+            <>
+              <Text testID="swap-logged" style={[body, { color: t.text }]}>
+                {fmt('lift.swap.rest.intro', { machine: currentName })}
+              </Text>
+              <Text accessibilityRole="header" style={[label, { color: t.muted }]}>
+                {copy['lift.swap.rest']}
+              </Text>
+              {rest.map((o) => optionRow(o.id, `swap-rest-${slot}-${o.isMain ? 'machine' : o.id}`, o.name, o.equipment, () => onPick(o.id, 'busy')))}
+              {restLibrary.map((l) => optionRow(l.id, `swap-rest-${slot}-lib-${l.id}`, l.name, l.equipment, () => pickLibrary(l)))}
+            </>
+          ) : (
+            <Text testID="swap-logged" style={[body, { color: t.text }]}>
+              {copy['lift.swap.logged']}
+            </Text>
+          )}
+          <GymButton testID="swap-wait" label={copy['lift.swap.wait']} onPress={onClose} />
+          {onLater ? (
+            <GymButton testID="swap-later" icon="schedule" label={copy['lift.swap.later']} onPress={onLater} />
+          ) : null}
         </View>
       ) : (
         <View testID={`swap-sheet-${slot}`} style={{ gap: 12 }}>

@@ -104,6 +104,9 @@ describe('eased sets (§2a)', () => {
   it('the lighter week starts at 90 lb and its sets save eased; typed back up to 100 they count', () => {
     const d = start(4);
     expect(d.exercises['leg-press' as SlotId].weightText).toBe('90');
+    // The rows aim for the week's top, as the hint says (QA 2 on #1155); a normal week starts at the bottom
+    expect(d.exercises['leg-press' as SlotId].sets.filter((s) => !s.warmup).every((s) => s.reps === 12)).toBe(true);
+    expect(start(3).exercises['leg-press' as SlotId].sets.filter((s) => !s.warmup).every((s) => s.reps === 8)).toBe(true);
     expect(d.lighterW).toEqual({ 'leg-press': { weight: 100, unit: 'lb' } });
     expect(saved(tickAll(d)).every((s) => s.eased === true)).toBe(true);
     expect(saved(tickAll(d, '100')).some((s) => s.eased === true)).toBe(false);
