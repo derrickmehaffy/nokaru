@@ -9,10 +9,12 @@ import { AREA_TABLE, DAY_TAG_WRITES_LIVE, HEALTH_AREAS, areaTableOn, NOT_IN_LEGA
 import { offRead, offWrite } from '../../src/lib/mcp-tool-areas';
 import { localDateOf } from '../../src/shared/dates';
 import { DayTag } from '../../src/shared/schemas';
+import { NEUTRAL_DAY_TAGS } from '../../src/shared/day-tags';
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
 import { as, createUser } from '../helpers/users';
 import { dayTagWrites } from '../helpers/day-tag-writes';
 import { ownedWriters } from '../../src/lib/mcp-write';
+import { ownedReaders } from '../../src/lib/owned';
 import type { AccessGrant } from '../../src/plugins/end-users-mcp/server/services/tokens';
 import { callTool, errorOf, issueGrant, listTools, okOf, q, seedUser, shift, type McpUser } from '../helpers/mcp';
 
@@ -304,6 +306,22 @@ describe('the connector', () => {
     expect(await q(UID).count({ where: { owner: { id: w.id } } })).toBe(1);
     expect(await q(UID).count({ where: { owner: { id: w.id }, tag: 'alcohol', deletedAt: null } })).toBe(1);
     expect(await q(CHANGE).count({ where: { owner: { id: w.id } } })).toBe(0);
+  });
+
+  // #1132 (QA 3's mutants on #941)
+  it('R3: a read by id keeps the sensitive-tag filter (no tool reads day tags by id today; the filter stays for one that will)', async () => {
+    const w = await seedUser('Tag Byid');
+    const row = await q(UID).create({ data: { owner: w.id, clientId: randomUUID(), localDate: today(), tag: 'alcohol' } });
+    const reader = (sensitive: string) => ownedReaders(getStrapi())({ userId: w.id, userDocumentId: w.documentId, includeHealthConnect: false, areas: { day_tags: 'read', sensitive_tags: sensitive } });
+    expect(await reader('none').get(UID, row.documentId, ['tag'])).toBeNull();
+    expect(await reader('read').get(UID, row.documentId, ['tag'])).toMatchObject({ tag: 'alcohol' });
+  });
+
+  it('W4: tagDay checks day_tags itself, not only the registry: at none it refuses and writes nothing', async () => {
+    const w = await seedUser('Tag Nowrite');
+    const grant = { userId: w.id, userDocumentId: w.documentId, grantId: 1, clientId: 'test-client', clientHost: 'claude.ai', scope: [], includeHealthConnect: false, areas: { day_tags: 'none' } } as AccessGrant;
+    await expect(ownedWriters(getStrapi())(grant, 'tag_day').tagDay!({ clientId: randomUUID(), tag: NEUTRAL_DAY_TAGS[0] as never })).rejects.toThrow(/Not allowed/);
+    expect(await q(UID).count({ where: { owner: { id: w.id } } })).toBe(0);
   });
 
   it('the tools: annotations as the contract says', async () => {
