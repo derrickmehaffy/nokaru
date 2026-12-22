@@ -74,6 +74,7 @@ import {
   isOpenDraft,
   loadDraft,
   draftRequired,
+  hasDoneSet,
   hasDoneWorkingSet,
   lighterChanges,
   setLighter,
@@ -150,7 +151,7 @@ import { emptyBarWeight, weightBasisCardText, weightBasisOf, weightBasisText } f
 import { liftAsExercise, liftInfo, liftName, rirFor, SLOT_EXERCISES, swapInfo, type ExerciseInfo, type SlotId } from './library';
 import { dayExercises, planHintOpts, planRestSeconds } from './planDraft';
 import { groupOf, groupRestSec, groupStep, liftRestSec, pairPartner, pairWithNext, unpair } from './supersets';
-import { notHere, pickBusy, skipForSession, swapTo, swapToCatalogue } from './swap';
+import { finishOn, notHere, pickBusy, skipForSession, swapTo, swapToCatalogue } from './swap';
 import { SwapSheet, type SwapReason } from './SwapSheet';
 import { LiftPickerSheet } from './LiftPickerSheet';
 import { gateEquipment, safetiesGated, withEquipmentFor, withNotSetUpEquipment, withRackSafeties } from './liftPicker';
@@ -1501,7 +1502,10 @@ function GymDay({
   const closeSwap = () => setSwapFor(null);
   const swapPick = (slot: SlotId, exercise: string, reason: SwapReason) => {
     closeSwap();
-    update((d) => (reason === 'busy' ? pickBusy(d, slot, exercise, last) : swapTo(d, slot, exercise, last)));
+    update((d) =>
+      // #992: after a done set, the remaining sets only ("Do the rest on…")
+      hasDoneSet(d.exercises[slot]) ? finishOn(d, slot, exercise, reason === 'busy', last) : reason === 'busy' ? pickBusy(d, slot, exercise, last) : swapTo(d, slot, exercise, last),
+    );
   };
   // A catalogue lift from the swap sheet (the PM, 2026-12-16: bench press for chest press). The rack
   // question's Yes marks the gym's rack and this session's copy, as the lift picker does (#773); a
@@ -1519,7 +1523,7 @@ function GymDay({
       }
       update((d) => ({ ...d, equipment: withRackSafeties(d.equipment, null) }));
     }
-    update((d) => markTierNoted(swapToCatalogue(d, slot, id, reason === 'busy', last), id));
+    update((d) => markTierNoted(hasDoneSet(d.exercises[slot]) ? finishOn(d, slot, id, reason === 'busy', last) : swapToCatalogue(d, slot, id, reason === 'busy', last), id));
   };
   const swapCatalogue = (slot: SlotId, id: string, reason: SwapReason, opts: { rackSafeties?: boolean }) => {
     closeSwap();

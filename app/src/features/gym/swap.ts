@@ -17,15 +17,16 @@
  *    this gym can do. A lift that needs a rack with safeties is listed when the gym has a rack;
  *    picking it asks the rack question first (SwapSheet), as the lift picker does.
  *
- * A slot with a done set never changes (PM ruling on the review, option b): no options,
- * and swapTo, pickBusy, Skip and Not here's re-pick all leave it as it is, so its sets are
- * never lost and are saved as the exercise that was done. The sheet offers Wait and Do later.
+ * A slot with a done set never changes (PM ruling on the review, option b): swapTo, pickBusy, Skip
+ * and Not here's re-pick all leave it as it is, so its sets are never lost and are saved as the
+ * exercise that was done. The sheet offers "Do the rest on…" (#992: finishOn, its remaining sets
+ * only), Wait and Do later.
  */
 import { canDo, hasFamily, selectExercise, SLOTS, type EquipmentFamily, type EquipmentProfileValue } from '@nokaru/shared';
 
 import { familiesNeededBy, removeFamily } from '@/features/gyms/equipment';
 import type { LastWeight } from './data';
-import { hasDoneSet, inSessionIds, prefill, reselect, workingWeightsCleared, type GymDraft, type SlotDraft } from './draft';
+import { hasDoneSet, inSessionIds, parseWeight, prefill, reselect, workingWeightsCleared, type GymDraft, type SlotDraft } from './draft';
 import { ALL_LIFTS, candidatesFor, exerciseInfo, liftAsExercise, liftInfo, type ExerciseInfo, type LiftInfo, type SlotId } from './library';
 import { draftSlots, planCandidates, planHintOpts, selectPlanLift } from './planDraft';
 import { needsRackSafeties, withRackSafeties } from './liftPicker';
@@ -58,8 +59,9 @@ function swappable(equipment: EquipmentProfileValue, id: string): boolean {
  * session, and swappable at this gym (`equipment`: the safeties gate's copy). By name. The body
  * area keeps rear-shoulder pulls (face pull, band pull-apart) out of the seated row's list.
  */
-export function catalogueSwapsFor(d: GymDraft, slot: SlotId, equipment: EquipmentProfileValue = d.equipment): LiftInfo[] {
-  if (hasDoneSet(d.exercises[slot])) return [];
+export function catalogueSwapsFor(d: GymDraft, slot: SlotId, equipment: EquipmentProfileValue = d.equipment, opts: { rest?: boolean } = {}): LiftInfo[] {
+  // A slot with a done set lists them only for "Do the rest on…" (#992: finishOn)
+  if (hasDoneSet(d.exercises[slot]) !== (opts.rest === true)) return [];
   const main = liftInfo(slot);
   const base = patternBase(main?.pattern ?? null);
   if (!main || !base) return [];
@@ -154,4 +156,45 @@ export function notHere(d: GymDraft, _slot: SlotId, family: EquipmentFamily, las
 export function skipForSession(d: GymDraft, slot: SlotId): GymDraft {
   if (hasDoneSet(d.exercises[slot])) return d;
   return withSlot(d, slot, { ...d.exercises[slot], exercise: null, status: 'allBusy', sets: [], skippedForSession: true });
+}
+
+/**
+ * #992 "Do the rest on…": a slot with a done set whose machine got taken. The slot's own candidates
+ * this gym can do, other than what it's on now (the catalogue lifts come from catalogueSwapsFor with
+ * `rest`). Empty before any set is done: the ordinary swap applies then.
+ */
+export function restOptions(d: GymDraft, slot: SlotId): ExerciseInfo[] {
+  const x = d.exercises[slot];
+  if (!hasDoneSet(x)) return [];
+  return ownCandidates(d, slot).filter((c) => c.id !== x.exercise && canDo(d.equipment, c.id));
+}
+
+/**
+ * #992: the slot's remaining sets are done as `id`; its done sets stay exactly as they were. Each done
+ * working set keeps the lift it was done as (its variant, pinned to the old exercise when it had none,
+ * #817's per-set swapId) and its weight. The undone working sets drop their own variant and weight and
+ * follow the new lift, whose weight is its own pre-fill (in the slot's unit; another unit's history
+ * leaves the weight as it was). Busy right now puts the old exercise on the busy list, as pickBusy does.
+ * The slot still counts as one lift (its sets, "Set 2 of 3"); its "Done as" chips now include `id`.
+ */
+export function finishOn(d: GymDraft, slot: SlotId, id: string, busy: boolean, last: Record<string, LastWeight> = {}): GymDraft {
+  const cur = d.exercises[slot];
+  const from = cur.exercise;
+  if (!hasDoneSet(cur) || !from || from === id) return d;
+  const lifted = parseWeight(cur.weightText);
+  const sets = cur.sets.map((s) => {
+    if (s.warmup) return s;
+    if (s.done) return { ...s, variant: s.variant ?? from, ...(typeof s.weight === 'number' ? {} : { weight: lifted, adjusted: true as const }) };
+    const { variant: _v, weight: _w, adjusted: _a, ...rest } = s;
+    return rest;
+  });
+  const w = prefill(last, id, d.holdIncrease, cur.unit, planHintOpts(d, slot));
+  const sameUnit = (w.unit ?? cur.unit) === cur.unit;
+  return withSlot({ ...d, busy: busy && !d.busy.includes(from) ? [...d.busy, from] : d.busy }, slot, {
+    ...cur,
+    sets,
+    exercise: id,
+    status: id === slot ? 'main' : 'swap',
+    weightText: sameUnit && w.weightText !== '' ? w.weightText : cur.weightText,
+  });
 }
