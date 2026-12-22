@@ -1,6 +1,6 @@
 /**
  * Day tags' check-in rule (docs/contracts/day-tags.md §3) against Server's vectors
- * (server/tests/fixtures/checkin/context-tag-vectors.json v1.0, 31 cases), through the shared
+ * (server/tests/fixtures/checkin/context-tag-vectors.json v1.1, 35 cases; #1011 added four), through the shared
  * functions as the app imports them: `contextTagFor` (run on the phone, Period included) and
  * `checkInDecision` with its result as `contextTag`.
  */
@@ -17,9 +17,9 @@ const vectors = rawVectors as unknown as {
 };
 const rows = <I>(cases: Case<I>[]) => cases.map((c) => [c.name, c] as const);
 
-it('are the agreed 31 vectors (v1.0), with the contract constants', () => {
-  expect(vectors.version).toBe('1.0');
-  expect([vectors.contextTagFor.length, vectors.checkIn.length]).toEqual([20, 11]);
+it('are the agreed 35 vectors (v1.1), with the contract constants', () => {
+  expect(vectors.version).toBe('1.1');
+  expect([vectors.contextTagFor.length, vectors.checkIn.length]).toEqual([22, 13]);
   expect(vectors.constants).toEqual({ sinceDays: DAY_TAG_SINCE_DAYS, recentDays: DAY_TAG_RECENT_DAYS });
 });
 
