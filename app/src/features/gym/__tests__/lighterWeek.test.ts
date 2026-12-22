@@ -108,6 +108,8 @@ describe('a barbell lift never drops below the empty bar (QA 2 on #1155)', () =>
   it('above the bar the drop stops at it: 60 lb at 50 % is 45 lb, not 30', () => {
     expect(lighterFor(bar(60), 'barbell-back-squat', opts(50))).toEqual({ weight: 45, unit: 'lb', W: 60 });
     expect(hintLine({ last: bar(60), variantId: 'barbell-back-squat', plan: opts(50) })).toBe('Lighter week: 12 at 45 lb');
+    // Just above it (50 lb at 90 % is 45): the bar, and that's still a drop
+    expect(lighterFor(bar(50), 'barbell-back-squat', opts(90))).toEqual({ weight: 45, unit: 'lb', W: 50 });
     // Well above it, the plain drop
     expect(lighterFor(bar(100), 'barbell-back-squat', opts(90))).toEqual({ weight: 90, unit: 'lb', W: 100 });
   });
