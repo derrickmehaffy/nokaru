@@ -15,6 +15,7 @@ import { emitEnqueued, enqueueInTx } from '@/data/outbox';
 import { gyms } from '@/features/gyms/schema';
 import { markMineToWrite } from '@/features/health/gymWrite/store';
 import { atGymWhere, type GymKey } from './lastUsed';
+import { isProgressSet } from './setCount';
 import {
   WorkoutSessionInput,
   workoutSessions,
@@ -209,7 +210,7 @@ function collect(rows: WorkoutSessionRow[], refOf?: (s: WorkoutSessionRow) => st
       if (!top) continue;
       const found = out[key];
       if (!found) {
-        const working = sets.filter((x) => x.done && !x.warmup).sort((a, b) => a.setIndex - b.setIndex);
+        const working = sets.filter(isProgressSet).sort((a, b) => a.setIndex - b.setIndex);
         out[key] = {
           weight: top.weight,
           unit: top.unit,

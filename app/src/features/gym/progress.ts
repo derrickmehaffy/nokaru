@@ -9,6 +9,7 @@ import { copy, fmt, type CopyKey } from './copy';
 import type { LastWeight } from './data';
 import { fitsWhole } from './lineFit';
 import { formatWeight, MAX_WEIGHT, stepWeight, weightStep } from './plan';
+import { isProgressSet } from './setCount';
 import { liftSpoken, liftText } from '@/units/lift';
 
 const EPS = 1e-9;
@@ -133,12 +134,12 @@ export interface LastGroup {
 }
 
 /**
- * Last time's done working sets (warm-ups never count), in set order, with the sets in a row at the
+ * Last time's done working sets (warm-ups and eased sets never count), in set order, with the sets in a row at the
  * same weight together. One group: every working set had one weight. Empty when `sets` has none
  * (the line then reads from `weight` and `reps` alone, as before per-set weights).
  */
 export function lastGroups(last: Pick<LastWeight, 'sets'>): LastGroup[] {
-  const working = last.sets.filter((x) => x.done && !x.warmup).sort((a, b) => a.setIndex - b.setIndex);
+  const working = last.sets.filter(isProgressSet).sort((a, b) => a.setIndex - b.setIndex);
   const out: LastGroup[] = [];
   for (const x of working) {
     const g = out[out.length - 1];
@@ -178,7 +179,7 @@ export function lastLine(last: LastWeight, variantId: string, atGym: string | nu
     const gym = atGym ?? '';
     if (form === 'top') {
       const top = last.sets
-        .filter((x) => x.done && !x.warmup && x.weight === last.weight && x.unit === last.unit)
+        .filter((x) => isProgressSet(x) && x.weight === last.weight && x.unit === last.unit)
         .sort((a, b) => a.setIndex - b.setIndex)
         .map((x) => x.reps);
       return fmt(atGym ? 'lift.last.top.otherGym' : 'lift.last.top', { weight: weightOf(last.weight, last.unit), reps: repsText(top), gym });

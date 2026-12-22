@@ -92,6 +92,12 @@ export interface DraftSet {
    * its own). Device-only: toSessionInput never sends it.
    */
   liveKey?: number;
+  /**
+   * eased-sets.md: a lighter working set (a scheduled lighter week's with a weight drop, #1003).
+   * Saved as `eased`, so "last time", progression and bests skip it; pushData sends it only with
+   * app-config easedSets. Never on a warm-up.
+   */
+  eased?: true;
 }
 
 /**
@@ -1684,6 +1690,7 @@ export function toSessionInput(
         reps: s.done ? Math.max(0, Math.min(50, Math.round(s.reps))) : null,
         done: s.done,
         ...(s.done && Number.isFinite(s.doneAt) ? { doneAt: isoWithOffset(s.doneAt!) } : {}),
+        ...(s.eased && !s.warmup ? { eased: true } : {}),
       });
     }
   };
@@ -1756,7 +1763,8 @@ function cleanSet(s: DraftSet): DraftSet {
   const okNotif = s.fromNotification === undefined || s.fromNotification === true;
   const okKey = s.liveKey === undefined || (Number.isInteger(s.liveKey) && s.liveKey >= 0 && s.liveKey < 60);
   const okVariant = s.variant === undefined || (typeof s.variant === 'string' && s.variant.length > 0 && s.variant.length <= 64);
-  if (okWeight && okAdjusted && okVoice && okNotif && okKey && okVariant) return s;
+  const okEased = s.eased === undefined || s.eased === true;
+  if (okWeight && okAdjusted && okVoice && okNotif && okKey && okVariant && okEased) return s;
   const out = { ...s };
   if (!okWeight) delete out.weight;
   if (!okAdjusted) delete out.adjusted;
@@ -1764,6 +1772,7 @@ function cleanSet(s: DraftSet): DraftSet {
   if (!okNotif) delete out.fromNotification;
   if (!okKey) delete out.liveKey;
   if (!okVariant) delete out.variant;
+  if (!okEased) delete out.eased;
   return out;
 }
 const cleanSets = (sets: DraftSet[]): DraftSet[] => (sets.every((s) => cleanSet(s) === s) ? sets : sets.map(cleanSet));
