@@ -153,7 +153,8 @@ describe('nokaru_heavy_lock', () => {
     assert.equal(r.stdout, '');
     // Linux names the exited locker from /proc/locks; in a pid namespace (WSL 2, #1131) the kernel hides
     // that lock, and the fallback names the caller's shell, which holds the descriptor
-    assert.match(r.stderr, /held through (pid \d+, which has exited: a descriptor it left open holds the lock|a descriptor open in pid \d+, which ran this: whoever took the lock has exited and left it open), maybe in your own shell/);
+    assert.match(r.stderr, /held through (pid \d+, which has exited: a descriptor it left open holds the lock|a descriptor this script \(pid \d+\) inherited from its caller: whoever took the lock has exited and left it open), maybe in your own shell/);
+    assert.doesNotMatch(r.stderr, /maybe held through/);
     assert.doesNotMatch(r.stderr, /held by pid/);
   });
 
@@ -169,6 +170,8 @@ describe('nokaru_heavy_lock', () => {
     assert.ok(shell, r.stdout);
     assert.match(r.stderr, new RegExp(`held through a descriptor open in pid ${shell}, which ran this: whoever took the lock has exited and left it open, maybe in your own shell`));
     assert.doesNotMatch(r.stderr, /held by pid|which has exited: a descriptor it left open/);
+    // Its own children (the find, a subshell) hold the descriptor too, and are never named
+    assert.doesNotMatch(r.stderr, /maybe held through/);
   });
 
   it('says it gave up only when it was told to wait a limited time', () => {

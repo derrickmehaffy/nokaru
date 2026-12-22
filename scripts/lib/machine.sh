@@ -75,6 +75,19 @@ nokaru_heavy_lock_path() {
   printf '%s\n' "$lock"
 }
 
+# True when <pid> is a child (or later descendant) of this shell: a process it started, such as the
+# find below, inherits its descriptors and so holds the lock file open too.
+nokaru_is_descendant() {
+  local p=$1 stat
+  while [ -n "$p" ] && [ "$p" -gt 1 ]; do
+    stat="$(cat "/proc/$p/stat" 2>/dev/null)" || return 1
+    stat="${stat##*) }"
+    p="$(echo "$stat" | cut -d' ' -f2)"
+    [ "$p" = "$$" ] && return 0
+  done
+  return 1
+}
+
 # True when <pid> is this shell or one of its ancestors.
 nokaru_is_ancestor() {
   local p=$$ stat
@@ -130,7 +143,15 @@ nokaru_heavy_lock() {
       # #1131: /proc/locks named no holder (a pid namespace hides one that has exited): name the
       # processes with the lock open instead, the caller's own shell first among them
       if [ "${#gone[@]}" -eq 0 ]; then
+        # This script inherited the descriptor itself (a shell's last command is exec'd in its place)
+        if nokaru_holds_file "$$" "$lock"; then
+          echo "$who:   held through a descriptor this script (pid $$) inherited from its caller: whoever took the lock has exited and left it open, maybe in your own shell (exec N>lock; flock N), and then this waits on itself" >&2
+        fi
         for h in $(nokaru_fd_holders "$lock"); do
+          # This script's own children (the find above, a subshell) inherit the descriptor: not holders.
+          # Most have exited by now (gone, they hold nothing); one still running is skipped by parentage
+          [ -d "/proc/$h" ] || continue
+          nokaru_is_descendant "$h" && continue
           if nokaru_is_ancestor "$h"; then
             echo "$who:   held through a descriptor open in pid $h, which ran this: whoever took the lock has exited and left it open, maybe in your own shell (exec N>lock; flock N), and then this waits on its own caller" >&2
           else
