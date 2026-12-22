@@ -36,6 +36,14 @@ it('a remembered choice wins; only a known lift id or skip is trusted back', () 
   expect(resolveName('strong', 'odd one')).toBeNull();
 });
 
+it('a file name like "constructor" or "toString" is never an Object built-in (Security on #1128)', () => {
+  for (const name of ['constructor', 'toString', '__proto__', 'hasOwnProperty', 'valueOf']) {
+    const r = resolveName('strong', name, {});
+    expect(r === null || r === 'skip' || typeof r === 'string').toBe(true);
+    expect(typeof r).not.toBe('function');
+  }
+});
+
 it('#1125: an assisted name matches only an assisted lift, and an assisted lift never takes a plain name', () => {
   // The bare form ("pull up") would be a bodyweight lift: its help would read as load
   for (const name of ['Pull Up (Assisted)', 'Assisted Pull-up', 'Chin Up (Assisted)']) {
