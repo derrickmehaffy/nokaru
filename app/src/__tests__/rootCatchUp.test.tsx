@@ -41,6 +41,8 @@ jest.mock('@/auth/accountGuard', () => ({ createAccountGuard: () => ({}) }));
 jest.mock('@/auth/memberSync', () => ({ MemberSync: () => null }));
 jest.mock('@/features/settings/ui', () => ({ DevServerFrame: ({ children }: { children: unknown }) => children }));
 jest.mock('@/features/gym/restAlerts', () => ({ clearStaleRestCountdown: jest.fn() }));
+// The left-today widget's sync watches the database (#1022): not part of this cold start
+jest.mock('@/features/widget/leftTodaySync', () => ({ installLeftTodaySync: () => () => undefined }));
 jest.mock('@/auth/gate', () => {
   const { Text: T } = jest.requireActual('react-native');
   const draft = jest.requireActual('@/features/gym/draft');
