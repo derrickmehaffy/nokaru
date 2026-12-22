@@ -1,0 +1,26 @@
+{
+  "version": "1.0",
+  "note": "recipe-equipment.md §2 (#959): equipmentFits(needs, have), keepsAtLeast and freezesWell, read by the server's tests and the app's (App 2). Synthetic.",
+  "equipmentFits": [
+    { "name": "needs within have", "needs": ["oven", "stovetop"], "have": ["stovetop", "oven", "microwave"], "fits": true },
+    { "name": "a need missing", "needs": ["airFryer"], "have": ["oven"], "fits": false },
+    { "name": "no cooking always fits", "needs": [], "have": ["oven"], "fits": true },
+    { "name": "needs not known never fit", "needs": null, "have": ["oven", "stovetop"], "fits": false },
+    { "name": "an unknown need fits only by the same string", "needs": ["sousVide"], "have": ["oven"], "fits": false },
+    { "name": "the same unknown string fits", "needs": ["sousVide"], "have": ["sousVide"], "fits": true },
+    { "name": "empty have is the filter off", "needs": null, "have": [], "fits": true },
+    { "name": "empty have, any needs", "needs": ["grill"], "have": [], "fits": true }
+  ],
+  "keepsAtLeast": [
+    { "keepsDays": 4, "days": 3, "ok": true },
+    { "keepsDays": 3, "days": 3, "ok": true },
+    { "keepsDays": 2, "days": 3, "ok": false },
+    { "keepsDays": null, "days": 0, "ok": false },
+    { "keepsDays": 0, "days": 0, "ok": true }
+  ],
+  "freezesWell": [
+    { "freezes": true, "ok": true },
+    { "freezes": false, "ok": false },
+    { "freezes": null, "ok": false }
+  ]
+}

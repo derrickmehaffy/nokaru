@@ -7,13 +7,14 @@
  * - **A number** only when signed in, the snapshot is for today, the eating-disorder setting is
  *   off, and a choice was made at placement. Otherwise one calm "Open Nokaru" line and no number.
  * - **Target met:** "Done for today", never a negative number or "over" (PM, 2026-12-19).
- * - The app's dark and light palette (the launcher picks by the system's setting); following the
- *   wallpaper colours is #1020.
+ * - Dark and light (the launcher picks by the system's setting), each in the wallpaper colours where
+ *   the phone has them and they pass AA, else the app palette (#1020, dynamicColours.ts).
  */
 import { FlexWidget, TextWidget, type ColorProp } from 'react-native-android-widget';
 
-import { tokens, type Palette } from '@/theme/tokens';
+import type { Palette } from '@/theme/tokens';
 
+import { widgetPalettes } from './dynamicColours';
 import { leftCopy } from './leftCopy';
 import type { LeftChoice } from './leftToday';
 
@@ -71,9 +72,9 @@ export function LeftTodayWidget({ view, palette: p }: { view: LeftView; palette:
   );
 }
 
-export function renderLeftToday(view: LeftView) {
+export function renderLeftToday(view: LeftView, palettes: { light: Palette; dark: Palette } = widgetPalettes()) {
   return {
-    light: <LeftTodayWidget view={view} palette={tokens.light} />,
-    dark: <LeftTodayWidget view={view} palette={tokens.dark} />,
+    light: <LeftTodayWidget view={view} palette={palettes.light} />,
+    dark: <LeftTodayWidget view={view} palette={palettes.dark} />,
   };
 }

@@ -16,7 +16,7 @@ const ActivePlan = z
     beyondPlan: z.boolean(),
     nextDay: z.object({
       userDayName: z.string().nullable(),
-      lifts: z.array(z.object({ exercise: z.string(), sets: z.number(), optionalSets: z.number(), repMin: z.number(), repMax: z.number() })),
+      lifts: z.array(z.object({ exercise: z.string(), sets: z.number(), optionalSets: z.number(), repMin: z.number(), repMax: z.number(), group: z.int().min(1).max(7).nullable().describe('Lifts with the same number are done as a superset (alternating rounds); null when not grouped.') })),
     }),
   })
   .nullable();

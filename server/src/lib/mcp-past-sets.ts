@@ -6,7 +6,7 @@ import { ToolError } from '../plugins/end-users-mcp/server/services/registry';
 import type { AccessGrant } from '../plugins/end-users-mcp/server/services/tokens';
 import { localDateOf } from '../shared/dates';
 import { implausibleSet } from '../shared/gym/live';
-import { LocalDate, MAX_SETS, WorkoutSet } from '../shared/schemas';
+import { LocalDate, MAX_SETS, WorkoutSet, pruneSupersets, type SetEffort, type SetTag } from '../shared/schemas';
 import { allows, connectorOf, effectiveAreas, type Areas } from './mcp-areas';
 import { libraryName } from './mcp-live';
 import { MAX_DAYS_BACK, timezoneOf } from './mcp-write';
@@ -78,6 +78,9 @@ export interface AddPastSetInput extends PastSetTarget {
   reps: number;
   weight?: number;
   unit?: Unit;
+  /** #950: how it felt, and a drop or to-failure tag (never on a warm-up). */
+  effort?: SetEffort;
+  tag?: SetTag;
 }
 export interface UpdatePastSetInput extends PastSetTarget {
   set: number;
@@ -85,6 +88,9 @@ export interface UpdatePastSetInput extends PastSetTarget {
   reps?: number;
   weight?: number;
   unit?: Unit;
+  /** #950: null clears it; left out keeps it. Never on a warm-up. */
+  effort?: SetEffort | null;
+  tag?: SetTag | null;
 }
 export interface RemovePastSetInput extends PastSetTarget {
   set: number;
@@ -142,12 +148,20 @@ const ofKind = (sets: readonly PastSet[], exercise: string, warmup: boolean) =>
   sets.filter((s) => doneIdOf(s) === exercise && s.warmup === warmup).sort((a, b) => a.setIndex - b.setIndex);
 const exerciseSets = (sets: readonly PastSet[], exercise: string) => sets.filter((s) => doneIdOf(s) === exercise).sort((a, b) => a.setIndex - b.setIndex);
 
-/** The nearest other set of the same kind (above, else below): the weight an entry is checked against. */
-const referenceOf = (kind: readonly PastSet[], at: number): PastSet | null => kind[at - 1] ?? kind[at] ?? null;
+/**
+ * The nearest other set of the same kind (above, else below): the weight an entry is checked
+ * against. A drop-tagged set is never the reference (QA 3 on #1045, as rules.ts `working()` leaves
+ * it out), so the sets after a drop set are still checked against the working weight.
+ */
+const referenceOf = (kind: readonly PastSet[], at: number): PastSet | null => {
+  for (let i = at - 1; i >= 0; i--) if (kind[i]?.tag !== 'drop') return kind[i];
+  for (let i = at; i < kind.length; i++) if (kind[i]?.tag !== 'drop') return kind[i];
+  return null;
+};
 
 /** `log_set`'s check (mcp-past-sets.md §3), against `ref` converted to `unit`; reps only without one. */
-const unlikely = (reps: number, weight: number, unit: Unit, ref: PastSet | null) =>
-  implausibleSet({ reps, weight, plannedWeight: ref ? toUnit(ref.weight, ref.unit, unit) : 0 }) !== null;
+const unlikely = (reps: number, weight: number, unit: Unit, ref: PastSet | null, drop = false) =>
+  implausibleSet({ reps, weight, plannedWeight: ref ? toUnit(ref.weight, ref.unit, unit) : 0, drop }) !== null;
 
 /** Parses the stored sets; a row whose sets don't all parse can't be edited safely (SEC-035). */
 function storedSets(raw: unknown): PastSet[] {
@@ -169,7 +183,7 @@ function checked(sets: PastSet[]): PastSet[] {
   return sets;
 }
 
-type Session = { id: number; documentId: string; localDate: string; endedAt: string | Date | null; sets: unknown; updatedAt: string | Date; setsRev?: number | null };
+type Session = { id: number; documentId: string; localDate: string; endedAt: string | Date | null; sets: unknown; updatedAt: string | Date; setsRev?: number | null; supersets?: unknown };
 
 /**
  * What an edit touched, for "Recent changes by Claude" (mcp-past-sets.md §4): ids only, never a
@@ -200,7 +214,8 @@ function planAdd(sets: PastSet[], input: AddPastSetInput, endedAt: string): Plan
   const near = before ?? kind[kind.length - 1] ?? all[all.length - 1];
   const unit = input.unit ?? near.unit;
   const weight = input.weight ?? toUnit(near.weight, near.unit, unit);
-  if (input.confirm !== true && unlikely(input.reps, weight, unit, referenceOf(kind, position - 1))) {
+  // #1033: a drop set below its neighbour is expected, not asked about
+  if (input.confirm !== true && unlikely(input.reps, weight, unit, referenceOf(kind, position - 1), !warmup && input.tag === 'drop')) {
     return { kind: 'ask', say: `Add ${setName(warmup, position)} to ${objectName(input.exercise)} with ${setPhrase(input.reps, weight, unit)}? Ask the user, then call again with confirm.` };
   }
   // Where it goes: before the set at `position`; a warm-up added last goes before the working sets
@@ -230,6 +245,9 @@ function planAdd(sets: PastSet[], input: AddPastSetInput, endedAt: string): Plan
     done: true,
     doneAt: endedAt,
     hr: null,
+    // #950: a warm-up carries neither (the server's set rules clear them too)
+    ...(!warmup && input.effort ? { effort: input.effort } : {}),
+    ...(!warmup && input.tag ? { tag: input.tag } : {}),
   } as PastSet;
   // In the array where the app would show it: before the set it goes before, else after the exercise's last
   const anchor = insertBefore ? sets.indexOf(insertBefore) : sets.indexOf(all[all.length - 1]) + 1;
@@ -253,7 +271,8 @@ function pick(sets: PastSet[], input: { exercise: string; set: number; warmup?: 
 }
 
 function planUpdate(sets: PastSet[], input: UpdatePastSetInput, endedAt: string): Plan {
-  if (input.reps === undefined && input.weight === undefined) return { kind: 'refuse', message: 'Send reps, weight or both. Nothing was saved.' };
+  const marks = input.effort !== undefined || input.tag !== undefined;
+  if (input.reps === undefined && input.weight === undefined && !marks) return { kind: 'refuse', message: 'Send reps, weight, effort or a tag. Nothing was saved.' };
   const found = pick(sets, input);
   if ('message' in found) return { kind: 'refuse', message: found.message };
   const { target, kind, at } = found;
@@ -263,14 +282,23 @@ function planUpdate(sets: PastSet[], input: UpdatePastSetInput, endedAt: string)
   const name = setName(target.warmup, input.set);
   // A new weight is checked against the nearest other set of its kind; without one, only the reps
   const ref = input.weight === undefined ? null : referenceOf(kind.filter((s) => s !== target), at);
-  if (input.confirm !== true && reps !== null && unlikely(reps, weight, unit, ref)) {
+  // #1033: the set as it will be (a tag sent, else the stored one): a drop set's lower weight isn't asked about
+  const drop = (input.tag !== undefined ? input.tag : target.tag) === 'drop';
+  if (input.confirm !== true && reps !== null && unlikely(reps, weight, unit, ref, drop)) {
     return { kind: 'ask', say: `Change ${name} of ${objectName(input.exercise)} to ${setPhrase(reps, weight, unit)}? Ask the user, then call again with confirm.` };
   }
+  if (marks && target.warmup) return { kind: 'refuse', message: 'A warm-up has no effort or tag. Nothing was saved.' };
   const changed: PastSet = { ...target, weight: Math.round(weight * 100) / 100, unit };
   if (input.reps !== undefined) {
     changed.reps = input.reps;
     // Reps on a set that wasn't done tick it, as the edit's done toggle does
     if (!target.done) Object.assign(changed, { done: true, doneAt: endedAt });
+  }
+  // #950: null clears; effort needs a done set (the server's rule), so it's refused on one that isn't
+  if (input.effort !== undefined && input.effort !== null && !changed.done) return { kind: 'refuse', message: 'Only a done set has an effort. Send its reps too. Nothing was saved.' };
+  for (const key of ['effort', 'tag'] as const) {
+    if (input[key] === null) delete (changed as Record<string, unknown>)[key];
+    else if (input[key] !== undefined) (changed as Record<string, unknown>)[key] = input[key];
   }
   const out = sets.map((s) => (s === target ? changed : s));
   return {
@@ -301,7 +329,7 @@ function planRemove(sets: PastSet[], input: RemovePastSetInput): Plan {
 
 const shiftDate = (localDate: string, days: number): string => new Date(Date.parse(`${localDate}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v));
-const SESSION_SELECT = ['id', 'documentId', 'localDate', 'endedAt', 'sets', 'updatedAt', 'setsRev'];
+const SESSION_SELECT = ['id', 'documentId', 'localDate', 'endedAt', 'sets', 'updatedAt', 'setsRev', 'supersets'];
 
 function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: () => Date): PastSetWriters {
   const must = () => {
@@ -387,9 +415,11 @@ function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: (
 
         // The Document Service, as the app's PUT ends up: `updatedAt` moves, so every phone pulls it
         // gym.md `setsRev`: a write that changes the sets moves it, so a phone's stale save is refused
+        // supersets.md §3 (QA 3 on #1056): the stored groups are pruned against the edited sets, never refused
+        const grouped = Array.isArray(session.supersets);
         const updated = (await strapi.documents(SESSION as never).update({
           documentId: session.documentId,
-          data: { sets: result.sets, setsRev: (Number(session.setsRev) || 0) + 1 } as never,
+          data: { sets: result.sets, setsRev: (Number(session.setsRev) || 0) + 1, ...(grouped ? { supersets: pruneSupersets(session.supersets, result.sets) } : {}) } as never,
         })) as unknown as Session | null;
         if (!updated) throw new ToolError(NO_SUCH_SESSION, 'not_found');
         await strapi.db.query(CHANGE).create({
@@ -404,7 +434,7 @@ function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: (
             // §4: the sets before (what undo restores) and what the edit touched (ids only, for the list)
             // `after`: the sets' fingerprint right after the edit, heart rate left out; undo is allowed
             // while the session still holds those sets (§4)
-            snapshot: { sets: session.sets, pastSet: result.touched, after: setsFingerprint(result.sets) },
+            snapshot: { sets: session.sets, pastSet: result.touched, after: setsFingerprint(result.sets), ...(grouped ? { supersets: session.supersets } : {}) },
             entryUpdatedAt: updated.updatedAt,
           },
         });

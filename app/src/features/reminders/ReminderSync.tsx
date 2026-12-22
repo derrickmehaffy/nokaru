@@ -16,7 +16,8 @@ import { setReminderPref, useReminderPrefs, type PushKind } from './prefs';
 export const RESYNC_MS = 1000;
 
 /** The tables whose changes decide a reminder (the skip rules): a burst re-plans once. */
-const DECIDING = new Set(['meal_entries', 'day_offs', 'water_entries', 'weight_entries', 'workout_sessions']);
+// `pauses`: a break planned, changed or removed re-plans at once, so it's quiet from its first day (pauses.md §3c)
+const DECIDING = new Set(['meal_entries', 'day_offs', 'water_entries', 'weight_entries', 'workout_sessions', 'pauses']);
 
 /**
  * Keeps the reminders planned while signed in (mounted by the tabs layout): on mount, on resume, on

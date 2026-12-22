@@ -22,6 +22,7 @@ import { useProfile } from '@/state/profile';
 
 import { leftFor, writeLeftSnapshot } from './leftToday';
 import { updateLeftTodayWidgets } from './leftTodayDraw';
+import { redrawOnColourChange } from './store';
 
 /** How often the date is compared while the app runs (Today's own interval). */
 export const LEFT_DATE_CHECK_MS = 60_000;
@@ -70,10 +71,13 @@ export function installLeftTodaySync(db: Db): () => void {
   const sub = AppState.addEventListener('change', (st) => {
     if (st === 'active') soon();
   });
+  // #1020: a new wallpaper redraws this widget too, with the quick-log one (store.ts)
+  const offColours = redrawOnColourChange(() => void updateLeftTodayWidgets());
   return () => {
     clearInterval(timer);
     offTables();
     offProfile();
     sub.remove();
+    offColours();
   };
 }

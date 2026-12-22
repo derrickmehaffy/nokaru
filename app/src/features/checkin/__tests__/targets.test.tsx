@@ -226,6 +226,16 @@ describe('applyStepsAtCheckIn', () => {
     expect(applyStepsAtCheckIn({ inputs: weekAt(MONDAY, { ...SAM, stepsTarget: 8100 }).inputs.steps })).toEqual({ kind: 'stepBackOffer', from: 8100, to: 7100 });
   });
 
+  it('the eating-disorder setting holds the automatic raise; a step back still works (#1049)', () => {
+    steps(15, 28, 6500);
+    const ed = { ...SAM, eatingDisorderSafe: true };
+    expect(weekAt(MONDAY, { ...ed, stepsTarget: 6000 }).inputs.steps.ramp).toMatchObject({ eatingDisorderSafe: true });
+    expect(applyStepsAtCheckIn({ inputs: weekAt(MONDAY, { ...ed, stepsTarget: 6000 }).inputs.steps })).toEqual({ kind: 'hold', reason: 'eatingDisorderSafe' });
+    expect(applyStepsAtCheckIn({ inputs: weekAt(MONDAY, { ...ed, stepsTarget: 8100 }).inputs.steps })).toEqual({ kind: 'stepBackOffer', from: 8100, to: 7100 });
+    // Off (left out or false): the raise, as before
+    expect(weekAt(MONDAY, { ...SAM, stepsTarget: 6000 }).inputs.steps.ramp).toMatchObject({ eatingDisorderSafe: false });
+  });
+
   it('the user\'s step ceiling (Research #522 S3): raises stop there; lowering it below the target only holds', () => {
     steps(15, 28, 11_000);
     // Default 8,000: 7,500 rises only to 8,000, and 8,000 holds at the ceiling

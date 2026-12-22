@@ -169,3 +169,14 @@ describe('implausibleSet (§6): a usability check before logging', () => {
     expect(implausibleSet({ reps, weight, plannedWeight })).toBe(out);
   });
 });
+
+describe('implausibleSet: drop sets (#1033)', () => {
+  it('a drop set below the plan is fine; a tenfold slip, a 0, a heavier one and the reps still ask', () => {
+    expect(implausibleSet({ reps: 8, weight: 60, plannedWeight: 100 })).toBe('weight_far');
+    expect(implausibleSet({ reps: 8, weight: 60, plannedWeight: 100, drop: true })).toBeNull();
+    expect(implausibleSet({ reps: 8, weight: 10, plannedWeight: 100, drop: true })).toBe('tenfold');
+    expect(implausibleSet({ reps: 8, weight: 0, plannedWeight: 100, drop: true })).toBe('weight_far');
+    expect(implausibleSet({ reps: 8, weight: 140, plannedWeight: 100, drop: true })).toBe('weight_far');
+    expect(implausibleSet({ reps: 45, weight: 60, plannedWeight: 100, drop: true })).toBe('reps_range');
+  });
+});

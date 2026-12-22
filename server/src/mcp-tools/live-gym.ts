@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { FIND_LIFT_MAX_QUERY, findLifts } from '../shared/gym/live';
+import { SET_EFFORTS, SET_TAGS } from '../shared/schemas';
 import { ClientIdArg, READ_SCOPE, ToolError, WRITE_SCOPE, type Ctx } from './common';
 
 const Unit = z.enum(['lb', 'kg']);
@@ -25,6 +26,8 @@ const LiveOut = z.object({
     'too_many_added',
     'already_in_workout',
     'requested',
+    'rating_off',
+    'nothing_to_rate',
   ]),
   current: z
     .object({
@@ -49,6 +52,9 @@ const LiveOut = z.object({
 
 const SAY_NOTE =
   'Read `say` to the user as it is: one or two sentences in their units. `pendingOnPhone` is how many commands the phone hasn’t applied yet (it applies them when the app is next open). An `exercise` of null is one the user added themselves: call it “this exercise”.';
+/** mcp-voice-control.md §13 (Security on #1027): a drop tag takes a set out of the next weight's working sets. */
+const EFFORT_NOTE = 'How the set felt, only if the user said so: easy, ok or hard.';
+const TAG_NOTE = '`drop` only when the user said it was a drop set; `failure` only when they said they went to failure.';
 const LIVE_ANNOTATIONS = { readOnlyHint: false, destructiveHint: false, idempotentHint: true } as const;
 /** The live tools' audit rows: the status and the command's id, never a number or an exercise (§8). */
 const audit = (args: Record<string, unknown>, data: Record<string, unknown>) => ({
@@ -96,11 +102,13 @@ export const liveGymTools = () => [
         weight: z.number().min(0).max(2000).optional().describe('The weight lifted, if the user said one.'),
         unit: Unit.optional().describe('The weight’s unit, if the user said one.'),
         confirm: z.boolean().optional().describe('true only after the user confirmed numbers this tool asked about.'),
+        effort: z.enum(SET_EFFORTS).optional().describe(EFFORT_NOTE),
+        tag: z.enum(SET_TAGS).optional().describe(TAG_NOTE),
       })
       .strict(),
     outputSchema: LiveOut,
-    handler: async (args: { clientId: string; reps: number; weight?: number; unit?: 'lb' | 'kg'; confirm?: boolean }, ctx: Ctx) =>
-      need(ctx.write?.logSet)({ clientId: args.clientId, reps: args.reps, weight: args.weight, unit: args.unit, confirm: args.confirm }),
+    handler: async (args: { clientId: string; reps: number; weight?: number; unit?: 'lb' | 'kg'; confirm?: boolean; effort?: (typeof SET_EFFORTS)[number]; tag?: (typeof SET_TAGS)[number] }, ctx: Ctx) =>
+      need(ctx.write?.logSet)({ clientId: args.clientId, reps: args.reps, weight: args.weight, unit: args.unit, confirm: args.confirm, ...(args.effort ? { effort: args.effort } : {}), ...(args.tag ? { tag: args.tag } : {}) }),
   },
   {
     name: 'do_later',
@@ -185,6 +193,25 @@ export const liveGymTools = () => [
     outputSchema: LiveOut,
     handler: async (args: { clientId: string; weight: number; unit?: 'lb' | 'kg'; confirm?: boolean }, ctx: Ctx) =>
       need(ctx.write?.setNextWeight)({ clientId: args.clientId, weight: args.weight, unit: args.unit, confirm: args.confirm }),
+  },
+  {
+    name: 'rate_set',
+    title: 'Rate the last set',
+    description: `Rates the last set this connection logged in the open workout ("that was hard", "that was a drop set"): \`effort\` and/or \`tag\`, each null to clear it; one left out stays as it is. Never a warm-up. If the app can't rate sets yet, or rating is off in the user's settings, it saves nothing and says so. Resending the same \`clientId\` returns the first result. ${SAY_NOTE}`,
+    scope: WRITE_SCOPE,
+    caps: 'live' as const,
+    audit,
+    annotations: LIVE_ANNOTATIONS,
+    inputSchema: z
+      .object({
+        clientId: ClientIdArg,
+        effort: z.enum(SET_EFFORTS).nullable().optional().describe(`${EFFORT_NOTE} null clears it.`),
+        tag: z.enum(SET_TAGS).nullable().optional().describe(`${TAG_NOTE} null clears it.`),
+      })
+      .strict(),
+    outputSchema: LiveOut,
+    handler: async (args: { clientId: string; effort?: (typeof SET_EFFORTS)[number] | null; tag?: (typeof SET_TAGS)[number] | null }, ctx: Ctx) =>
+      need(ctx.write?.rateSet)({ clientId: args.clientId, ...(args.effort !== undefined ? { effort: args.effort } : {}), ...(args.tag !== undefined ? { tag: args.tag } : {}) }),
   },
   {
     name: 'add_lift',

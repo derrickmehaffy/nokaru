@@ -39,6 +39,18 @@ export type StepRampInput = {
   /** Full weeks the current target has been in place (an undo resets it to 0). */
   weeksAtCurrentTarget: number;
   medicationMode: boolean;
+  /**
+   * #1049 (PM, 2026-12-20): the eating-disorder setting. On, the ramp never raises the target by
+   * itself (hold `eatingDisorderSafe`); a step back and the user's own changes still work. Optional:
+   * left out, it's off.
+   */
+  eatingDisorderSafe?: boolean;
+  /**
+   * pauses.md §3b (#981): either of the last 2 complete weeks overlaps a planned break. On, the ramp
+   * holds (`paused`): no raise and no step back. The caller leaves paused days out of `lastTwoWeeks`.
+   * Optional: left out, it's off.
+   */
+  paused?: boolean;
   /** The last 2 complete weeks, oldest first. */
   lastTwoWeeks: StepWeek[];
   /**
@@ -58,17 +70,19 @@ export const stepRampCapOf = (cap: number | null | undefined): number =>
 
 export type StepHoldReason =
   | 'baselineWeeks'
+  | 'paused'
   | 'tooSoon'
   | 'notEnoughData'
   | 'atMinimum'
   | 'atCap'
   | 'medicationMode'
+  | 'eatingDisorderSafe'
   | 'notMet';
 
 export type StepRampResult =
   | { action: 'hold'; reason: 'baselineWeeks'; stepsTarget: number | null }
-  | { action: 'hold'; reason: 'tooSoon' | 'notEnoughData' | 'atMinimum'; stepsTarget: number }
-  | { action: 'hold'; reason: 'atCap' | 'medicationMode' | 'notMet'; stepsTarget: number; twoWeekAvg: number }
+  | { action: 'hold'; reason: 'paused' | 'tooSoon' | 'notEnoughData' | 'atMinimum'; stepsTarget: number }
+  | { action: 'hold'; reason: 'atCap' | 'medicationMode' | 'eatingDisorderSafe' | 'notMet'; stepsTarget: number; twoWeekAvg: number }
   | {
       action: 'raise';
       stepsTarget: number;
@@ -88,7 +102,8 @@ export type StepRampResult =
  * 4. the 2-week average, weighted by days with data, at or above the target → `raise` to
  *    `min(target + 1,000, cap)` with an undo (A19); at the cap or above → hold `atCap`, so a cap
  *    below the target never lowers it; in
- *    medication mode → hold `medicationMode` (A19: never an automatic raise);
+ *    medication mode → hold `medicationMode` (A19: never an automatic raise); with the
+ *    eating-disorder setting on → hold `eatingDisorderSafe` (#1049: the same, never by itself);
  * 5. otherwise → hold `notMet`.
  * `twoWeekAvg` is reported rounded to a whole step; comparisons use the raw average.
  */
@@ -98,6 +113,8 @@ export function stepRamp(input: StepRampInput): StepRampResult {
   if (target === null || input.completeWeeks < BASELINE_WEEKS) {
     return { action: 'hold', reason: 'baselineWeeks', stepsTarget: target };
   }
+  // pauses.md §3b: a planned break in the last 2 weeks holds the ramp, up or down
+  if (input.paused === true) return { action: 'hold', reason: 'paused', stepsTarget: target };
   if (input.weeksAtCurrentTarget < WEEKS_BETWEEN_RAISES) return { action: 'hold', reason: 'tooSoon', stepsTarget: target };
   if (weeks.some((w) => w.daysWithData < MIN_RAMP_DAYS_PER_WEEK)) {
     return { action: 'hold', reason: 'notEnoughData', stepsTarget: target };
@@ -119,6 +136,7 @@ export function stepRamp(input: StepRampInput): StepRampResult {
   if (avg >= target) {
     if (target >= cap) return { action: 'hold', reason: 'atCap', stepsTarget: target, twoWeekAvg };
     if (input.medicationMode) return { action: 'hold', reason: 'medicationMode', stepsTarget: target, twoWeekAvg };
+    if (input.eatingDisorderSafe === true) return { action: 'hold', reason: 'eatingDisorderSafe', stepsTarget: target, twoWeekAvg };
     return {
       action: 'raise',
       stepsTarget: Math.min(target + C.stepRampDelta, cap),
