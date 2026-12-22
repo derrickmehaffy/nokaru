@@ -266,10 +266,12 @@ The sets one lift gets in a week, `{ requiredSets, optionalSets }`, in this orde
 
 - **The phone's plan library** (PM, 2026-12-17): the phone **offers** starting a plan from a
   template, unedited (`source: 'template'`, the template's `plan` as bundled), activating a plan and
-  deleting one. Building and editing plans stay on the web. That's product scope, set by each
-  client's screens, **not a server rule**: the server accepts any valid create or `PUT` from any
-  first-party client, since every write already passes the same whole-plan checks and owner scoping
-  (§3), so a phone write can't make anything a web write couldn't (PM and Security on #884).
+  deleting one. That's product scope, set by each client's screens, **not a server rule**: the server
+  accepts any valid create or `PUT` from any first-party client, since every write already passes the
+  same whole-plan checks and owner scoping (§3), so a phone write can't make anything a web write
+  couldn't (PM and Security on #884).
+- **The phone's plan editor** (#1002, PM 2026-12-22): the phone also builds and edits plans, in §7a.
+  No server change: it sends the same creates and `PUT`s the web does.
 - **`templateId` and the template's metadata are labels only** (Security on #884): `templateId`
   (a known id, §2) and its template's `level`, `notFor` and `next` (`plan-tree.md`). Nothing may use
   them to skip or relax a check on the plan's content: every lift is still checked on its own
@@ -299,6 +301,34 @@ The sets one lift gets in a week, `{ requiredSets, optionalSets }`, in this orde
 - **Rack safeties:** a plan lift that needs rack safeties (`needsRackSafeties`: the barbell squat and
   bench) is gated on the phone exactly as the same lift is today, behind the safeties question.
   `get_next_session` reports it as `status: 'missing'` unless the default gym's rack has safeties.
+
+## 7a. The phone's plan editor (#1002)
+
+- **What it edits:** name, `weeks`, `lighterWeeks`, the plan's `lighterLoadPct` (only with
+  `planWeekReps`), `weekdays`, and `days`: add, remove and reorder days and lifts (lifts from the
+  catalogue, `isPlanLift` only), each day's name, `warmupMin` and `finisherMin`, and each lift's
+  `sets`, `optionalSets`, `repMin`, `repMax`, `restSec`, `warmup`, `progression`, `startWeight` and
+  `note`.
+- **Not edited in v1:** the per-week values `weekSets`, a lift's `byWeek`, `repsByWeek` and
+  `lighterLoadPct`. A plan that has them **keeps them untouched** when saved: the editor carries every
+  field it doesn't show through unchanged, matched by the lift's and day's `key` (an app test pins
+  this). Editing them on the phone is a later PR.
+- **New plans:** blank (`source: 'scratch'`) or from a template's bundled `plan`, saved as
+  `source: 'copy'`, `templateId: null`. "Start this plan" (unedited, `source: 'template'`) is
+  unchanged.
+- **An edited template plan becomes the user's own:** the first save that changes its content (the
+  `revision` fields, §3) stores `source: 'copy'`, `templateId: null`, so move-up suggestions
+  (plan-tree.md) never read a level off a changed plan. The editor says so before that save
+  ("Editing makes this your own plan"). A name-only or `weekdays`-only save keeps the label.
+- **Keys:** a day's and a lift's `key` are kept across edits; a new one gets a fresh key unique in
+  the plan. A saved session on a day since removed shows as an ordinary session (§5).
+- **One write per Save:** the editor works on a local draft and sends one create, or one `PUT` with
+  `days` whole, after the shared `TrainingPlanInput` and `planIssues` pass on the phone. Issues are
+  shown on the field from their path, never echoing the value.
+- **Another device's change:** when the pull brings a newer `revision` while the editor is open, the
+  editor says so and reloads; nothing is merged silently. Offline, the last write wins (sync.md).
+- **An open session is never changed** (§7).
+- **The connector** is unchanged here: plan reads and writes for Claude are #1172.
 
 ## 8. The Claude connector
 
@@ -451,5 +481,6 @@ The sets one lift gets in a week, `{ requiredSets, optionalSets }`, in this orde
    would refuse or strip them.
 4. MCP: `get_gym.activePlan`, `get_next_session`, and the voice addendum.
 5. (App 1) The phone runs the active plan, behind `trainingPlans`, with the hint copy taking `{reps}`.
+6. (App 1, #1002) The phone's plan editor (§7a). App only, no server change.
 
 The seed script and `/api/me/daily` are separate, smaller PRs (Site's §5), not in this order.
