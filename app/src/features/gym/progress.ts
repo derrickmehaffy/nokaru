@@ -3,7 +3,7 @@
  * variant's last sets (nearestLast: this gym's when it has any, else any gym's; a swap has its
  * own history). The card's hint and the draft's pre-fill both come from here, so they agree.
  */
-import { DEFAULT_REP_RANGE, exerciseLoad, progressionHint, type ProgressionHint, type RepRange, type WeightUnit } from '@nokaru/shared';
+import { DEFAULT_REP_RANGE, exerciseLoad, lighterWeight, progressionHint, type ProgressionHint, type RepRange, type WeightUnit } from '@nokaru/shared';
 
 import { copy, fmt, type CopyKey } from './copy';
 import type { LastWeight } from './data';
@@ -22,6 +22,23 @@ const EPS = 1e-9;
 export interface HintOpts {
   repRange?: RepRange;
   progression?: 'double' | 'reps' | 'none';
+  /** A scheduled lighter week's load (plan-week-values.md §2; planDraft lighterPct): the weight drops. */
+  lighterPct?: number;
+}
+
+/**
+ * plan-week-values.md §2: a scheduled lighter week's weight, stepped down from the working weight `W` in
+ * whole steps (shared `lighterWeight`), and `W` itself, which a saved set below it is eased against.
+ * `W` is the plain hint's weight (without the lighter week, an earned add included). Null: no lighter
+ * week, no history, not an external-load lift, a hint with no weight, or the floor (W at most one step).
+ */
+export function lighterFor(last: LastWeight | undefined, variantId: string, opts: HintOpts = {}): { weight: number; unit: WeightUnit; W: number } | null {
+  if (!last || opts.lighterPct === undefined || exerciseLoad(variantId) !== 'external') return null;
+  const { lighterPct, ...plain } = opts;
+  const hint = hintFor(last, variantId, plain);
+  if (!('nextWeight' in hint)) return null;
+  const weight = lighterWeight(hint.nextWeight, lighterPct, weightStep(hint.unit));
+  return weight === null ? null : { weight, unit: hint.unit, W: hint.nextWeight };
 }
 const to2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -91,6 +108,9 @@ export function startWeight(
   if (!last) return null;
   // `none` (a custom plan lift): no suggestion, last time's weight
   if (opts.progression === 'none') return { weight: last.weight, unit: last.unit };
+  // A scheduled lighter week (#1003): the reduced weight
+  const lighter = lighterFor(last, variantId, opts);
+  if (lighter) return { weight: lighter.weight, unit: lighter.unit };
   const hint = hintFor(last, variantId, opts);
   if (hint.type === 'backOff' || (raisesWeight(hint) && !holdIncrease)) return { weight: hint.nextWeight, unit: hint.unit };
   return { weight: last.weight, unit: last.unit };
@@ -261,6 +281,12 @@ export function todayHint(a: {
  */
 export function hintLine(a: Parameters<typeof todayHint>[0]): string | null {
   if (!a.last || a.plan?.progression === 'none') return null;
+  // A scheduled lighter week (#1003): "Lighter week: 8 at 90 lb", the week's top reps
+  const lighter = lighterFor(a.last, a.variantId, a.plan);
+  if (lighter) {
+    const weight = a.spoken ? liftSpoken(lighter.weight, lighter.unit, { storedFirst: true }) : liftText(lighter.weight, lighter.unit, { storedFirst: true });
+    return fmt('hint.lighter', { reps: (a.plan?.repRange ?? DEFAULT_REP_RANGE).max, weight });
+  }
   return todayHint(a) ?? nextTimeText(hintFor(a.last, a.variantId, a.plan), a.variantId, a.spoken === true);
 }
 

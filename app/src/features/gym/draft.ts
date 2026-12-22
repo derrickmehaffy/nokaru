@@ -36,7 +36,7 @@ import { defaultReps, formatWeight, MAX_WEIGHT } from './plan';
 import { emptyBarWeight } from './weightBasis';
 import type { PlateSetup } from './plates';
 import { suggestedWarmupWeight, WARMUP_1_REPS } from './warmup';
-import { startWeightText, type HintOpts } from './progress';
+import { lighterFor, startWeightText, type HintOpts } from './progress';
 import type { WorkoutCardio, WorkoutSessionRow, WorkoutSet } from './schema';
 import type { SetEffort, SetTag } from './setEffort';
 import { serverHasSetEffort } from '@/features/appConfig/appConfig';
@@ -404,6 +404,13 @@ export interface GymDraft {
    * (repeatRack.ts). Device-only: never saved on the session.
    */
   rackAsk?: { slot: SlotId; lift: string }[];
+  /**
+   * plan-week-values.md §2a (#1003): on a scheduled lighter week, each lighter plan lift's working weight
+   * `W` by the exercise it can be done as (its plan candidates), from Start. A done working set of that
+   * exercise below `W` (in the same unit) is saved `eased`, so "last time" and progression skip it; at
+   * `W` or above (typed back up) it counts as a normal set. No entry (the floor, no history): not eased.
+   */
+  lighterW?: Record<string, { weight: number; unit: WeightUnit }>;
   /**
    * A custom training plan's day (training-plans.md §5, §7; planDraft.ts): copied from the active
    * plan at Start and never re-read, so an edit or a switch applies from the next Start. With it,
@@ -918,7 +925,7 @@ function planSlotFor(lift: DraftPlanLift, sel: { exercise: string | null; status
   if (lift.warmup) sets.push({ setIndex: 0, warmup: true, reps: WARMUP_1_REPS, done: false });
   for (let i = 1; i <= requiredSets; i++) sets.push({ setIndex: i, warmup: false, reps: lift.repMin, done: false });
   const start = lift.startWeight && sel.exercise === lift.exerciseId && last[sel.exercise] === undefined ? lift.startWeight : null;
-  const opts = { repRange: { min: lift.repMin, max: lift.repMax }, progression: lift.progression };
+  const opts = { repRange: { min: lift.repMin, max: lift.repMax }, progression: lift.progression, ...(lift.lighterPct !== undefined ? { lighterPct: lift.lighterPct } : {}) };
   const w = start ? { weightText: formatWeight(start.weight), unit: start.unit } : prefill(last, sel.exercise, holdIncrease, 'lb', opts);
   return { exercise: sel.exercise, status: sel.status, weightText: w.weightText, unit: w.unit ?? 'lb', sets };
 }
@@ -949,10 +956,19 @@ export function createPlanDraft(args: {
   const equipment = clone(args.gym ? args.gym.equipment : PRESETS[NO_GYM_EQUIPMENT]);
   const base = { plan: args.plan };
   const ex = {} as Record<SlotId, SlotDraft>;
+  const lighterW: Record<string, { weight: number; unit: WeightUnit }> = {};
   for (const lift of args.plan.lifts) {
     const key = lift.exerciseId as SlotId;
     const sel = selectPlanLift({ d: base, key, equipment, busy: [], lastUsed: args.lastUsed?.[key] ?? null });
     ex[key] = planSlotFor(lift, sel, args.last, hold, lighter);
+    // §2a: each exercise this lift can be done as, its working weight W on a scheduled lighter week
+    if (lift.lighterPct !== undefined) {
+      const opts = planHintOpts(base, key);
+      for (const id of planCandidates(base, key)) {
+        const l = lighterFor(args.last[id], id, opts);
+        if (l) lighterW[id] = { weight: l.W, unit: l.unit };
+      }
+    }
   }
   const draft: GymDraft = {
     v: 2,
@@ -971,6 +987,7 @@ export function createPlanDraft(args: {
     suggested: true,
     ...(hold ? { holdIncrease: true as const } : {}),
     ...(lighter ? { lighter: true as const } : {}),
+    ...(Object.keys(lighterW).length > 0 ? { lighterW } : {}),
   };
   return withKept(draft, args.kept ?? [], args.last);
 }
@@ -1710,6 +1727,10 @@ export function toSessionInput(
     const shift = Math.max(0, warmups - 1);
     let w = 0;
     for (const s of d.sets) {
+      const doneAs = perSet ? (s.variant ?? swapId ?? exerciseId) : (swapId ?? exerciseId);
+      // §2a: a scheduled lighter week's set below the working weight is eased (lighterW, from Start)
+      const W = !s.warmup && s.done ? draft.lighterW?.[doneAs] : undefined;
+      const easedByWeek = W !== undefined && W.unit === d.unit && workingSetWeight(s, weight) < W.weight;
       sets.push({
         exerciseId,
         // A plan slot's set done as another variant saves as that one (variantOf); else the lift's swap
@@ -1728,7 +1749,7 @@ export function toSessionInput(
         // them (app-config setEffort): an older server's set schema would refuse the keys
         ...(rated && s.done && !s.warmup && s.effort ? { effort: s.effort } : {}),
         ...(rated && !s.warmup && s.tag ? { tag: s.tag } : {}),
-        ...(s.eased && !s.warmup ? { eased: true } : {}),
+        ...((s.eased || easedByWeek) && !s.warmup ? { eased: true } : {}),
       });
     }
   };
@@ -1981,7 +2002,7 @@ export function upgradeDraft(raw: unknown): GymDraft | null {
       if (!e) return null;
       exercises[slot] = e;
     }
-    const { startNow: storedChoice, putOff, repeatOf, repeat, lighter, live, notif, added: storedAdded, tierNoted: _tierNoted, plan: _plan, rackAsk: storedRackAsk, groups: storedGroupsRaw, ...v2 } = raw;
+    const { startNow: storedChoice, putOff, repeatOf, repeat, lighter, live, notif, added: storedAdded, tierNoted: _tierNoted, plan: _plan, rackAsk: storedRackAsk, groups: storedGroupsRaw, lighterW: storedLighterW, ...v2 } = raw;
     const added = addedOf(storedAdded);
     const groups = storedGroups(storedGroupsRaw, new Set([...keys, ...added.map((a) => a.id)]));
     const liveState = liveDraftOf(live);
@@ -2006,6 +2027,14 @@ export function upgradeDraft(raw: unknown): GymDraft | null {
               ).map((a) => ({ slot: a.slot, lift: a.lift }))
             : [];
         return ask.length > 0 ? { rackAsk: ask } : {};
+      })(),
+      // §2a: a plan draft's working weights for its lighter week; entries that aren't a weight in a unit drop
+      ...(() => {
+        if (_plan === undefined || !isObj(storedLighterW)) return {};
+        const ok = Object.entries(storedLighterW).filter(
+          ([, w]) => isObj(w) && typeof w.weight === 'number' && Number.isFinite(w.weight) && w.weight > 0 && w.weight <= MAX_WEIGHT && (w.unit === 'lb' || w.unit === 'kg'),
+        ) as [string, { weight: number; unit: WeightUnit }][];
+        return ok.length > 0 ? { lighterW: Object.fromEntries(ok.map(([k, w]) => [k, { weight: w.weight, unit: w.unit }])) } : {};
       })(),
       busy: Array.isArray(raw.busy) ? raw.busy.filter((b): b is string => typeof b === 'string') : [],
       exercises,

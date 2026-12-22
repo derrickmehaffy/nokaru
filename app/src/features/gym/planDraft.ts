@@ -21,7 +21,9 @@ import {
   PlanKey,
   SLOTS,
   canDo,
+  dropsOnLighterWeek,
   isPlanLift,
+  lighterLoadOf,
   repsInWeek,
   setsInWeek,
   type PlanDay, type PlanPosition, type SetsPrescription, type WeightUnit } from '@nokaru/shared';
@@ -47,6 +49,12 @@ export interface DraftPlanLift {
   progression: 'double' | 'reps' | 'none';
   /** The weight to start from when the lift has no history (§6), in the plan's unit. */
   startWeight: { weight: number; unit: WeightUnit } | null;
+  /**
+   * plan-week-values.md §2 (#1003): on a scheduled lighter week, the load its weight drops to (50–95 %
+   * of the working weight, in whole steps), for an external-load lift on double progression with a
+   * load set on it or its plan. Absent: the week changes sets only, as before.
+   */
+  lighterPct?: number;
 }
 
 /** The plan day a session runs, as written on the session (§5) and shown on the gym day. */
@@ -79,6 +87,13 @@ export interface DraftPlan {
 export function draftPlanOf(plan: RunnablePlan, position: Pick<PlanPosition, 'day' | 'week' | 'beyondPlan'>, opts: { weekReps?: boolean } = {}): DraftPlan {
   const day: PlanDay = position.day;
   const reps = (l: PlanDay['lifts'][number]) => (opts.weekReps ? repsInWeek(plan, l, position.week) : { repMin: l.repMin, repMax: l.repMax });
+  // §2: a scheduled lighter week (never one the user picks) drops the weight, with planWeekReps only
+  const lighterWeek = plan.lighterWeeks.includes(Math.min(Math.max(1, position.week), plan.weeks));
+  const lighterPct = (l: PlanDay['lifts'][number]): { lighterPct?: number } => {
+    if (!opts.weekReps || !lighterWeek || !dropsOnLighterWeek(l)) return {};
+    const pct = lighterLoadOf(plan, l);
+    return pct === null ? {} : { lighterPct: pct };
+  };
   return {
     planId: plan.documentId,
     planName: plan.name,
@@ -100,6 +115,7 @@ export function draftPlanOf(plan: RunnablePlan, position: Pick<PlanPosition, 'da
       warmup: l.warmup,
       progression: l.progression,
       startWeight: l.startWeight ?? null,
+      ...lighterPct(l),
     })),
   };
 }
@@ -184,6 +200,7 @@ const StoredPlanLift = z.strictObject({
   warmup: z.boolean(),
   progression: z.enum(['double', 'reps', 'none']),
   startWeight: z.strictObject({ weight: z.number().min(0).max(2000), unit: z.enum(['lb', 'kg']) }).nullable(),
+  lighterPct: z.int().min(50).max(95).optional(),
 });
 const StoredDraftPlan = z.strictObject({
   planId: z.string().regex(/^[a-z0-9]{1,64}$/),
@@ -221,5 +238,5 @@ export function planRestSeconds(d: { plan?: DraftPlan }, key: string): number | 
  */
 export function planHintOpts(d: { plan?: DraftPlan }, key: string): HintOpts | undefined {
   const l = planLiftOf(d, key);
-  return l ? { repRange: { min: l.repMin, max: l.repMax }, progression: l.progression } : undefined;
+  return l ? { repRange: { min: l.repMin, max: l.repMax }, progression: l.progression, ...(l.lighterPct !== undefined ? { lighterPct: l.lighterPct } : {}) } : undefined;
 }

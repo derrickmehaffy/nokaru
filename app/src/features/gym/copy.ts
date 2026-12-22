@@ -284,6 +284,8 @@ export const copy = {
   'hint.addWeight': 'Next time: try {nextWeight}',
   'hint.repsTo15': 'Next time: same weight, aim for {reps} reps',
   'hint.holdWeight': 'Next time: same weight, aim for {reps} on every set',
+  // plan-week-values.md §2 (#1003): a scheduled lighter week's reduced weight
+  'hint.lighter': 'Lighter week: {reps} at {weight}',
   // #950 (Server's shared rule; App 1 owns the words): the last working set felt hard or went to failure
   'hint.holdHard': 'Same weight: last set felt hard',
   // #950: the synced preference's switch (Settings › Gym)
