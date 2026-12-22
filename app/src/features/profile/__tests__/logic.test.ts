@@ -64,6 +64,6 @@ describe('goal switch (maintenance.md §1, #958)', () => {
 
   it('keep steady sets the centre and mirrors it into the goal weight; losing again only switches the goal', () => {
     expect(goalSwitchPatch('maintain', 61.2)).toEqual({ goal: 'maintain', maintainWeightKg: 61.2, goalWeightKg: 61.2 });
-    expect(goalSwitchPatch('lose', 61.2)).toEqual({ goal: 'lose' });
+    expect(goalSwitchPatch('lose', 58)).toEqual({ goal: 'lose', goalWeightKg: 58 });
   });
 });
