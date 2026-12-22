@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { useRouter, type Href } from 'expo-router';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { useDb } from '@/data/DbProvider';
@@ -11,14 +12,17 @@ import { ScreenHeader } from '@/ui/ScreenHeader';
 
 import { copy, fmt } from './copy';
 import { isLighterWeek, planLiftLine } from './planText';
+import { editableDraft } from './planEditor';
+import { usePlanEditor } from './planEditorStore';
 import { useActivePlan, useTrainingPlans, type RunnablePlan } from './trainingPlans';
+import { GymButton } from './ui';
 
 /**
  * Settings › Gym › Your plan › a plan, read-only (training-plans.md §2, §2a, §5): its name, the week
  * shown with a stepper to look ahead, and each day in order with its lifts' library names, sets in
  * that week (lighter weeks marked), reps and rest. For the plan in use it starts on the week of the
  * next workout and names that day. Plan and day names are the user's text: plain Text, wrapping in
- * full. Plans are built and edited on the web: no edit controls.
+ * full. Edit opens the plan editor (training-plans.md §7a) for a plan this build can edit whole.
  */
 export function TrainingPlanScreen({ clientId }: { clientId: string }) {
   const { t } = useTheme();
@@ -44,7 +48,38 @@ function PlanBody({ clientId }: { clientId: string }) {
     );
   }
   const position = active?.plan.clientId === clientId ? active.position : null;
-  return <PlanView key={`${plan.clientId}:${plan.revision}`} plan={plan} position={position} />;
+  return <PlanView key={`${plan.clientId}:${plan.revision}`} plan={plan} position={position} header={<EditButton clientId={clientId} />} />;
+}
+
+/**
+ * "Edit plan" (training-plans.md §7a): opens the editor on this plan. A plan not yet on the server,
+ * or one holding something this build can't keep whole, says why instead.
+ */
+function EditButton({ clientId }: { clientId: string }) {
+  const { t } = useTheme();
+  const db = useDb();
+  const router = useRouter();
+  const row = useTrainingPlans(db).find((p) => p.row.clientId === clientId)?.row ?? null;
+  if (!row) return null;
+  const draft = editableDraft(row);
+  if (!draft) {
+    return (
+      <Text testID="plan-edit-why" style={[caption, { color: t.muted, paddingHorizontal: 6 }]}>
+        {row.documentId ? copy['planEdit.cantEdit'] : copy['planEdit.wait']}
+      </Text>
+    );
+  }
+  return (
+    <GymButton
+      testID="plan-edit-open"
+      icon="edit"
+      label={copy['planEdit.open']}
+      onPress={() => {
+        usePlanEditor.getState().open(draft);
+        router.push('/settings/plan-edit' as Href);
+      }}
+    />
+  );
 }
 
 /** A plan's weeks and days, read-only. `header` goes under the name (the plan library's template details). */

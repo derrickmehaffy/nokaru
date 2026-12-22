@@ -16,7 +16,7 @@ import { DRAFT_KEY, loadDraft } from '../draft';
 import { GymDayScreen } from '../GymDayScreen';
 import { NUMBER_PAD_KEY, resetNumberPadCache } from '../numberPad';
 import { NumberPadRow } from '../NumberPadRow';
-import { PAD_KEY, padKey, padSpoken } from '../NumberPadSheet';
+import { PAD_KEY, padKey, padOver, padSpoken } from '../NumberPadSheet';
 import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readiness';
 import { SETUP_SEEN_KEY } from '../setupSeen';
 import { GYM_TARGET } from '../ui';
@@ -258,5 +258,16 @@ describe('Settings › Gym › Big number pad', () => {
     expect(Storage.getItemSync(NUMBER_PAD_KEY)).toBe('0');
     await fireEvent.press(row);
     expect(Storage.getItemSync(NUMBER_PAD_KEY)).toBe('1');
+  });
+});
+
+describe('padOver (QA 2 on #1176)', () => {
+  it('a weight key past 2000 is over; Delete, the point and reps never are', () => {
+    expect(padOver('weight', '2000', '5', false)).toBe(true);
+    expect(padOver('weight', '200', '0', false)).toBe(false);
+    expect(padOver('weight', '2000', '5', true)).toBe(false);
+    expect(padOver('weight', '2000', 'del', false)).toBe(false);
+    expect(padOver('weight', '2000', '.', false)).toBe(false);
+    expect(padOver('reps', '50', '0', false)).toBe(false);
   });
 });

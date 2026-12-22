@@ -109,6 +109,7 @@ export const copy = {
   // #964: the cover screen's number pad
   'pad.delete': 'Delete',
   'pad.point': 'point',
+  'pad.max': 'Max {max}',
   'pad.prev': 'Previous set',
   'pad.next': 'Next set',
   'pad.title.weight': '{machine} · {what}',
@@ -1088,7 +1089,7 @@ export const copy = {
   'plans.cantRun': 'Update Nokaru to use this plan',
   'plans.view': 'View plan',
   'plans.note': 'A switch applies from your next workout. A workout already open keeps its sets.',
-  'plans.web': 'Plans are built and edited on the web.',
+  'plans.web': 'You can also build and edit plans on the web.',
   'plans.switched': 'Plan switched. It applies from your next workout.',
   'plans.gone': "This plan isn't on this phone any more.",
   'plans.off': 'Training plans are not available yet.',
@@ -1127,12 +1128,21 @@ export const copy = {
   'library.failed': "Couldn't add that plan · try again",
   'library.missing': "That plan isn't in this version of Nokaru.",
   'library.next': 'Leads on to',
-  'library.note': 'Plans from the library are used as they are. To change one, edit it on the web.',
+  'library.note': 'Plans from the library start as they are. To change one, open it in Your plan and choose Edit.',
 
   // App copy, new for sign-off: the plan editor (training-plans.md §7a, #1002). Plan, day and lift
   // names never go into these strings: they're shown in their own Text, or as a screen reader's
   // name for a row ("Move {name} up" is spoken only).
   'planEdit.title.new': 'New plan',
+  'planEdit.new': 'New plan',
+  'planEdit.new.sub': 'Build your own, or start from a plan in the library',
+  'planEdit.new.blank': 'Start from nothing',
+  'planEdit.new.blank.sub': 'One day, no lifts yet',
+  'planEdit.new.from': 'Start from a library plan',
+  'planEdit.new.dayName': 'Day 1',
+  'planEdit.open': 'Edit plan',
+  'planEdit.wait': 'You can edit this plan once it has synced.',
+  'planEdit.cantEdit': 'Update Nokaru to edit this plan.',
   'planEdit.title.edit': 'Edit plan',
   'planEdit.none': 'There is no plan open to edit.',
   'planEdit.name': 'Plan name',

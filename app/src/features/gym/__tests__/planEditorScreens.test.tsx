@@ -7,6 +7,7 @@
 import { Stack } from 'expo-router';
 import { fireEvent, renderRouter, screen, waitFor, within } from 'expo-router/testing-library';
 import { PLAN_TEMPLATES, type PlanDay } from '@nokaru/shared';
+import { Keyboard } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import DayRoute from '@/app/settings/plan-edit-day';
@@ -301,5 +302,65 @@ describe('QA 2’s #1002 checklist items', () => {
     await fireEvent.press(screen.getByTestId('plan-edit-day-1-remove'));
     expect(screen.queryByTestId('plan-day-gone')).toBeNull();
     expect(screen.getAllByTestId('plan-day-name')[0]!.props.value).toBe(T.plan.days[0]!.name);
+  });
+});
+
+describe('the start-weight pad (QA 2 on #1176)', () => {
+  const openPad = async () => {
+    usePlanEditor.getState().open(setName(addLift(blankDraft('Day A'), 'day-1', 'barbell-deadlift'), 'Example plan'));
+    await renderRouter(routes, { initialUrl: '/settings/plan-edit-day?key=day-1' });
+    const key = usePlanEditor.getState().draft!.days[0]!.lifts[0]!.key;
+    await fireEvent.press(await screen.findByTestId(`plan-day-lift-${key}-edit`));
+    await fireEvent.press(await screen.findByTestId('plan-lift-start'));
+    return screen.findByTestId('number-pad-panel');
+  };
+  const start = () => usePlanEditor.getState().draft!.days[0]!.lifts[0]!.startWeight;
+
+  it('0 is no start weight', async () => {
+    const pad = await openPad();
+    await fireEvent.press(within(pad).getByTestId('pad-key-0'));
+    expect(start()).toBeNull();
+  });
+
+  it('past 2000 it says "Max 2000" instead of capping silently', async () => {
+    const pad = await openPad();
+    for (const k of ['2', '0', '0', '0']) await fireEvent.press(within(pad).getByTestId(`pad-key-${k}`));
+    expect(screen.queryByTestId('number-pad-max')).toBeNull();
+    await fireEvent.press(within(pad).getByTestId('pad-key-5'));
+    expect(screen.getByTestId('number-pad-max')).toHaveTextContent('Max 2000');
+    expect(start()).toEqual({ weight: 2000, unit: 'lb' });
+    await fireEvent.press(within(pad).getByTestId('pad-key-del'));
+    expect(screen.queryByTestId('number-pad-max')).toBeNull();
+  });
+});
+
+describe('the day editor’s sheets (QA 2 on #1177)', () => {
+  // An open sheet hides the screen behind it from screen readers, stand-ins included
+  const HIDDEN = { includeHiddenElements: true } as const;
+  it('the lift sheet, its pad and the picker are placed against the screen, never inside the scrolled day', async () => {
+    usePlanEditor.getState().open(setName(addLift(blankDraft('Day A'), 'day-1', 'barbell-deadlift'), 'Example plan'));
+    await renderRouter(routes, { initialUrl: '/settings/plan-edit-day?key=day-1' });
+    const key = usePlanEditor.getState().draft!.days[0]!.lifts[0]!.key;
+    const body = await screen.findByTestId('plan-day-body');
+    await fireEvent.press(screen.getByTestId(`plan-day-lift-${key}-edit`));
+    expect(screen.getByTestId('plan-lift-standin', HIDDEN)).toBeTruthy();
+    expect(within(body).queryByTestId('plan-lift-standin', HIDDEN)).toBeNull();
+    await fireEvent.press(screen.getByTestId('plan-lift-start'));
+    expect(screen.getByTestId('number-pad-standin', HIDDEN)).toBeTruthy();
+    expect(within(body).queryByTestId('number-pad-standin', HIDDEN)).toBeNull();
+  });
+
+  it('picking a lift closes the search keyboard', async () => {
+    const dismiss = jest.spyOn(Keyboard, 'dismiss');
+    usePlanEditor.getState().open(blankDraft('Day A'));
+    await renderRouter(routes, { initialUrl: '/settings/plan-edit-day?key=day-1' });
+    const body = await screen.findByTestId('plan-day-body');
+    await fireEvent.press(screen.getByTestId('plan-day-add'));
+    expect(screen.getByTestId('lift-picker-standin', HIDDEN)).toBeTruthy();
+    expect(within(body).queryByTestId('lift-picker-standin', HIDDEN)).toBeNull();
+    await fireEvent.changeText(await screen.findByTestId('picker-search'), 'deadlift barbell');
+    await fireEvent.press(screen.getByTestId('picker-lift-barbell-deadlift'));
+    expect(dismiss).toHaveBeenCalled();
+    dismiss.mockRestore();
   });
 });

@@ -10,7 +10,7 @@
  * Day and lift names are the user's text or library names: plain Text, never inside a copy string.
  */
 import { useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Keyboard, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { MAX_DAY_LIFTS, MAX_SETS, PLAN_DAY_NAME_MAX, planGroupOf } from '@nokaru/shared';
 
 import { useDb } from '@/data/DbProvider';
@@ -26,7 +26,7 @@ import { ScreenHeader } from '@/ui/ScreenHeader';
 import { copy, fmt } from './copy';
 import { LiftPickerSheet } from './LiftPickerSheet';
 import { NumberPadSheet } from './NumberPadSheet';
-import { formatWeight, spokenUnit } from './plan';
+import { formatWeight, MAX_WEIGHT, spokenUnit } from './plan';
 import { PlanLiftSheet, startUnit } from './PlanLiftSheet';
 import { addLift, canMoveLift, dayMostSets, hasWeekValues, moveLift, removeLift, setDayFields, setLiftFields } from './planEditor';
 import { RowActions } from './planEditorUi';
@@ -72,72 +72,76 @@ export function DayEditorBody({ dayKey }: { dayKey: string }) {
   const minutes = (n: number) => fmt('planDay.minutes', { n });
 
   return (
-    <ScrollView testID="plan-day-body" contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      <GymField
-        testID="plan-day-name"
-        label={copy['planDay.name']}
-        value={day.name}
-        maxLength={PLAN_DAY_NAME_MAX}
-        onChangeText={(v) => update((d) => setDayFields(d, dayKey, { name: v }))}
-      />
+    // Sheets sit beside the ScrollView, never inside it: a sheet takes its place from where it is
+    // rendered, and inside the scrolled content it was placed against that, not the screen (QA 2 on #1177)
+    <View style={{ flex: 1 }}>
+      <ScrollView testID="plan-day-body" contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        <GymField
+          testID="plan-day-name"
+          label={copy['planDay.name']}
+          value={day.name}
+          maxLength={PLAN_DAY_NAME_MAX}
+          onChangeText={(v) => update((d) => setDayFields(d, dayKey, { name: v }))}
+        />
 
-      <SectionLabel>{copy['planDay.warmup']}</SectionLabel>
-      <Stepper
-        minusLabel={copy['planDay.warmup.less']}
-        plusLabel={copy['planDay.warmup.more']}
-        onMinus={() => update((d) => setDayFields(d, dayKey, { warmupMin: day.warmupMin - 1 }))}
-        onPlus={() => update((d) => setDayFields(d, dayKey, { warmupMin: day.warmupMin + 1 }))}
-      >
-        <Text testID="plan-day-warmup" accessibilityLiveRegion="polite" style={[body, { color: t.text }]}>
-          {minutes(day.warmupMin)}
+        <SectionLabel>{copy['planDay.warmup']}</SectionLabel>
+        <Stepper
+          minusLabel={copy['planDay.warmup.less']}
+          plusLabel={copy['planDay.warmup.more']}
+          onMinus={() => update((d) => setDayFields(d, dayKey, { warmupMin: day.warmupMin - 1 }))}
+          onPlus={() => update((d) => setDayFields(d, dayKey, { warmupMin: day.warmupMin + 1 }))}
+        >
+          <Text testID="plan-day-warmup" accessibilityLiveRegion="polite" style={[body, { color: t.text }]}>
+            {minutes(day.warmupMin)}
+          </Text>
+        </Stepper>
+        <SectionLabel>{copy['planDay.finisher']}</SectionLabel>
+        <Stepper
+          minusLabel={copy['planDay.finisher.less']}
+          plusLabel={copy['planDay.finisher.more']}
+          onMinus={() => update((d) => setDayFields(d, dayKey, { finisherMin: day.finisherMin - 1 }))}
+          onPlus={() => update((d) => setDayFields(d, dayKey, { finisherMin: day.finisherMin + 1 }))}
+        >
+          <Text testID="plan-day-finisher" accessibilityLiveRegion="polite" style={[body, { color: t.text }]}>
+            {minutes(day.finisherMin)}
+          </Text>
+        </Stepper>
+
+        <SectionLabel>{copy['planDay.lifts']}</SectionLabel>
+        {day.lifts.map((lift) => {
+          // Week 1's line: the lift's base as the day starts (its later weeks are the plan view's)
+          const line = planLiftLine(draft, lift, 1, weekReps);
+          const inGroup = grouped.has(lift.key);
+          const up = canMoveLift(draft, dayKey, lift.key, -1);
+          const down = canMoveLift(draft, dayKey, lift.key, 1);
+          return (
+            <View key={lift.key} testID={`plan-day-lift-${lift.key}`} style={[styles.card, { backgroundColor: t.surface }]}>
+              <Text style={[body, { color: t.text }]}>{line.name}</Text>
+              <Text style={[caption, { color: t.muted }]}>{line.detail}</Text>
+              {inGroup ? <Text testID={`plan-day-lift-${lift.key}-super`} style={[caption, { color: t.muted }]}>{copy['planDay.super']}</Text> : null}
+              {hasWeekValues(lift) ? <Text testID={`plan-day-lift-${lift.key}-weekly`} style={[caption, { color: t.muted }]}>{copy['planDay.weekly']}</Text> : null}
+              <RowActions
+                name={line.name}
+                testID={`plan-day-lift-${lift.key}`}
+                moveHint={inGroup ? copy['planDay.superHint'] : undefined}
+                onEdit={() => setEditing({ key: lift.key, pad: false, text: lift.startWeight ? formatWeight(lift.startWeight.weight) : '' })}
+                onUp={up ? () => update((d) => moveLift(d, dayKey, lift.key, -1)) : undefined}
+                onDown={down ? () => update((d) => moveLift(d, dayKey, lift.key, 1)) : undefined}
+                onRemove={() => update((d) => removeLift(d, dayKey, lift.key))}
+              />
+            </View>
+          );
+        })}
+        <Text testID="plan-day-cap" style={[caption, { color: most.sets > MAX_SETS ? t.text : t.muted }]}>
+          {fmt('planDay.cap', { sets: most.sets })}
         </Text>
-      </Stepper>
-      <SectionLabel>{copy['planDay.finisher']}</SectionLabel>
-      <Stepper
-        minusLabel={copy['planDay.finisher.less']}
-        plusLabel={copy['planDay.finisher.more']}
-        onMinus={() => update((d) => setDayFields(d, dayKey, { finisherMin: day.finisherMin - 1 }))}
-        onPlus={() => update((d) => setDayFields(d, dayKey, { finisherMin: day.finisherMin + 1 }))}
-      >
-        <Text testID="plan-day-finisher" accessibilityLiveRegion="polite" style={[body, { color: t.text }]}>
-          {minutes(day.finisherMin)}
-        </Text>
-      </Stepper>
+        {day.lifts.length < MAX_DAY_LIFTS ? (
+          <GymButton testID="plan-day-add" icon="add" label={copy['planDay.add']} onPress={() => setPicking(true)} />
+        ) : (
+          <Text testID="plan-day-full" style={[caption, { color: t.muted }]}>{copy['planDay.full']}</Text>
+        )}
 
-      <SectionLabel>{copy['planDay.lifts']}</SectionLabel>
-      {day.lifts.map((lift) => {
-        // Week 1's line: the lift's base as the day starts (its later weeks are the plan view's)
-        const line = planLiftLine(draft, lift, 1, weekReps);
-        const inGroup = grouped.has(lift.key);
-        const up = canMoveLift(draft, dayKey, lift.key, -1);
-        const down = canMoveLift(draft, dayKey, lift.key, 1);
-        return (
-          <View key={lift.key} testID={`plan-day-lift-${lift.key}`} style={[styles.card, { backgroundColor: t.surface }]}>
-            <Text style={[body, { color: t.text }]}>{line.name}</Text>
-            <Text style={[caption, { color: t.muted }]}>{line.detail}</Text>
-            {inGroup ? <Text testID={`plan-day-lift-${lift.key}-super`} style={[caption, { color: t.muted }]}>{copy['planDay.super']}</Text> : null}
-            {hasWeekValues(lift) ? <Text testID={`plan-day-lift-${lift.key}-weekly`} style={[caption, { color: t.muted }]}>{copy['planDay.weekly']}</Text> : null}
-            <RowActions
-              name={line.name}
-              testID={`plan-day-lift-${lift.key}`}
-              moveHint={inGroup ? copy['planDay.superHint'] : undefined}
-              onEdit={() => setEditing({ key: lift.key, pad: false, text: lift.startWeight ? formatWeight(lift.startWeight.weight) : '' })}
-              onUp={up ? () => update((d) => moveLift(d, dayKey, lift.key, -1)) : undefined}
-              onDown={down ? () => update((d) => moveLift(d, dayKey, lift.key, 1)) : undefined}
-              onRemove={() => update((d) => removeLift(d, dayKey, lift.key))}
-            />
-          </View>
-        );
-      })}
-      <Text testID="plan-day-cap" style={[caption, { color: most.sets > MAX_SETS ? t.text : t.muted }]}>
-        {fmt('planDay.cap', { sets: most.sets })}
-      </Text>
-      {day.lifts.length < MAX_DAY_LIFTS ? (
-        <GymButton testID="plan-day-add" icon="add" label={copy['planDay.add']} onPress={() => setPicking(true)} />
-      ) : (
-        <Text testID="plan-day-full" style={[caption, { color: t.muted }]}>{copy['planDay.full']}</Text>
-      )}
-
+      </ScrollView>
       {(() => {
         const lift = editing ? day.lifts.find((l) => l.key === editing.key) : undefined;
         if (!editing || !lift) return null;
@@ -153,7 +157,8 @@ export function DayEditorBody({ dayKey }: { dayKey: string }) {
               onChange={(text) => {
                 setEditing({ ...editing, text });
                 const w = Number(text);
-                update((d) => setLiftFields(d, dayKey, lift.key, { startWeight: text === '' || !Number.isFinite(w) ? null : { weight: Math.min(w, 2000), unit } }));
+                // 0 or empty is no start weight (QA 2 on #1176): this row is only for loaded lifts, where 0 means nothing set
+                update((d) => setLiftFields(d, dayKey, lift.key, { startWeight: text === '' || !Number.isFinite(w) || w <= 0 ? null : { weight: Math.min(w, MAX_WEIGHT), unit } }));
               }}
               onClose={() => setEditing({ ...editing, pad: false })}
             />
@@ -174,14 +179,19 @@ export function DayEditorBody({ dayKey }: { dayKey: string }) {
           equipment={gym?.equipment ?? {}}
           hide={hide}
           gymName={gym?.name ?? null}
-          onClose={() => setPicking(false)}
+          onClose={() => {
+            Keyboard.dismiss();
+            setPicking(false);
+          }}
           onPick={(id) => {
+            // The picker's search keyboard goes with it (QA 2 on #1177)
+            Keyboard.dismiss();
             update((d) => addLift(d, dayKey, id));
             setPicking(false);
           }}
         />
       ) : null}
-    </ScrollView>
+    </View>
   );
 }
 
