@@ -25,51 +25,26 @@ import { serverHasExportStream } from '@/features/appConfig/appConfig';
 import { now } from '@/data/clock';
 import { shareDirectory } from '@/features/share/shareCard';
 
+import type { Db } from '@/data/db';
+
+import { addPhoneOnly, type PhoneOnlyOutcome } from './phoneOnly/add';
+import { phoneOnlyEntries } from './phoneOnly/sources';
+import { isCompleteZip, isCompleteZipParts, ZIP_TAIL_BYTES } from './zipCheck';
+
+export { isCompleteZip, isCompleteZipParts, ZIP_TAIL_BYTES };
+
 /** export.md §1: the worst case is under 120 s; the app waits a little longer. */
 export const EXPORT_TIMEOUT_MS = 180_000;
 
 export type ExportResult =
-  | { kind: 'shared' }
+  /** `phoneOnly` (#1028): how the phone-only part went, when it was asked for. */
+  | { kind: 'shared'; phoneOnly?: PhoneOnlyOutcome }
   /** `hours` null: the streamed path can't read Retry-After (a refused download has no body). */
   | { kind: 'rateLimited'; hours: number | null }
   | { kind: 'inProgress' }
   | { kind: 'tooLarge' }
   | { kind: 'failed' };
 
-const EOCD = [0x50, 0x4b, 0x05, 0x06];
-/** The record is 22 bytes plus a comment of at most 65,535. */
-const EOCD_MIN = 22;
-const EOCD_SPAN = EOCD_MIN + 0xffff;
-
-/**
- * Whether `bytes` ends with a zip's end-of-central-directory record, and the central directory it
- * points at lies inside the file: a stream cut before the end has neither.
- */
-export function isCompleteZip(bytes: Uint8Array): boolean {
-  return isCompleteZipParts(bytes.subarray(0, 2), bytes.subarray(Math.max(0, bytes.length - EOCD_SPAN)), bytes.length);
-}
-
-/** The bytes of a file's end that the check reads: the record plus its longest comment. */
-export const ZIP_TAIL_BYTES = EOCD_SPAN;
-
-/**
- * The same check from a file's first 2 bytes, its last `tail.length` bytes (up to ZIP_TAIL_BYTES),
- * and its size, so a streamed export is checked without reading it all.
- */
-export function isCompleteZipParts(head: Uint8Array, tail: Uint8Array, total: number): boolean {
-  if (total < EOCD_MIN || head.length < 2 || head[0] !== 0x50 || head[1] !== 0x4b || tail.length > total) return false;
-  const at = total - tail.length; // the tail's first byte, in the file
-  for (let j = tail.length - EOCD_MIN; j >= 0; j--) {
-    if (tail[j] !== EOCD[0] || tail[j + 1] !== EOCD[1] || tail[j + 2] !== EOCD[2] || tail[j + 3] !== EOCD[3]) continue;
-    const u32 = (o: number) => (tail[o] | (tail[o + 1] << 8) | (tail[o + 2] << 16)) + tail[o + 3] * 0x1000000;
-    const comment = tail[j + 20] | (tail[j + 21] << 8);
-    const size = u32(j + 12);
-    const offset = u32(j + 16);
-    const i = at + j;
-    return i + EOCD_MIN + comment === total && offset + size <= i;
-  }
-  return false;
-}
 
 const codeOf = (e: ApiError): string | null => {
   const details = (e.body as { error?: { details?: { code?: unknown } } } | undefined)?.error?.details;
@@ -101,16 +76,31 @@ export function streamErrorOf(e: unknown): ExportResult {
 
 const fileName = () => `nokaru-export-${new Date(now()).toISOString().slice(0, 10)}.zip`;
 
-/** Shares `file` and deletes it when the sheet closes (cancel included). */
-async function shareAndDelete(file: File, dialogTitle: string): Promise<ExportResult> {
+/** What `exportMyData` is asked for. `phoneOnly` (#1028): add what lives only on this phone. */
+export type ExportOptions = { photos: boolean; dialogTitle: string; phoneOnlyTitle?: string; phoneOnly?: { db: Db; photos: boolean } };
+
+/**
+ * Shares the checked export `file` (with the phone-only part when asked: merged in, or a sibling
+ * shared after it), then deletes every file it made, when the sheets close (cancel included).
+ */
+async function shareAndDelete(file: File, a: ExportOptions): Promise<ExportResult> {
+  let files: File[] = [file];
+  let phoneOnly: PhoneOnlyOutcome | undefined;
   try {
-    await shareAsync(file.uri, { mimeType: 'application/zip', dialogTitle });
-    return { kind: 'shared' };
+    if (a.phoneOnly) {
+      const added = await addPhoneOnly(file, shareDirectory(), fileName(), phoneOnlyEntries(a.phoneOnly.db, { photos: a.phoneOnly.photos }));
+      files = added.files;
+      phoneOnly = added.outcome;
+    }
+    await shareAsync(files[0]!.uri, { mimeType: 'application/zip', dialogTitle: a.dialogTitle });
+    // A sibling phone-only file: its own sheet once the export's closes
+    if (files[1]) await shareAsync(files[1].uri, { mimeType: 'application/zip', dialogTitle: a.phoneOnlyTitle ?? a.dialogTitle });
+    return phoneOnly ? { kind: 'shared', phoneOnly } : { kind: 'shared' };
   } catch (e) {
     console.warn('export: the file could not be shared', e instanceof Error ? e.name : 'error');
     return { kind: 'failed' };
   } finally {
-    deleteQuietly(file);
+    for (const f of new Set([file, ...files])) deleteQuietly(f);
   }
 }
 
@@ -137,7 +127,7 @@ async function fileIsCompleteZip(file: File): Promise<boolean> {
 }
 
 /** #1039: the export streamed to the file natively (`GET`), checked, shared and deleted. */
-async function exportStreamed(a: { photos: boolean; dialogTitle: string }): Promise<ExportResult> {
+async function exportStreamed(a: ExportOptions): Promise<ExportResult> {
   const target = await authorizedUrl(`/api/me/export${a.photos ? '?photos=1' : ''}`);
   if (!target) return { kind: 'failed' };
   const dir = shareDirectory();
@@ -165,11 +155,11 @@ async function exportStreamed(a: { photos: boolean; dialogTitle: string }): Prom
     deleteQuietly(file);
     return { kind: 'failed' };
   }
-  return shareAndDelete(file, a.dialogTitle);
+  return shareAndDelete(file, a);
 }
 
 /** Makes the export and opens the share sheet; resolves once the sheet closes. Tried once, never again by itself. */
-export async function exportMyData(a: { photos: boolean; dialogTitle: string }): Promise<ExportResult> {
+export async function exportMyData(a: ExportOptions): Promise<ExportResult> {
   if (serverHasExportStream()) return exportStreamed(a);
   let bytes: Uint8Array;
   try {
@@ -187,16 +177,10 @@ export async function exportMyData(a: { photos: boolean; dialogTitle: string }):
     if (file.exists) file.delete();
     file.create();
     file.write(bytes);
-    await shareAsync(file.uri, { mimeType: 'application/zip', dialogTitle: a.dialogTitle });
-    return { kind: 'shared' };
   } catch (e) {
-    console.warn('export: the file could not be shared', e instanceof Error ? e.name : 'error');
+    console.warn('export: the file could not be written', e instanceof Error ? e.name : 'error');
+    deleteQuietly(file);
     return { kind: 'failed' };
-  } finally {
-    try {
-      if (file?.exists) file.delete();
-    } catch {
-      // The start-up sweep deletes it
-    }
   }
+  return shareAndDelete(file, a);
 }

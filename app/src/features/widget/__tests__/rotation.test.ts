@@ -15,7 +15,7 @@ import { deleteAccount } from '@/features/settings/deleteAccount';
 import { switchServer } from '@/features/settings/serverSwitch';
 import { setServerUrl } from '@/state/serverUrl';
 
-import { installWidgetSync, readWidgetMode, setWidgetMode, WIDGET_MODE_KEY, widgetModeFor } from '../store';
+import { installWidgetSync, readWidgetMode, redrawIfColoursChanged, setWidgetMode, updateQuickLogWidget, WIDGET_MODE_KEY, widgetModeFor } from '../store';
 import { ensureWidgetToken, readWidgetToken } from '../token';
 
 jest.mock('expo-crypto', () => ({
@@ -110,6 +110,15 @@ describe('the widget follows the auth status', () => {
     expect(mockUpdate).toHaveBeenCalledTimes(2);
     unsubscribe();
     expect(off).toHaveBeenCalled();
+  });
+
+  it('on resume, redraws only when the system colours changed since the last draw (#1020)', async () => {
+    mockUpdate.mockClear();
+    await updateQuickLogWidget();
+    expect(mockUpdate).toHaveBeenCalledTimes(1);
+    // Same colours (no system palette here: the app's): nothing to redraw
+    redrawIfColoursChanged();
+    expect(mockUpdate).toHaveBeenCalledTimes(1);
   });
 
   it('the store holds only the mode and a random token: nothing about the account', () => {

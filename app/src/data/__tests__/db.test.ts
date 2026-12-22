@@ -46,6 +46,7 @@ describe('local database', () => {
         'meal_entries',
         'my_foods',
         'outbox',
+        'pauses',
         'rekey_map',
         'saved_meals',
         'sleep_nights',

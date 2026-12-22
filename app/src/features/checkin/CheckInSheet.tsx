@@ -286,6 +286,7 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
       atGoal={decision.noOfferReason === 'atGoal'}
       rebuilding={rebuilding}
       edHeld={week.edHeld}
+      breakHeld={week.breakHeld}
       steady={
         week.maintain && typeof profile.maintainWeightKg === 'number'
           ? {
