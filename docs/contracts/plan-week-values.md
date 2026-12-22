@@ -100,6 +100,10 @@ PlanLift.lighterLoadPct?:     int 50–95 | null   // a lift's own, overriding t
   - **A last full session without `planWeekNo`** (built-in, a repeat or an import) passes no
     `previousRange`, so today's rule applies (App 1).
 - The hint copy for `type: 'lighter'` is the app's (App 1), for example "Lighter week: 8 at 50 kg".
+- **Types:** the lighter answer is its own `LighterHint`. `progressionHint`'s overloads return it only
+  when `lighterPct` is passed, so an app that doesn't pass it yet keeps the plain `ProgressionHint`
+  and needs no `hint.lighter` copy until it does. `progressionHintFor` takes either, for a caller
+  that passes `lighterPct` only sometimes (the connector).
 
 ## 3. Older apps, the flag and revision
 

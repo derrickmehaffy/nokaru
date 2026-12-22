@@ -385,7 +385,7 @@ describe('the gym connector (§7)', () => {
   });
 
   it('NOT_IN_LEGACY is unchanged and a legacy grant still reads gym, never the live types', async () => {
-    expect(NOT_IN_LEGACY).toEqual(['water', 'checkins', 'foods', 'body', 'recipes', 'day_tags', 'sensitive_tags']);
+    expect(NOT_IN_LEGACY).toEqual(['water', 'checkins', 'foods', 'body', 'recipes', 'day_tags', 'sensitive_tags', 'food_profile', 'goal']);
     expect(legacyAreas(false).gym).toBe('read');
     const u = await seedUser('Lee Legacy');
     const legacy = await issueGrant(u, null, 'nokaru.read');

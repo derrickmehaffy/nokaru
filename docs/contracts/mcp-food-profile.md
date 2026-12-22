@@ -28,7 +28,7 @@ each saved answer in "Changes by Claude", with Undo.
     off, `food_profile` tops out at `none`: a stored level reads as `none`, the app offers no row,
     and app-config doesn't announce `foodProfileConnector`. With it on, app-config answers
     `foodProfileConnector: true`.
-- **It goes on only after Site's privacy line is live** (§5).
+- **It goes on only after Site's privacy line is live** (§5). On since 2026-12-20: the line is live (#1076), and the build was reviewed (#1077).
 - **Settings wording** (the app's, with Security): "Food preferences: see and update your food
   questions' answers (cuisines, foods you like or avoid, textures, spice, cooking time and
   equipment, your note)." Read and write are offered as for every area.
@@ -153,6 +153,9 @@ The values above are a made-up example.
 - **Limits:** the existing per-grant write rate limit. No model call, so no cost to Nokaru.
 - **Not on the connector:** clearing the whole profile ("Clear my answers", `DELETE`) stays in the
   app.
+- **A clear removes the change rows too** (QA 3 and Security on #1077): the app's `DELETE` also
+  deletes the owner's `food_profile` change rows, in the same transaction under the owner's lock.
+  Their snapshots hold earlier answers, so no answer survives a clear, and nothing is left to undo.
 - **Answers:** `{ status: "saved" | "needs_confirmation", say, question, answered }`. `say` never
   repeats the user's free text: it's "Saved your avoid list (3 items)", not the items.
 

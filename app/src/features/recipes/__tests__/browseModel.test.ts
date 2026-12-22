@@ -156,6 +156,44 @@ describe('the matcher', () => {
   });
 });
 
+describe('equipment and keeping (recipe-equipment.md §2, #959)', () => {
+  const NO_COOK = r({ documentId: 'nocook', equipment: [] });
+  const OVEN = r({ documentId: 'oven', equipment: ['oven'], keepsDays: 4, freezes: true });
+  const OVEN_STOVE = r({ documentId: 'both', equipment: ['oven', 'stovetop'], keepsDays: 7, freezes: false });
+  const UNKNOWN = r({ documentId: 'unknown', equipment: null, keepsDays: null, freezes: null });
+  const OLD_CACHE = r({ documentId: 'old' }); // a library row cached before the fields
+  const NEWER = r({ documentId: 'newer', equipment: ['sousVide'] as never });
+  const ALL = [NO_COOK, OVEN, OVEN_STOVE, UNKNOWN, OLD_CACHE, NEWER];
+  const pick = (x: Partial<BrowseFilters>) => ids(ALL.filter((y) => matches(y, f(x), '', ctx())));
+
+  it('off by default, and an empty "Equipment I have" is off: every recipe shows', () => {
+    expect(pick({})).toEqual(ids(ALL));
+    expect(pick({ equipment: [] })).toEqual(ids(ALL));
+  });
+
+  it('only recipes whose needs are all owned; no-cook always fits; not known and an unknown need never do', () => {
+    expect(pick({ equipment: ['oven'] })).toEqual(['nocook', 'oven']);
+    expect(pick({ equipment: ['oven', 'stovetop'] })).toEqual(['nocook', 'oven', 'both']);
+  });
+
+  it('keeps N+ days and freezes well count only what is known: null is never a match, never a "no"', () => {
+    expect(pick({ keeps: 3 })).toEqual(['oven', 'both']);
+    expect(pick({ keeps: 5 })).toEqual(['both']);
+    expect(pick({ keeps: 7 })).toEqual(['both']);
+    expect(pick({ freezes: true })).toEqual(['oven']);
+  });
+
+  it('each shows as an applied filter that removes on its own, and counts on the Filters button', () => {
+    const on = f({ equipment: ['airFryer'], keeps: 7, freezes: true });
+    const list = activeFilters(on, '');
+    expect(list.map((a) => a.label)).toEqual(['Have: Air fryer', 'Keeps a week or more', 'Freezes well']);
+    expect(sheetCount(on)).toBe(3);
+    expect(list[0]!.remove(on).equipment).toEqual([]);
+    expect(list[1]!.remove(on).keeps).toBeNull();
+    expect(list[2]!.remove(on).freezes).toBe(false);
+  });
+});
+
 describe('sorts', () => {
   const a = r({ documentId: 'a', title: 'Apple oats', caloriesPerServing: 400, proteinPerServing: 20, prepMinutes: 5 });
   const b = r({ documentId: 'b', title: 'Beef bowl', caloriesPerServing: 600, proteinPerServing: 50, prepMinutes: 30 });

@@ -108,6 +108,15 @@ describe('the planner', () => {
     expect(planWindows(nowMs, p, none, opts)).toHaveLength(3);
   });
 
+  it('a planned break is quiet: nothing on its days, and the next window after it (pauses.md §3c)', () => {
+    const p = prefsWith({ water: { on: true, windows: ['morning'] }, weighIn: { on: true }, evening: { on: true } });
+    const onBreak: TodayFacts = { ...none, pausedDates: ['2026-11-25', '2026-11-26', '2026-11-27'] };
+    expect(planWindows(nowMs, p, onBreak, opts).map((x) => [x.window, phoneDate(x.at)])).toEqual([
+      ['morning', '2026-11-28'],
+      ['evening', '2026-11-28'],
+    ]);
+  });
+
   it('skips what is done today: logged, a drink within the hour, weighed, trained', () => {
     const p = prefsWith({ water: { on: true, windows: ['morning'] }, weighIn: { on: true }, evening: { on: true }, gym: { on: true, window: 'afternoon', days: [3, 4] } });
     nowMs = local(2026, 11, 25, 7, 30);

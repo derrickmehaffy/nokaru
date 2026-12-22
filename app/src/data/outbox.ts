@@ -41,6 +41,7 @@ import { sleepNights } from '../features/health/sleep/schema';
 import { bodyMeasurements } from '../features/progress/body/schema';
 import { keptLifts } from '../features/gym/keptLiftsSchema';
 import { trainingPlans } from '../features/gym/trainingPlansSchema';
+import { pauses } from '../features/pauses/schema';
 import { validateInput } from './inputValidators';
 import { bumpOutbox } from '../state/syncStatus';
 import {
@@ -73,6 +74,7 @@ export const PUSH_ENTITIES: readonly PushEntity[] = [
   'body_measurements',
   'kept_lifts',
   'training_plans',
+  'pauses',
 ];
 
 export const ENTITY_TABLES = {
@@ -92,6 +94,7 @@ export const ENTITY_TABLES = {
   body_measurements: bodyMeasurements,
   kept_lifts: keptLifts,
   training_plans: trainingPlans,
+  pauses,
 } as const;
 export type EntityTable = (typeof ENTITY_TABLES)[EntityName];
 

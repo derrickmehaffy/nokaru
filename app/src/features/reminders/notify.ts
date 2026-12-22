@@ -18,6 +18,7 @@
  *   listener dismisses one that arrives while the app is active anyway.
  * - **Never a health value** in the text (health-copy.md §7). Every call fails soft.
  */
+import { pausedOn } from '@nokaru/shared';
 import { and, desc, eq, isNull } from 'drizzle-orm';
 import * as Notifications from 'expo-notifications';
 import Storage from 'expo-sqlite/kv-store';
@@ -27,12 +28,13 @@ import type { Db } from '@/data/db';
 import { dayOffOn } from '@/data/queries';
 import { mealEntries, weightEntries } from '@/data/schema';
 import { workoutSessions } from '@/features/gym/schema';
+import { livePauses } from '@/features/pauses/data';
 import { waterEntries } from '@/features/water/schema';
 import { CHECKIN_UI_ENABLED } from '@/features/checkin/flags';
 import { foregroundBehavior } from '@/features/gym/notify';
 import { reminderCopy, reminderTitle } from './copy';
 import { PUSH_KINDS, resetReminderPrefs, useReminderPrefs, WINDOW_KEYS, type PushKind, type WindowKey } from './prefs';
-import { phoneDate, planWindows, type PlannedWindow, type TodayFacts } from './schedule';
+import { HORIZON_DAYS, phoneDate, planWindows, type PlannedWindow, type TodayFacts } from './schedule';
 
 /** The evening check's channel (the one channel before the budget; its settings are kept). */
 export const REMINDER_CHANNEL = 'reminders';
@@ -215,7 +217,19 @@ const liveOn = (db: Db, table: typeof weightEntries | typeof workoutSessions, da
 /** Today's facts for the skip rules (the phone's day). */
 export function todayFacts(db: Db, nowMs: number): TodayFacts {
   const date = phoneDate(nowMs);
-  return { logged: loggedOn(db, date), lastDrinkAt: lastDrinkAt(db), weighed: liveOn(db, weightEntries, date), trained: liveOn(db, workoutSessions, date) };
+  return { logged: loggedOn(db, date), lastDrinkAt: lastDrinkAt(db), weighed: liveOn(db, weightEntries, date), trained: liveOn(db, workoutSessions, date), pausedDates: pausedDatesFrom(db, nowMs) };
+}
+
+/** The phone days inside a live break from today through the planning horizon (pauses.md §3c). */
+export function pausedDatesFrom(db: Db, nowMs: number): string[] {
+  const breaks = livePauses(db);
+  if (breaks.length === 0) return [];
+  const out: string[] = [];
+  for (let i = 0; i <= HORIZON_DAYS; i++) {
+    const d = phoneDate(nowMs + i * 86_400_000);
+    if (pausedOn(breaks, d)) out.push(d);
+  }
+  return out;
 }
 
 // ── The calm-cadence offer (#495 §3 rule 8) ─────────────────────────────────────────────────────
