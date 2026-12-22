@@ -540,7 +540,7 @@ describe('meal detail', () => {
     const id = await seedMeal({ items: SANDWICH, calories: 620, proteinG: 32 });
     await openMeal(id);
     await fireEvent.press(screen.getByTestId('move-item-button'));
-    let node = screen.getByTestId('move-item-sheet').parent;
+    let node = (await screen.findByTestId('move-item-sheet-panel')).parent;
     while (node) {
       expect(node.type).not.toBe('RCTScrollView');
       node = node.parent;
