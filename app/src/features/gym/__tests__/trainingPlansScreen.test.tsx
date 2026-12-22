@@ -233,7 +233,7 @@ describe('the list', () => {
 describe('the plan, read-only', () => {
   const detail = (key: string) => screen.getByTestId(`plan-lift-${key}`);
 
-  it('shows each day in order with library names and the sets of week 1; no edit controls', async () => {
+  it('shows each day in order with library names and the sets of week 1; Edit plan is its only edit control (#1002)', async () => {
     insertPlans(plan('a'));
     await renderRouter(routes, { initialUrl: '/settings/plan?id=a' });
     expect(screen.getByTestId('plan-name')).toHaveTextContent('Example plan a');
@@ -246,8 +246,8 @@ describe('the plan, read-only', () => {
     expect(screen.getByText('You can also build and edit plans on the web.')).toBeOnTheScreen();
     expect(screen.queryByTestId('plan-in-use')).toBeNull();
     expect(screen.queryByTestId('plan-next-day')).toBeNull();
-    // Only the week stepper and Back are buttons
-    expect(screen.getAllByRole('button').map((b) => b.props.accessibilityLabel)).toEqual(['Back', 'Previous week', 'Next week']);
+    // Back, Edit plan (training-plans.md §7a) and the week stepper are the only buttons
+    expect(screen.getAllByRole('button').map((b) => b.props.accessibilityLabel)).toEqual(['Back', 'Edit plan', 'Previous week', 'Next week']);
   });
 
   it('the stepper looks ahead: weekSets from week 2, a lift’s own sets from week 3, week 4 lighter; it stops at 1 and at the last week', async () => {
