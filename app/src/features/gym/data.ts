@@ -5,7 +5,7 @@
 import { useSyncExternalStore } from 'react';
 import { and, desc, eq, isNull, max, sql } from 'drizzle-orm';
 
-import { exerciseLoad, highestPlanSequenceNo, topWorkingWeight, weekOf, type SlotOutcome, type WeightUnit } from '@nokaru/shared';
+import { exerciseLoad, highestPlanSequenceNo, topWorkingWeight, weekOf, type SessionSuperset, type SlotOutcome, type WeightUnit } from '@nokaru/shared';
 
 import { ApiError } from '@/api/client';
 import type { Db } from '@/data/db';
@@ -60,6 +60,8 @@ export interface SessionDraftInput {
   planDay?: string;
   planRevision?: number;
   planWeekNo?: number;
+  /** supersets.md §3 (#956): the groups done this session, pruned to done lifts; absent with none. Sent only with `supersets` (sync.ts). */
+  supersets?: SessionSuperset[];
 }
 
 // Tiny change feed so MoveSummary refreshes after a save without a live query.
@@ -102,7 +104,7 @@ export function saveSession(db: Db, draft: SessionDraftInput): WorkoutSessionRow
   // A session with no gym keeps the phase 1 body: gymId is sent only when there is one.
   if (payload.gymId == null) delete payload.gymId;
   // A plan session keeps its body too: no repeat or routine keys, not even null.
-  for (const k of ['repeatOf', 'routineId', 'routineName', 'planId', 'planDay', 'planRevision', 'planWeekNo'] as const) if (payload[k] == null) delete payload[k];
+  for (const k of ['repeatOf', 'routineId', 'routineName', 'planId', 'planDay', 'planRevision', 'planWeekNo', 'supersets'] as const) if (payload[k] == null) delete payload[k];
   const issues = validateInput('workout_sessions', payload, 'create');
   if (issues && issues.length > 0) throw new ApiError('invalid', { message: 'Invalid workout session', issues });
   db.transaction((tx) => {
