@@ -253,6 +253,7 @@ Each of these contracts says its data is "in the export". This contract is that 
 - [gym.md](gym.md) (sessions, kept lifts, training plans' sessions, gyms with plates and setup notes,
   set effort and tags);
 - [gym-repeats.md](gym-repeats.md) (repeat fields);
+- [warmup-templates.md](warmup-templates.md) (saved warm-up ramps per lift);
 - [eased-sets.md](eased-sets.md) (`eased`, `sore` skips);
 - [mcp-live-gym.md](mcp-live-gym.md) §9 (**not** exported: transient, §3 above);
 - [training-plans.md](training-plans.md) §2 (the "app-export contract list" there is this contract);
