@@ -98,7 +98,7 @@ export function BarcodeResultScreen({ code }: { code: string }) {
         <ScrollView contentContainerStyle={styles.content}>
           <View style={[styles.card, { backgroundColor: t.surface }]}>
             <Text testID="barcode-message" accessibilityLiveRegion="polite" style={[body, { color: t.text }]}>
-              {messageOf(result.kind)}
+              {result.kind === 'not_found' && packagePhoto ? BARCODE_COPY.notFoundPhotos : messageOf(result.kind)}
             </Text>
             {/* package-photos.md: after a miss, read the pack itself into a My food with this barcode */}
             {result.kind === 'not_found' && packagePhoto ? <PackagePhotos barcode={code} /> : null}
