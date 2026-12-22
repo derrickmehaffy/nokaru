@@ -55,6 +55,12 @@ export interface DraftPlanLift {
    * load set on it or its plan. Absent: the week changes sets only, as before.
    */
   lighterPct?: number;
+  /**
+   * plan-week-values.md §2a (#1003): at a block change, the range the last full session was done under
+   * (`repsInWeek` at its `planWeekNo`) when its top is above this week's. The hint then adds a step only
+   * if that session reached the top of its old range. Absent: today's rule.
+   */
+  previousRange?: { min: number; max: number };
 }
 
 /** The plan day a session runs, as written on the session (§5) and shown on the gym day. */
@@ -84,7 +90,12 @@ export interface DraftPlan {
  * (app-config `planWeekReps`, plan-week-values.md §1) each lift's rep range is the week's
  * (`repsInWeek`); without it, the lift's own range, as an older server's plans have only that.
  */
-export function draftPlanOf(plan: RunnablePlan, position: Pick<PlanPosition, 'day' | 'week' | 'beyondPlan'>, opts: { weekReps?: boolean } = {}): DraftPlan {
+export function draftPlanOf(
+  plan: RunnablePlan,
+  position: Pick<PlanPosition, 'day' | 'week' | 'beyondPlan'>,
+  /** `lastWeekOf`: a lift's last full session's plan week (LastWeight.planWeekNo), for the block change. */
+  opts: { weekReps?: boolean; lastWeekOf?: (exerciseId: string) => number | null | undefined } = {},
+): DraftPlan {
   const day: PlanDay = position.day;
   const reps = (l: PlanDay['lifts'][number]) => (opts.weekReps ? repsInWeek(plan, l, position.week) : { repMin: l.repMin, repMax: l.repMax });
   // §2: a scheduled lighter week (never one the user picks) drops the weight, with planWeekReps only
@@ -93,6 +104,14 @@ export function draftPlanOf(plan: RunnablePlan, position: Pick<PlanPosition, 'da
     if (!opts.weekReps || !lighterWeek || !dropsOnLighterWeek(l)) return {};
     const pct = lighterLoadOf(plan, l);
     return pct === null ? {} : { lighterPct: pct };
+  };
+  // §2a: a block change is a lower top than the range the last full session was done under. A session
+  // without a plan week (built-in, a repeat, an import) passes none: today's rule.
+  const previousRange = (l: PlanDay['lifts'][number]): { previousRange?: { min: number; max: number } } => {
+    const was = opts.weekReps ? opts.lastWeekOf?.(l.exerciseId) : null;
+    if (!was) return {};
+    const prev = repsInWeek(plan, l, was);
+    return prev.repMax > reps(l).repMax ? { previousRange: { min: prev.repMin, max: prev.repMax } } : {};
   };
   return {
     planId: plan.documentId,
@@ -116,6 +135,7 @@ export function draftPlanOf(plan: RunnablePlan, position: Pick<PlanPosition, 'da
       progression: l.progression,
       startWeight: l.startWeight ?? null,
       ...lighterPct(l),
+      ...previousRange(l),
     })),
   };
 }
@@ -201,6 +221,7 @@ const StoredPlanLift = z.strictObject({
   progression: z.enum(['double', 'reps', 'none']),
   startWeight: z.strictObject({ weight: z.number().min(0).max(2000), unit: z.enum(['lb', 'kg']) }).nullable(),
   lighterPct: z.int().min(50).max(95).optional(),
+  previousRange: z.strictObject({ min: z.int().min(1).max(50), max: z.int().min(1).max(50) }).optional(),
 });
 const StoredDraftPlan = z.strictObject({
   planId: z.string().regex(/^[a-z0-9]{1,64}$/),
@@ -238,5 +259,12 @@ export function planRestSeconds(d: { plan?: DraftPlan }, key: string): number | 
  */
 export function planHintOpts(d: { plan?: DraftPlan }, key: string): HintOpts | undefined {
   const l = planLiftOf(d, key);
-  return l ? { repRange: { min: l.repMin, max: l.repMax }, progression: l.progression, ...(l.lighterPct !== undefined ? { lighterPct: l.lighterPct } : {}) } : undefined;
+  return l
+    ? {
+        repRange: { min: l.repMin, max: l.repMax },
+        progression: l.progression,
+        ...(l.lighterPct !== undefined ? { lighterPct: l.lighterPct } : {}),
+        ...(l.previousRange ? { previousRange: l.previousRange } : {}),
+      }
+    : undefined;
 }
