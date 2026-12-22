@@ -335,17 +335,19 @@ describe('the start-weight pad (QA 2 on #1176)', () => {
 });
 
 describe('the day editor’s sheets (QA 2 on #1177)', () => {
+  // An open sheet hides the screen behind it from screen readers, stand-ins included
+  const HIDDEN = { includeHiddenElements: true } as const;
   it('the lift sheet, its pad and the picker are placed against the screen, never inside the scrolled day', async () => {
     usePlanEditor.getState().open(setName(addLift(blankDraft('Day A'), 'day-1', 'barbell-deadlift'), 'Example plan'));
     await renderRouter(routes, { initialUrl: '/settings/plan-edit-day?key=day-1' });
     const key = usePlanEditor.getState().draft!.days[0]!.lifts[0]!.key;
     const body = await screen.findByTestId('plan-day-body');
     await fireEvent.press(screen.getByTestId(`plan-day-lift-${key}-edit`));
-    expect(screen.getByTestId('plan-lift-standin')).toBeTruthy();
-    expect(within(body).queryByTestId('plan-lift-standin')).toBeNull();
+    expect(screen.getByTestId('plan-lift-standin', HIDDEN)).toBeTruthy();
+    expect(within(body).queryByTestId('plan-lift-standin', HIDDEN)).toBeNull();
     await fireEvent.press(screen.getByTestId('plan-lift-start'));
-    expect(screen.getByTestId('number-pad-standin')).toBeTruthy();
-    expect(within(body).queryByTestId('number-pad-standin')).toBeNull();
+    expect(screen.getByTestId('number-pad-standin', HIDDEN)).toBeTruthy();
+    expect(within(body).queryByTestId('number-pad-standin', HIDDEN)).toBeNull();
   });
 
   it('picking a lift closes the search keyboard', async () => {
@@ -354,8 +356,8 @@ describe('the day editor’s sheets (QA 2 on #1177)', () => {
     await renderRouter(routes, { initialUrl: '/settings/plan-edit-day?key=day-1' });
     const body = await screen.findByTestId('plan-day-body');
     await fireEvent.press(screen.getByTestId('plan-day-add'));
-    expect(screen.getByTestId('lift-picker-standin')).toBeTruthy();
-    expect(within(body).queryByTestId('lift-picker-standin')).toBeNull();
+    expect(screen.getByTestId('lift-picker-standin', HIDDEN)).toBeTruthy();
+    expect(within(body).queryByTestId('lift-picker-standin', HIDDEN)).toBeNull();
     await fireEvent.changeText(await screen.findByTestId('picker-search'), 'deadlift barbell');
     await fireEvent.press(screen.getByTestId('picker-lift-barbell-deadlift'));
     expect(dismiss).toHaveBeenCalled();
