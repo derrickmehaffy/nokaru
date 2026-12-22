@@ -187,6 +187,7 @@ import {
 import { useProfileToday } from './profileDate';
 import { holdsIncrease, markStopSignsSeen, needsRecheck, stopSignsSeen, useReadiness } from './readiness';
 import { markSetupSeen, setupSeen } from './setupSeen';
+import { useNumberPad } from './numberPad';
 import { useOnePage } from './onePage';
 import { isSwipe, lastVoiceSet, nextPageAfter, pageIndex, samePage, swipePages, swipeStep, type PageKey } from './swipePages';
 import { stateWord, SwipeNav, SwipeNextButton, SwipeStrip, SwipeVoiceLine, WrapRow } from './SwipeParts';
@@ -204,6 +205,7 @@ import { dismissToday, setLighterToday, useRecoveryDay } from './recoveryDay';
 import { syncWarmups } from './warmupSync';
 import { WarmupSheet } from './WarmupSheet';
 import { SetWeightSheet } from './SetWeightSheet';
+import { NumberPadSheet } from './NumberPadSheet';
 import { closeLiveSession, discardLiveSession } from './live/session';
 import { changedByVoice, undoVoiceSkips } from './live/apply';
 import { useLiveVoice } from './live/useLiveVoice';
@@ -1035,6 +1037,8 @@ function GymDay({
   // A working set's weight sheet: which lift's which set (by its setIndex, so the row is found again
   // after a warm-up row comes or goes above it).
   const [setFor, setSetFor] = useState<{ slot: SlotId; setIndex: number } | null>(null);
+  // #964: the cover's number pad, for a lift's weight or one set's reps
+  const [padFor, setPadFor] = useState<{ slot: SlotId; kind: 'weight' } | { slot: SlotId; kind: 'reps'; row: number } | null>(null);
   const setButton = useRef<ComponentRef<typeof View>>(null);
   // The warm-up row's menu (⋯ on its label): which lift's.
   const [warmupMenuFor, setWarmupMenuFor] = useState<SlotId | null>(null);
@@ -1072,6 +1076,8 @@ function GymDay({
   const [foldOpen, setFoldOpen] = useState(false);
   // Task ONEPAGE: "One exercise at a time" (a device setting), and this visit's "Show all".
   const onePage = useOnePage();
+  // #964: the cover's big number pad (Settings › Gym; on by default)
+  const numberPad = useNumberPad();
   const [showAll, setShowAll] = useState(false);
   // Workout layout Swipe (a device setting; the folded screen only): one lift a page. `swipePage` is
   // the page shown, pinned once shown, so the page never moves under you (a voice set on another
@@ -2086,6 +2092,7 @@ function GymDay({
         onRowLayout={onRowLayout}
         onWeightFocus={onWeightFocus}
         onAddSet={() => patchExercise(cardEx.slot, (x) => addWorkingSet(x, cardEx.repRange[0]))}
+        onOpenPad={wide || !numberPad ? undefined : (field) => setPadFor({ slot: cardEx.slot, ...field })}
       />
     ) : null;
 
@@ -3001,6 +3008,19 @@ function GymDay({
           onLater={() => swapLater(swapFor)}
           returnFocusRef={moreButton}
           plates={gymPlatesOf(gym)}
+        />
+      ) : null}
+      {/* #964: the cover's number pad (the card's weight, or one set's reps with the set before and after) */}
+      {padFor && draft.exercises[padFor.slot] ? (
+        <CoverPad
+          key={padFor.kind === 'weight' ? `pad-${padFor.slot}-w` : `pad-${padFor.slot}-${padFor.row}`}
+          at={padFor}
+          x={draft.exercises[padFor.slot]}
+          machine={slotName(draft, padFor.slot)}
+          onWeight={(text) => patchExercise(padFor.slot, (y) => ({ ...y, weightText: text }))}
+          onReps={(row, reps) => patchExercise(padFor.slot, (y) => ({ ...y, sets: y.sets.map((r, i) => (i === row ? { ...r, reps } : r)) }))}
+          onRow={(row) => setPadFor({ slot: padFor.slot, kind: 'reps', row })}
+          onClose={() => setPadFor(null)}
         />
       ) : null}
       {noteFor && gym ? (
@@ -4227,6 +4247,7 @@ function MachineCard({
   onStepReps,
   onToggle,
   onAddSet,
+  onOpenPad,
   onOpenMore,
   moreRef,
   testID,
@@ -4355,6 +4376,11 @@ function MachineCard({
   onStepReps: (setIdx: number, dir: 1 | -1) => void;
   onToggle: (setIdx: number) => void;
   onAddSet: () => void;
+  /**
+   * #964, the cover screen: a tap on the weight or a set's reps opens the large number pad instead of
+   * the system keyboard. Absent (the inner screen, an added lift): the field and the steppers as before.
+   */
+  onOpenPad?: (field: { kind: 'weight' } | { kind: 'reps'; row: number }) => void;
 }) {
   const { t } = useTheme();
   const e = lift ?? SLOT_EXERCISES[index];
@@ -4664,6 +4690,29 @@ function MachineCard({
               the field takes no touches for it (a native view group honours pointerEvents; the field
               itself doesn't): they land on this Pressable, which hands a drag to the list and turns
               a tap into editing. */}
+          {onOpenPad ? (
+            // #964: the cover's pad, one large target that says what it changes and the value
+            <Pressable
+              testID={`weight-pad-${e.id}`}
+              accessibilityRole="button"
+              accessibilityLabel={`${name} ${load === 'assisted' ? 'help' : 'weight'} in ${spokenUnit(draft.unit)}, ${draft.weightText === '' ? '0' : draft.weightText}`}
+              accessibilityHint={copy['pad.open.hint']}
+              onPress={() => onOpenPad({ kind: 'weight' })}
+              style={({ pressed }) => ({
+                minHeight: GYM_TARGET,
+                minWidth: 72,
+                justifyContent: 'center',
+                backgroundColor: t.surface2,
+                borderRadius: radii.md,
+                paddingHorizontal: 8,
+                opacity: pressed ? 0.8 : 1,
+              })}
+            >
+              <Text testID={`weight-${e.id}`} maxFontSizeMultiplier={1.6} style={[headline, { color: draft.weightText === '' ? t.muted : t.text, textAlign: 'center' }]}>
+                {draft.weightText === '' ? '0' : draft.weightText}
+              </Text>
+            </Pressable>
+          ) : (
           <Pressable
             testID={`weight-tap-${e.id}`}
             accessible={false}
@@ -4712,6 +4761,7 @@ function MachineCard({
               />
             </View>
           </Pressable>
+          )}
         </Stepper>
         {basisOwnLine ? (
           <View testID={`weight-basis-line-${e.id}`} style={{ width: '100%' }}>
@@ -4818,14 +4868,30 @@ function MachineCard({
               onMinus={() => onStepReps(i, -1)}
               onPlus={() => onStepReps(i, 1)}
             >
-              <Text
-                testID={`reps-${e.id}-${i}`}
-                maxFontSizeMultiplier={1.6}
-                style={[headline, { color: t.text, textAlign: 'center' }]}
-                accessibilityLabel={`${s.reps} ${copy['lift.reps']}`}
-              >
-                {s.reps}
-              </Text>
+              {onOpenPad ? (
+                // #964: the cover's pad for this set's reps
+                <Pressable
+                  testID={`reps-pad-${e.id}-${i}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${rowName}, ${baseName}, ${s.reps} ${copy['lift.reps']}`}
+                  accessibilityHint={copy['pad.open.hint']}
+                  onPress={() => onOpenPad({ kind: 'reps', row: i })}
+                  style={({ pressed }) => ({ minHeight: GYM_TARGET, minWidth: GYM_TARGET, justifyContent: 'center', opacity: pressed ? 0.7 : 1 })}
+                >
+                  <Text testID={`reps-${e.id}-${i}`} maxFontSizeMultiplier={1.6} style={[headline, { color: t.text, textAlign: 'center' }]}>
+                    {s.reps}
+                  </Text>
+                </Pressable>
+              ) : (
+                <Text
+                  testID={`reps-${e.id}-${i}`}
+                  maxFontSizeMultiplier={1.6}
+                  style={[headline, { color: t.text, textAlign: 'center' }]}
+                  accessibilityLabel={`${s.reps} ${copy['lift.reps']}`}
+                >
+                  {s.reps}
+                </Text>
+              )}
             </Stepper>
             {/* Done is said by the icon (a check against an empty circle) and to screen readers by
                 the checked state, never by colour alone. */}
@@ -4908,5 +4974,59 @@ function MachineCard({
       )}
       {stacked ? links : null}
     </Card>
+  );
+}
+
+/**
+ * #964: the cover's number pad for one lift: its weight, or one set's reps with the working set before
+ * and after. The pad keeps the reps within 0–50 as the steppers do.
+ */
+function CoverPad({
+  at,
+  x,
+  machine,
+  onWeight,
+  onReps,
+  onRow,
+  onClose,
+}: {
+  at: { kind: 'weight' } | { kind: 'reps'; row: number };
+  x: SlotDraft;
+  machine: string;
+  onWeight: (text: string) => void;
+  onReps: (row: number, reps: number) => void;
+  onRow: (row: number) => void;
+  onClose: () => void;
+}) {
+  if (at.kind === 'weight') {
+    const what = exerciseLoad(x.exercise ?? '') === 'assisted' ? fmt('lift.weight.assist', { unit: x.unit }) : fmt('lift.weight', { unit: x.unit });
+    return (
+      <NumberPadSheet
+        kind="weight"
+        title={fmt('pad.title.weight', { machine, what })}
+        value={x.weightText}
+        unitWords={spokenUnit(x.unit)}
+        onChange={onWeight}
+        onClose={onClose}
+      />
+    );
+  }
+  const s = x.sets[at.row];
+  if (!s) return null;
+  const working = x.sets.flatMap((w, i) => (w.warmup ? [] : [i]));
+  const here = working.indexOf(at.row);
+  const prev = here > 0 ? working[here - 1] : undefined;
+  const next = here >= 0 && here < working.length - 1 ? working[here + 1] : undefined;
+  return (
+    <NumberPadSheet
+      kind="reps"
+      title={fmt('pad.title.reps', { machine, set: fmt('lift.set', { n: s.setIndex }) })}
+      value={String(s.reps)}
+      unitWords={copy['lift.reps']}
+      onChange={(text) => onReps(at.row, Math.min(50, Number(text) || 0))}
+      onClose={onClose}
+      onPrev={prev === undefined ? undefined : () => onRow(prev)}
+      onNext={next === undefined ? undefined : () => onRow(next)}
+    />
   );
 }
