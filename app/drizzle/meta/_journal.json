@@ -267,6 +267,13 @@
       "when": 1797920393496,
       "tag": "0037_plan_lighter_load",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "6",
+      "when": 1797930578657,
+      "tag": "0038_something_hurt",
+      "breakpoints": true
     }
   ]
 }

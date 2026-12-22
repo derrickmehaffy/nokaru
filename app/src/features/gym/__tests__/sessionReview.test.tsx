@@ -406,6 +406,49 @@ describe('effort (P13): "How hard was it overall?"', () => {
   });
 });
 
+describe('#994: "Did anything hurt?"', () => {
+  const hurtOf = (id: string) => db.select().from(workoutSessions).where(eq(workoutSessions.clientId, id)).get()!.somethingHurt;
+  const checked = (key: string) => screen.getByTestId(`review-hurt-${key}`).props.accessibilityState?.checked;
+
+  it('No and Yes as a radio group; Yes asks where and takes a note; each saves one update with somethingHurt alone', async () => {
+    db.delete(outbox).run(); // the creates have gone out
+    await renderRouter(routes, { initialUrl: `/history/session/${S1}` });
+    const group = await screen.findByTestId('review-hurt-answer');
+    expect(group.props.accessibilityRole).toBe('radiogroup');
+    expect(group.props.accessibilityLabel).toBe('Did anything hurt?');
+    expect(screen.queryByTestId('review-hurt-area')).toBeNull();
+
+    await fireEvent.press(screen.getByTestId('review-hurt-no'));
+    expect(hurtOf(S1)).toEqual({ answer: 'none' });
+    await waitFor(() => expect(checked('no')).toBe(true));
+    expect(listOps(db)).toHaveLength(1);
+    expect(listOps(db)[0]).toMatchObject({ entity: 'workout_sessions', clientId: S1, op: 'update', payload: { somethingHurt: { answer: 'none' } } });
+
+    await fireEvent.press(screen.getByTestId('review-hurt-yes'));
+    await waitFor(() => expect(checked('yes')).toBe(true));
+    expect(hurtOf(S1)).toEqual({ answer: 'yes', area: null, note: null });
+    const areas = screen.getByTestId('review-hurt-area');
+    expect(areas.props.accessibilityRole).toBe('radiogroup');
+    await fireEvent.press(screen.getByTestId('review-hurt-area-knee'));
+    expect(hurtOf(S1)).toMatchObject({ answer: 'yes', area: 'knee' });
+    await waitFor(() => expect(checked('area-knee')).toBe(true));
+
+    const note = screen.getByTestId('review-hurt-note');
+    expect(note.props.maxLength).toBe(100);
+    await fireEvent.changeText(note, '  sharp on the way down  ');
+    await fireEvent(note, 'endEditing');
+    expect(hurtOf(S1)).toEqual({ answer: 'yes', area: 'knee', note: 'sharp on the way down' });
+    // One coalesced update per session, carrying only the answer
+    expect(Object.keys(listOps(db).at(-1)!.payload as object)).toEqual(['somethingHurt']);
+
+    // The selected Yes again clears the answer (not asked)
+    await fireEvent.press(screen.getByTestId('review-hurt-yes'));
+    expect(hurtOf(S1)).toBeNull();
+    await waitFor(() => expect(screen.queryByTestId('review-hurt-area')).toBeNull());
+    expect(hurtOf(S2)).toBeNull();
+  });
+});
+
 describe('a repeat (P14 phase 2, gym-repeats.md): its title names the repeated session, never a second "Session N"', () => {
   const R = 'b1000000-0000-4000-8000-000000000003';
   const repeat = (repeatOf: string) =>
