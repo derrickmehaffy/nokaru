@@ -2,6 +2,7 @@
  * Setup notes on a gym (docs/contracts/gym.md "Setup notes"): the `setupNotes` field and its rules,
  * `get_gym`'s answer, `set_setup_note`, and its change with undo.
  */
+import { EXERCISE_LIBRARY } from '../../src/shared/gym/library';
 import { SETUP_NOTES_MAX, SetupNotes } from '../../src/shared/schemas';
 import { TYPES } from '../helpers/fixtures';
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
@@ -154,6 +155,51 @@ describe('the connector', () => {
     expect((await request().post(`/api/me/claude-changes/${item.id}/undo`).set(as(u.token)).send({})).status).toBe(200);
     expect((await q(GYM).findOne({ where: { documentId: gym.documentId } })).setupNotes).toBeNull();
   });
+
+  // #1132 (QA 3's mutants on #1007)
+  it('S1: a padded note is stored trimmed (app and connector); an all-spaces note is refused and writes nothing', async () => {
+    const u = await seedUser('Notes Pad');
+    const gym = await makeGym(u);
+    expect((await putGym(u, gym.documentId, { setupNotes: { 'leg-press': '  Seat 4  ' } })).status).toBe(200);
+    expect((await q(GYM).findOne({ where: { documentId: gym.documentId } })).setupNotes).toEqual({ 'leg-press': 'Seat 4' });
+    const { raw } = await issueGrant(u, GYM_WRITE);
+    expect(errorOf(await callTool(raw, 'set_setup_note', { exerciseId: 'goblet-squat', note: '    ' }))).toMatch(/plain line/);
+    expect((await q(GYM).findOne({ where: { documentId: gym.documentId } })).setupNotes).toEqual({ 'leg-press': 'Seat 4' });
+  });
+
+  it('S5/W3: the 150-note cap can’t be reached today: fewer lift ids exist than the cap (a guard: grow past it and test the cap)', () => {
+    // Keys are a closed set of lift ids, so a map can never hold more notes than there are ids. If the
+    // library grows past the cap, this fails: then add the 151-note PUT (400) and set_setup_note tests.
+    const ids = new Set([
+      ...(EXERCISE_LIBRARY.exercises as ReadonlyArray<{ id: string; swaps?: ReadonlyArray<{ id: string }> }>).flatMap((e) => [e.id, ...(e.swaps ?? []).map((x) => x.id)]),
+      ...(EXERCISE_LIBRARY.catalog as ReadonlyArray<{ id: string }>).map((c) => c.id),
+    ]);
+    expect(ids.size).toBeLessThanOrEqual(SETUP_NOTES_MAX);
+  });
+
+  it('W4: clearing the only note stores null, not {}', async () => {
+    const u = await seedUser('Notes Last');
+    const gym = await makeGym(u, { setupNotes: { 'leg-press': 'Seat 4' } });
+    const { raw } = await issueGrant(u, GYM_WRITE);
+    expect(okOf(await callTool(raw, 'set_setup_note', { exerciseId: 'leg-press', note: null }))).toMatchObject({ status: 'updated' });
+    expect((await q(GYM).findOne({ where: { documentId: gym.documentId } })).setupNotes).toBeNull();
+  });
+
+  it('C1: Undo of an older change is changed_since once a newer change on the lift wrote the same note', async () => {
+    const u = await seedUser('Notes Twice');
+    const gym = await makeGym(u);
+    const { raw, grantId } = await issueGrant(u, GYM_WRITE);
+    for (const note of ['Seat 4', 'Seat 5', 'Seat 4']) okOf(await callTool(raw, 'set_setup_note', { exerciseId: 'leg-press', note }));
+    const [first] = await q(CHANGE).findMany({ where: { grantId }, orderBy: { id: 'asc' } });
+    // The stored note is the one the first change wrote, but a newer change on the lift wrote it
+    const undo = await request().post(`/api/me/claude-changes/${first.id}/undo`).set(as(u.token));
+    expect([undo.status, undo.body.error?.details?.code]).toEqual([409, 'changed_since']);
+    expect((await q(GYM).findOne({ where: { documentId: gym.documentId } })).setupNotes).toEqual({ 'leg-press': 'Seat 4' });
+  });
+
+  // G1 (get_gym's userText on each note) and L1 (the PUT's gym row lock) stay untested on purpose:
+  // a stored note has already passed SetupNotes (no unsafe character, at most 80), so userText can't
+  // change it (defence in depth); and the lock is a race a request test can't see.
 
   it('app-config announces setupNotes: true', async () => {
     expect((await request().get('/api/app-config')).body).toMatchObject({ setupNotes: true });

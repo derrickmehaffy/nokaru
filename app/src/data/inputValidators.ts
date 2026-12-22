@@ -36,6 +36,9 @@ import {
   ActivitySessionInput,
   activityIssues,
   DayOffInput,
+  DayTagInput,
+  PauseFields,
+  PauseInput,
   EquipmentProfile,
   GymInput,
   MealEntryInput,
@@ -74,6 +77,9 @@ const MealCreate = MealEntryInput.extend({ photoFile: z.string().min(1).max(1000
 const WeightCreate = WeightEntryInput.strict();
 const SavedMealCreate = SavedMealInput.strict();
 const DayOffCreate = DayOffInput.strict();
+/** day-tags.md §2: a preset synced tag on a day; never Period (phone only), never free text. localDate and tag are fixed after create. */
+const DayTagCreate = DayTagInput.strict();
+const DayTagUpdate = z.object({}).strict();
 /** sleep.md §1, with its cross-field rules (sleepIssues) checked at enqueue as the server will. */
 const sleepRules = (v: Record<string, unknown>, ctx: z.RefinementCtx) => {
   for (const i of sleepIssues(v)) ctx.addIssue({ code: 'custom', path: i.path, message: i.message });
@@ -203,6 +209,12 @@ const TrainingPlanCreate = TrainingPlanFieldsSchema.extend({ source: z.literal('
     for (const issue of planIssues(plan)) ctx.addIssue({ code: 'custom', path: issue.path, message: issue.message });
   });
 const TrainingPlanUpdate = z.object({ active: z.boolean() }).strict();
+/**
+ * Planned breaks (pauses.md §1): the shared shape and length rule; the date-relative rules (14 back,
+ * 365 ahead, no overlap, 5 open) are pauses/data.ts's before enqueue, and the server's.
+ */
+const PauseCreate = PauseInput;
+const PauseUpdate = PauseFields.omit({ clientId: true }).partial().strict();
 
 export const INPUT_SCHEMAS: Record<PushEntity, { create: z.ZodType; update: z.ZodType }> = {
   meal_entries: { create: MealCreate, update: updateOf(MealCreate).extend({ correction: Correction.nullable().optional() }).strict() },
@@ -221,6 +233,8 @@ export const INPUT_SCHEMAS: Record<PushEntity, { create: z.ZodType; update: z.Zo
   body_measurements: { create: BodyCreate, update: BodyUpdate },
   kept_lifts: { create: KeptLiftCreate, update: KeptLiftUpdate },
   training_plans: { create: TrainingPlanCreate, update: TrainingPlanUpdate },
+  day_tags: { create: DayTagCreate, update: DayTagUpdate },
+  pauses: { create: PauseCreate, update: PauseUpdate },
 };
 
 /** Registered by default for every entity (outbox.ts). Returns zod issues, or null when valid. */

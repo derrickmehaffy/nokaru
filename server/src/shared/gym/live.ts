@@ -312,14 +312,17 @@ export type Implausible = 'tenfold' | 'weight_far' | 'reps_range';
  *
  * #1033: a set tagged `drop` is lighter by design, so a weight below the plan isn't `weight_far`. A
  * tenfold slip, a 0, a heavier "drop" and the reps are still checked.
+ * #1125: on an assisted lift (`assisted`) the weight is help, so a drop set is *more* help: above the
+ * plan, not below.
  */
-export function implausibleSet(input: { reps: number; weight: number; plannedWeight: number; drop?: boolean }): Implausible | null {
-  const { reps, weight, plannedWeight: planned, drop = false } = input;
+export function implausibleSet(input: { reps: number; weight: number; plannedWeight: number; drop?: boolean; assisted?: boolean }): Implausible | null {
+  const { reps, weight, plannedWeight: planned, drop = false, assisted = false } = input;
   if (planned > 0 && weight <= 0) return 'weight_far';
   if (planned > 0 && weight > 0) {
     const near = (a: number, b: number) => Math.abs(a - b) <= 0.05 * b;
     if (near(weight * 10, planned) || near(weight, planned * 10)) return 'tenfold';
-    if (Math.abs(weight - planned) >= 0.25 * planned && !(drop && weight < planned)) return 'weight_far';
+    const easier = assisted ? weight > planned : weight < planned;
+    if (Math.abs(weight - planned) >= 0.25 * planned && !(drop && easier)) return 'weight_far';
   }
   if (reps < 1 || reps > 30) return 'reps_range';
   return null;

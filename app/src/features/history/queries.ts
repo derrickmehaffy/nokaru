@@ -3,6 +3,7 @@
  * over a page's meals, plus range reads of days off, weigh-ins, sessions and steps. Never a
  * whole table; every read uses its table's `localDate` index.
  */
+import { pauseAddDays, pausedOn } from '@nokaru/shared';
 import { and, asc, between, isNull, sql } from 'drizzle-orm';
 
 import type { Db } from '@/data/db';
@@ -12,6 +13,7 @@ import { activitySessions } from '@/features/activity/schema';
 import { checkIns } from '@/features/checkin/schema';
 import { workoutSessions } from '@/features/gym/schema';
 import { dailySteps } from '@/features/health/schema';
+import { livePauses } from '@/features/pauses/data';
 import { waterEntries } from '@/features/water/schema';
 
 export interface MealDayAggregate {
@@ -148,6 +150,8 @@ export interface DayMarks {
   /** Weekly check-ins, by their Monday (`weekOf`). */
   checkIns: Set<string>;
   dayOffs: Set<string>;
+  /** Days inside a live planned break (pauses.md §3c). Absent: none. */
+  breaks?: Set<string>;
 }
 
 /** Five bounded reads over `from`..`to` (a month), each a distinct list of dates. */
@@ -183,5 +187,14 @@ export function monthMarks(db: Db, from: string, to: string): DayMarks {
         .all(),
     ),
     dayOffs: new Set(dayOffsBetween(db, from, to)),
+    breaks: breakDaysBetween(db, from, to),
   };
+}
+
+/** The days from `from` to `to` inside a live planned break (pauses.md §3c). */
+export function breakDaysBetween(db: Db, from: string, to: string): Set<string> {
+  const breaks = livePauses(db).filter((p) => p.toDate >= from && p.fromDate <= to);
+  const out = new Set<string>();
+  for (let d = from; d <= to; d = pauseAddDays(d, 1)) if (pausedOn(breaks, d)) out.add(d);
+  return out;
 }

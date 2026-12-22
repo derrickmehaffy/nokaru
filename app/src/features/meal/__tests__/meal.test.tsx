@@ -20,6 +20,7 @@ import { usePendingDelete } from '@/features/today/pendingDelete';
 import { readStash } from '@/features/meal/logic';
 import { useAppConfig } from '@/features/appConfig/appConfig';
 import { MAX_ITEMS } from '@/data/inputValidators';
+import { collapsedLine, collapsesItems } from '@/features/meal/MealDetailScreen';
 import { useLogDraft } from '@/state/draft';
 import { useNetwork } from '@/state/network';
 import { useProfile } from '@/state/profile';
@@ -504,6 +505,26 @@ describe('meal detail', () => {
       await waitFor(() => expect(readStash(id)).toBeNull());
       expect(screen.queryByText(/Your earlier numbers/)).toBeNull();
     });
+  });
+
+  it('a meal of many items opens as one line; tapping it shows the rows (#973)', async () => {
+    const five = Array.from({ length: 5 }, (_, i) => ({ name: `Bite ${i + 1}`, portion: '', calories: 100, proteinG: 4 }));
+    const id = await seedMeal({ items: five, calories: 500, proteinG: 20 });
+    await openMeal(id);
+    expect(screen.getByTestId('items-collapsed')).toHaveTextContent('5 items · 500 kcal · 20 g protein', { exact: false });
+    expect(screen.queryByLabelText('Item 1 name')).toBeNull();
+    await fireEvent.press(screen.getByTestId('items-collapsed'));
+    expect(screen.getByLabelText('Item 1 name')).toBeOnTheScreen();
+    expect(screen.queryByTestId('items-collapsed')).toBeNull();
+  });
+
+  it('a hand-built meal, or one of three items or fewer, stays open (#973)', async () => {
+    expect(collapsesItems({ items: Array.from({ length: 5 }, () => ({ name: 'x', portion: '', calories: 1, proteinG: 0 })), source: 'manual' })).toBe(false);
+    expect(collapsesItems({ items: Array.from({ length: 3 }, () => ({ name: 'x', portion: '', calories: 1, proteinG: 0 })), source: 'photo' })).toBe(false);
+    expect(collapsesItems({ items: Array.from({ length: 4 }, () => ({ name: 'x', portion: '', calories: 1, proteinG: 0 })), source: 'recipe' })).toBe(true);
+    expect(collapsedLine(4, { calories: null, proteinG: 12.5 })).toBe('4 items · 12.5 g protein');
+    // Spoken with commas, as other labels (QA 2 on #1095)
+    expect(collapsedLine(5, { calories: 500, proteinG: 20 }, true)).toBe('5 items, 500 kcal, 20 g protein');
   });
 
   it(`"Add item" stops at ${MAX_ITEMS} items with a calm note`, async () => {

@@ -170,6 +170,16 @@ describe('implausibleSet (§6): a usability check before logging', () => {
   });
 });
 
+describe('implausibleSet: assisted lifts (#1125)', () => {
+  it('a drop set on an assisted lift is more help: above the plan is fine, well below asks', () => {
+    expect(implausibleSet({ reps: 8, weight: 60, plannedWeight: 40, drop: true, assisted: true })).toBeNull();
+    expect(implausibleSet({ reps: 8, weight: 20, plannedWeight: 40, drop: true, assisted: true })).toBe('weight_far');
+    // Not a drop set: far either way still asks, and a tenfold slip still asks
+    expect(implausibleSet({ reps: 8, weight: 60, plannedWeight: 40, assisted: true })).toBe('weight_far');
+    expect(implausibleSet({ reps: 8, weight: 400, plannedWeight: 40, drop: true, assisted: true })).toBe('tenfold');
+  });
+});
+
 describe('implausibleSet: drop sets (#1033)', () => {
   it('a drop set below the plan is fine; a tenfold slip, a 0, a heavier one and the reps still ask', () => {
     expect(implausibleSet({ reps: 8, weight: 60, plannedWeight: 100 })).toBe('weight_far');

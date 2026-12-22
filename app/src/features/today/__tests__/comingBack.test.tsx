@@ -16,9 +16,11 @@ import { setDbChangeSource } from '@/data/live';
 import { dayOffs, mealEntries, weightEntries } from '@/data/schema';
 import { activitySessions } from '@/features/activity/schema';
 import { HeroCard, rateLine } from '@/features/checkin/cards/HeroStats';
+import { pauses } from '@/features/pauses/schema';
 import { waterEntries } from '@/features/water/schema';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import {
+  breakInGap,
   emptyDaysBetween,
   lastLoggedDay,
   loggedDaysForRebuild,
@@ -111,10 +113,36 @@ function Harness({ today, onWeigh = jest.fn(), onGym = jest.fn() }: { today: str
   const wb = useWelcomeBack(db, today);
   return (
     <ThemeProvider>
-      {wb ? <WelcomeBackCard onWeigh={onWeigh} onGym={onGym} onDismiss={wb.dismiss} /> : <Text>none</Text>}
+      {wb ? <WelcomeBackCard onWeigh={onWeigh} onGym={onGym} onDismiss={wb.dismiss} afterBreak={wb.afterBreak} /> : <Text>none</Text>}
     </ThemeProvider>
   );
 }
+
+describe('after a planned break (pauses.md §3c)', () => {
+  const brk = (fromDate: string, toDate: string) => db.insert(pauses).values({ clientId: `p-${fromDate}`, updatedAt: T, fromDate, toDate }).run();
+
+  it('breakInGap: during a break, after one in the gap, or none', () => {
+    const b = [{ fromDate: '2026-12-05', toDate: '2026-12-14' }];
+    expect(breakInGap(b, '2026-12-01', '2026-12-10')).toBe('during');
+    expect(breakInGap(b, '2026-12-01', '2026-12-18')).toBe('after');
+    expect(breakInGap(b, '2026-12-15', '2026-12-24')).toBeNull();
+    expect(breakInGap([{ ...b[0]!, deletedAt: T }], '2026-12-01', '2026-12-18')).toBeNull();
+  });
+
+  it('no card while the break runs; after it, the calm "from your break" one', async () => {
+    weigh('2026-12-01');
+    brk('2026-12-04', '2026-12-20');
+    await render(<Harness today="2026-12-18" />);
+    expect(screen.getByText('none')).toBeOnTheScreen();
+  });
+
+  it('back after a break: "Welcome back from your break."', async () => {
+    weigh('2026-12-01');
+    brk('2026-12-04', '2026-12-14');
+    await render(<Harness today="2026-12-18" />);
+    expect(screen.getByTestId('welcome-back')).toHaveTextContent(/^Welcome back from your break\./);
+  });
+});
 
 describe('the card on Today', () => {
   it('says welcome back with no count and no "missed"; its buttons go to a weigh-in and the gym', async () => {

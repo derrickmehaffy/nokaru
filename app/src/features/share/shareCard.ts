@@ -18,6 +18,8 @@ import { captureRef } from 'react-native-view-shot';
 /** The cache subfolder; must match SHARE_SUBDIR in plugins/withSharePaths.js. */
 export const SHARE_DIR = 'share';
 const shareDir = () => new Directory(Paths.cache, SHARE_DIR);
+/** The share folder, for other files handed to the share sheet (the data export, #953). */
+export const shareDirectory = shareDir;
 
 /** What went wrong, for the user's note only: never the path or the error text. */
 export type ShareResult = 'shared' | 'failed';

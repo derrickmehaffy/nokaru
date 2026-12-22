@@ -1,7 +1,8 @@
 /**
  * The lift chart's model (Progress): per exercise, the top working set's weight in each saved
- * session, from local sessions only (works offline). Only loaded moves (`exerciseLoad` external)
- * have a weight to chart; assisted (help), bodyweight and band moves are left out. An exercise is
+ * session, from local sessions only (works offline). Loaded moves (`exerciseLoad` external) chart
+ * their weight; assisted moves chart their help, where less is stronger (#1125, the PM: each
+ * session's least help, no estimated 1RM); bodyweight and band moves are left out. An exercise is
  * what was actually done: the swap when swapped (a swap has its own history, as progression does).
  *
  * Weights stay as entered. When an exercise's sessions mix lb and kg, the chart alone shows them
@@ -43,6 +44,8 @@ export interface LiftSeries {
   unit: WeightUnit;
   /** True when some sessions were in the other unit and were converted for the chart. */
   converted: boolean;
+  /** An assisted move: the values are help, less is stronger, and there's no estimated 1RM. */
+  assisted: boolean;
   points: LiftPoint[];
 }
 
@@ -68,11 +71,13 @@ export function liftSeries(rows: readonly Row[], preferred: WeightUnit): LiftSer
       byExercise.set(id, [...(byExercise.get(id) ?? []), s]);
     }
     for (const [id, sets] of byExercise) {
-      if (exerciseLoad(id) !== 'external') continue;
-      const top = topWorkingWeight(sets.map((s) => ({ ...s, reps: s.reps ?? null })), 'external');
+      const load = exerciseLoad(id);
+      if (load !== 'external' && load !== 'assisted') continue;
+      // An assisted move's top set is its least help (the shared rule)
+      const top = topWorkingWeight(sets.map((s) => ({ ...s, reps: s.reps ?? null })), load);
       if (!top) continue;
       let best: Raw['best'] = null;
-      for (const set of sets) {
+      for (const set of load === 'assisted' ? [] : sets) {
         if (set.warmup || !set.done) continue;
         const est = estimatedOneRepMax(set.weight, set.reps ?? null);
         if (est == null) continue;
@@ -91,6 +96,7 @@ export function liftSeries(rows: readonly Row[], preferred: WeightUnit): LiftSer
       name: liftName(id),
       unit,
       converted: units.size > 1,
+      assisted: exerciseLoad(id) === 'assisted',
       points: pts.map(({ best, ...p }) => ({ ...p, value: convert(p.weight, p.unit, unit), e1rm: best ? round1(convert(best.value, best.unit, unit)) : null })),
     });
   }
@@ -154,8 +160,13 @@ export function liftGeometry(s: LiftSeries, width: number, height: number, fontS
   const last = s.points[n - 1];
   const w = (p: LiftPoint) => `${fmtW(p.value)} ${s.unit}`;
   const lastEst = [...s.points].reverse().find((p) => p.e1rm != null);
-  const spoken =
-    (n === 1
+  const help = (p: LiftPoint) => (p.value === 0 ? 'no help' : `${fmtW(p.value)} ${s.unit} of help`);
+  const least = s.points.reduce((a, p) => (p.value < a.value ? p : a), first);
+  const spoken = s.assisted
+    ? (n === 1
+        ? `${s.name}, ${help(first)} on ${monthDay(first.localDate)}, 1 session`
+        : `${s.name}, help from ${help(first)} on ${monthDay(first.localDate)} to ${help(last)} on ${monthDay(last.localDate)}, ${n} sessions. Less help is stronger; the least was ${help(least)} on ${monthDay(least.localDate)}`)
+    : (n === 1
       ? `${s.name}, top set ${w(first)} on ${monthDay(first.localDate)}, 1 session`
       : `${s.name}, top set from ${w(first)} on ${monthDay(first.localDate)} to ${w(last)} on ${monthDay(last.localDate)}, ${n} sessions`) +
     (lastEst ? `. Estimated one-rep max about ${fmtW(Math.round(lastEst.e1rm!))} ${s.unit}` : '');
@@ -170,7 +181,7 @@ export function liftGeometry(s: LiftSeries, width: number, height: number, fontS
   return {
     plot,
     fontSize,
-    unitLabel: { x: 0, y: fontSize, text: s.unit },
+    unitLabel: { x: 0, y: fontSize, text: s.assisted ? `${s.unit} help` : s.unit },
     dateLabels,
     dots,
     line,
@@ -191,4 +202,12 @@ export const liftCopy = {
   legendTop: 'Top set',
   legendE1rm: 'Estimated 1RM',
   e1rm: 'Estimated 1RM: about {weight} {unit}, from your sets (reps of 12 or fewer)',
+  /** An assisted move (#1125, the PM): help over time, less is stronger. */
+  subAssisted: 'Help (less is stronger)',
+  lastHelp: 'Last: {weight} {unit} of help on {date}',
+  lastNoHelp: 'Last: no help on {date}',
+  leastHelp: 'Least help: {weight} {unit} on {date}',
+  leastNoHelp: 'Least help: no help on {date}',
+  rowHelp: '{weight} {unit} of help',
+  rowNoHelp: 'No help',
 } as const;
