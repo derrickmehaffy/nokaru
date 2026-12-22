@@ -173,6 +173,8 @@ export const UID_AREA: Partial<Record<GatedUid, Area>> = {
   'api::day-tag.day-tag': 'day_tags',
   // pauses.md §4: planned breaks read with days off (dates only, not a health area)
   'api::pause.pause': 'days_off',
+  // warmup-templates.md §2: the gym area, though no tool reads or writes them yet (parity is later)
+  'api::warmup-template.warmup-template': 'gym',
 };
 
 export type Areas = Partial<Record<Area, Level>>;

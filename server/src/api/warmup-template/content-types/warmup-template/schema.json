@@ -1,0 +1,55 @@
+{
+  "kind": "collectionType",
+  "collectionName": "warmup_templates",
+  "info": {
+    "singularName": "warmup-template",
+    "pluralName": "warmup-templates",
+    "displayName": "Warm-up template",
+    "description": "A saved warm-up ramp for one lift, as shares of the working weight and reps (warmup-templates.md)."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {
+    "i18n": {
+      "localized": false
+    }
+  },
+  "attributes": {
+    "clientId": {
+      "type": "string",
+      "required": true,
+      "unique": true,
+      "column": {
+        "unique": true
+      },
+      "maxLength": 36
+    },
+    "owner": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::end-users.user"
+    },
+    "exerciseId": {
+      "type": "string",
+      "required": true,
+      "maxLength": 64
+    },
+    "sets": {
+      "type": "json",
+      "required": true
+    },
+    "deletedAt": {
+      "type": "datetime"
+    }
+  },
+  "indexes": [
+    {
+      "name": "warmup_templates_sync_cursor_idx",
+      "columns": [
+        "updated_at",
+        "document_id"
+      ]
+    }
+  ]
+}

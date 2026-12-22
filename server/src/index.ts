@@ -34,7 +34,7 @@ import { gymDefaultMiddleware } from './middlewares/document/gym-default';
 import { noticeRulesMiddleware } from './middlewares/document/notice-rules';
 import { liveKeyUniqueMiddleware } from './middlewares/document/live-key-unique';
 import { savedMealCapMiddleware } from './middlewares/document/saved-meal-cap';
-import { keptLiftRulesMiddleware } from './middlewares/document/kept-lift-rules';
+import { keptLiftRulesMiddleware, warmupTemplateRulesMiddleware } from './middlewares/document/lift-row-rules';
 import { trainingPlanRulesMiddleware } from './middlewares/document/training-plan-rules';
 import { pauseRulesMiddleware } from './middlewares/document/pause-rules';
 import { myFoodsMiddleware } from './middlewares/document/my-foods';
@@ -89,6 +89,8 @@ export default {
     strapi.documents.use(savedMealCapMiddleware(strapi) as never);
     // gym.md "Kept lifts": one live row per lift, at most 20, under the owner's lock
     strapi.documents.use(keptLiftRulesMiddleware(strapi) as never);
+    // warmup-templates.md §2: one live template per lift and the cap, under the owner's lock
+    strapi.documents.use(warmupTemplateRulesMiddleware(strapi) as never);
     // training-plans.md §3: the cap, one active plan, tombstones inactive, the server's revision
     strapi.documents.use(trainingPlanRulesMiddleware(strapi) as never);
     // pauses.md §1: a pause's dates, overlap and caps, under the owner's lock

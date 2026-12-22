@@ -10,7 +10,7 @@ import { createAttemptLimiter } from '../../src/lib/attempt-limiter';
 import { AUTH_LOCK_WAIT_MS, MAX_SESSION_LOCKS, sharedLockInTransaction, withSharedLock } from '../../src/lib/owner-lock';
 import { attemptsKey, consumeCounter, consumeRate, createSharedLimiter, keyHashOf, purgeAttempts, resetAttemptsKey } from '../../src/lib/shared-attempts';
 import { FRESH_MS, clearStepUpsOf, isFresh, recordStepUp } from '../../src/lib/step-up';
-import { EXERCISE_LIBRARY, SLOTS } from '../../src/shared/gym';
+import { EXERCISE_LIBRARY, MAX_WARMUP_TEMPLATES, SLOTS, isWarmupTemplateLift } from '../../src/shared/gym';
 import { MAX_ACTIVITY_SESSIONS_PER_DAY, MAX_KEPT_LIFTS, MAX_WATER_ENTRIES_PER_DAY } from '../../src/shared/schemas';
 import { TYPES, uuid } from '../helpers/fixtures';
 import { inProcessLocks } from '../helpers/locks';
@@ -24,6 +24,11 @@ const WATER = 'api::water-entry.water-entry';
 const KEPT = 'api::kept-lift.kept-lift';
 /** Catalogue ids for the kept-lift races (gym.md "Kept lifts"); the catalogue's content must be on main. */
 const LIFTS = (EXERCISE_LIBRARY.catalog as ReadonlyArray<{ id: string }>).map((e) => e.id).filter((id) => !(SLOTS as readonly string[]).includes(id));
+const WARMUP = 'api::warmup-template.warmup-template';
+const ramp = [{ pct: 50, reps: 5 }];
+/** Catalogue lifts a template can hold (external load, warmup-templates.md §1). */
+const WEIGHTED = LIFTS.filter(isWarmupTemplateLift);
+const template = (token: string, exerciseId: string) => request().post('/api/warmup-templates').set(as(token)).send({ data: { clientId: uuid(), exerciseId, sets: ramp } });
 const keep = (token: string, exerciseId: string) => request().post('/api/kept-lifts').set(as(token)).send({ data: { clientId: uuid(), exerciseId, addedAt: new Date().toISOString() } });
 const postgres = () => String((getStrapi().db as unknown as { dialect: { client: string } }).dialect.client) === 'postgres';
 const onPostgres = (name: string, fn: () => Promise<void>, timeout?: number) =>
@@ -167,6 +172,26 @@ it(`kept lifts, with only the database lock: concurrent creates at ${MAX_KEPT_LI
   expect(results.map((r) => r.status).sort()).toEqual([201, 400, 400, 400, 400, 400]);
   expect(results.filter((r) => r.status === 400).every((r) => r.body.error.details.code === 'too_many_kept_lifts')).toBe(true);
   expect(await getStrapi().db.query(KEPT).count({ where: { owner: { documentId: user.documentId }, deletedAt: null } })).toBe(MAX_KEPT_LIFTS);
+});
+
+it('warm-up templates, with only the database lock: concurrent creates for one lift store one (one 201, the rest 409 already_exists)', async () => {
+  const user = await createUser({ role: 'Member' });
+  const results = await Promise.all(Array.from({ length: 8 }, () => template(user.token, WEIGHTED[0])));
+  expect(results.filter((r) => r.status === 201)).toHaveLength(1);
+  expect(results.filter((r) => r.status === 409)).toHaveLength(7);
+  expect(results.filter((r) => r.status === 409).every((r) => r.body.error.details.code === 'already_exists')).toBe(true);
+  expect(await getStrapi().db.query(WARMUP).count({ where: { owner: { documentId: user.documentId }, deletedAt: null } })).toBe(1);
+});
+
+it(`warm-up templates, with only the database lock: concurrent creates at ${MAX_WARMUP_TEMPLATES - 1} live leave exactly ${MAX_WARMUP_TEMPLATES}`, async () => {
+  const user = await createUser({ role: 'Member' });
+  // Fewer plan lifts than the cap exist today, so the rows below it are written straight to the table
+  const { id } = (await getStrapi().db.query('plugin::end-users.user').findOne({ where: { documentId: user.documentId }, select: ['id'] })) as { id: number };
+  for (let i = 0; i < MAX_WARMUP_TEMPLATES - 1; i++) await getStrapi().db.query(WARMUP).create({ data: { owner: id, clientId: uuid(), exerciseId: `filler-${i}`, sets: ramp } });
+  const results = await Promise.all(Array.from({ length: 6 }, (_, i) => template(user.token, WEIGHTED[i])));
+  expect(results.map((r) => r.status).sort()).toEqual([201, 400, 400, 400, 400, 400]);
+  expect(results.filter((r) => r.status === 400).every((r) => r.body.error.details.code === 'too_many_warmup_templates')).toBe(true);
+  expect(await getStrapi().db.query(WARMUP).count({ where: { owner: { documentId: user.documentId }, deletedAt: null } })).toBe(MAX_WARMUP_TEMPLATES);
 });
 
 it('one gym default per owner, with only the database lock', async () => {

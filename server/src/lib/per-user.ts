@@ -24,6 +24,8 @@ export const PER_USER_UIDS = [
   'api::day-tag.day-tag',
   // pauses.md §1: planned breaks, dates only
   'api::pause.pause',
+  // warmup-templates.md §1: saved warm-up ramps per lift, percentages and reps only
+  'api::warmup-template.warmup-template',
 ] as const;
 
 export type PerUserUid = (typeof PER_USER_UIDS)[number];

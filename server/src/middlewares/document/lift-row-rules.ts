@@ -3,9 +3,39 @@ import { errors } from '@strapi/utils';
 import createError from 'http-errors';
 
 import { acquireLocalLock, sharedLockInTransaction } from '../../lib/owner-lock';
+import { MAX_WARMUP_TEMPLATES } from '../../shared/gym/warmup-templates';
 import { MAX_KEPT_LIFTS } from '../../shared/schemas';
 
-const KEPT = 'api::kept-lift.kept-lift';
+/** A per-user type with one live row per owner and lift, and a cap on live rows. */
+type LiftRowSpec = {
+  uid: string;
+  max: number;
+  /** `error.details.code` when the owner is at `max` live rows. */
+  capCode: string;
+  capMessage: string;
+  conflictMessage: string;
+  ownerMessage: string;
+};
+
+/** gym.md "Kept lifts" (1.9). */
+const KEPT_LIFTS: LiftRowSpec = {
+  uid: 'api::kept-lift.kept-lift',
+  max: MAX_KEPT_LIFTS,
+  capCode: 'too_many_kept_lifts',
+  capMessage: `At most ${MAX_KEPT_LIFTS} kept lifts`,
+  conflictMessage: 'This lift is already kept',
+  ownerMessage: 'A kept lift needs its owner',
+};
+
+/** warmup-templates.md §2 (#976). */
+const WARMUP_TEMPLATES: LiftRowSpec = {
+  uid: 'api::warmup-template.warmup-template',
+  max: MAX_WARMUP_TEMPLATES,
+  capCode: 'too_many_warmup_templates',
+  capMessage: `At most ${MAX_WARMUP_TEMPLATES} warm-up templates`,
+  conflictMessage: 'This lift already has a warm-up template',
+  ownerMessage: 'A warm-up template needs its owner',
+};
 
 type Context = { uid: string; action: string; params: { documentId?: string; data?: Record<string, unknown> } };
 type JoinTable = { name: string; joinColumn: { name: string }; inverseJoinColumn: { name: string } };
@@ -28,22 +58,24 @@ async function ownerIdOf(strapi: Core.Strapi, owner: unknown): Promise<number | 
 }
 
 /**
- * Document Service middleware for kept lifts (gym.md "Kept lifts", 1.9). A create, or an update that
- * brings a tombstoned row back (`deletedAt: null`), adds a live row, and is refused:
+ * Document Service middleware for a per-user type keyed by lift: kept lifts (gym.md "Kept lifts",
+ * 1.9) and warm-up templates (warmup-templates.md §2). A create, or an update that brings a
+ * tombstoned row back (`deletedAt: null`), adds a live row, and is refused:
  * - **409** `{ code: 'already_exists', field: 'exerciseId', documentId, clientId }` while the owner has
  *   another live row for that lift (sync.md's natural-key rule): the existing row, which the outbox
  *   adopts;
- * - else **400** `too_many_kept_lifts` when the owner already has {@link MAX_KEPT_LIFTS} live rows.
+ * - else **400** `spec.capCode` when the owner already has `spec.max` live rows.
  *
  * Both checks and the write run as one step under the owner's lock, held until the transaction ends
  * (lib/owner-lock.ts, SEC-064 across instances), so parallel creates can't pass them together
- * (Security on #733). One middleware takes the lock once: two would nest the same key. Edits and
- * tombstones always pass.
+ * (Security on #733). One middleware per type takes the lock once: two would nest the same key.
+ * Edits and tombstones always pass. The lift is fixed at create (strip-owner drops it on update).
  */
-export const keptLiftRulesMiddleware =
+const liftRowRulesMiddleware =
+  (spec: LiftRowSpec) =>
   (strapi: Core.Strapi) =>
   async (context: Context, next: () => Promise<unknown>): Promise<unknown> => {
-    if (context.uid !== KEPT || (context.action !== 'create' && context.action !== 'update')) return next();
+    if (context.uid !== spec.uid || (context.action !== 'create' && context.action !== 'update')) return next();
     const data = context.params.data;
     if (!data) return next();
 
@@ -58,7 +90,7 @@ export const keptLiftRulesMiddleware =
       // Only a revive (a tombstoned row sent `deletedAt: null`) adds a live row; the lift is fixed at create
       self = context.params.documentId;
       if (!self || !('deletedAt' in data) || present(data.deletedAt)) return next();
-      const row = (await strapi.db.query(KEPT).findOne({
+      const row = (await strapi.db.query(spec.uid).findOne({
         where: { documentId: self },
         select: ['exerciseId', 'deletedAt'],
         populate: { owner: { select: ['id'] } },
@@ -67,31 +99,31 @@ export const keptLiftRulesMiddleware =
       exerciseId = row.exerciseId;
       ownerId = row.owner?.id ?? null;
     }
-    // Fail closed (Security on #766): a row that adds a live kept lift is always checked against its
+    // Fail closed (Security on #766): a row that adds a live row is always checked against its
     // owner's rows, so one with no owner we can find is refused rather than let through unchecked
-    if (ownerId === null) throw new errors.ValidationError('A kept lift needs its owner', { code: 'owner_required' });
+    if (ownerId === null) throw new errors.ValidationError(spec.ownerMessage, { code: 'owner_required' });
     if (!present(exerciseId)) return next();
 
     const owner = ownerId;
-    const release = await acquireLocalLock(`${KEPT}:${owner}`);
+    const release = await acquireLocalLock(`${spec.uid}:${owner}`);
     try {
       return await strapi.db.transaction(async ({ trx, onCommit, onRollback }: { trx: never; onCommit(cb: () => void): void; onRollback(cb: () => void): void }) => {
-        await sharedLockInTransaction(strapi, trx, `${KEPT}:${owner}`);
+        await sharedLockInTransaction(strapi, trx, `${spec.uid}:${owner}`);
         onCommit(release);
         onRollback(release);
-        const existing = (await strapi.db.query(KEPT).findOne({
+        const existing = (await strapi.db.query(spec.uid).findOne({
           where: { exerciseId, deletedAt: null, owner: { id: owner }, ...(self ? { documentId: { $ne: self } } : {}) },
           select: ['documentId', 'clientId'],
           orderBy: { id: 'asc' },
         })) as { documentId: string; clientId: string } | null;
         if (existing) {
-          const conflict = createError(409, 'This lift is already kept', {
+          const conflict = createError(409, spec.conflictMessage, {
             details: { code: 'already_exists', field: 'exerciseId', documentId: existing.documentId, clientId: existing.clientId },
           });
           conflict.name = 'ConflictError';
           throw conflict;
         }
-        const meta = strapi.db.metadata.get(KEPT);
+        const meta = strapi.db.metadata.get(spec.uid);
         const { joinTable } = meta.attributes.owner as unknown as { joinTable: JoinTable };
         const live = (await strapi.db
           .connection(meta.tableName)
@@ -100,9 +132,9 @@ export const keptLiftRulesMiddleware =
           .whereNull('deleted_at')
           .count({ live: '*' })
           .first()) as { live: number | string } | undefined;
-        if (Number(live?.live ?? 0) >= MAX_KEPT_LIFTS) {
-          const message = `At most ${MAX_KEPT_LIFTS} kept lifts`;
-          throw new errors.ValidationError(message, { code: 'too_many_kept_lifts', issues: [{ path: ['exerciseId'], message, code: 'custom' }] });
+        if (Number(live?.live ?? 0) >= spec.max) {
+          const message = spec.capMessage;
+          throw new errors.ValidationError(message, { code: spec.capCode, issues: [{ path: ['exerciseId'], message, code: 'custom' }] });
         }
         return next();
       });
@@ -111,3 +143,6 @@ export const keptLiftRulesMiddleware =
       throw error;
     }
   };
+
+export const keptLiftRulesMiddleware = liftRowRulesMiddleware(KEPT_LIFTS);
+export const warmupTemplateRulesMiddleware = liftRowRulesMiddleware(WARMUP_TEMPLATES);
