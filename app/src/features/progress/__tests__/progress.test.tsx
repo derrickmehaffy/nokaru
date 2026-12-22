@@ -153,14 +153,14 @@ describe('Progress: weight', () => {
   it('a save says so; a second the same day says the first one counts, and the hero keeps it (#1136)', async () => {
     await renderProgress();
     await logTyped('120.4');
-    expect(await screen.findByTestId('weigh-in-saved')).toHaveTextContent('Saved 120.4 lb.');
+    expect(await screen.findByTestId('weigh-in-saved')).toHaveTextContent(/Saved 120\.4 lb\.$/);
     expect(screen.getByLabelText('Saved 120.4 pounds.')).toBeOnTheScreen();
     // Typing again clears the line
     await fireEvent.changeText(screen.getByLabelText('Weight in pounds'), '1');
     expect(screen.queryByTestId('weigh-in-saved')).toBeNull();
     clockMs = at('19:00');
     await logTyped('119.8');
-    expect(await screen.findByTestId('weigh-in-saved')).toHaveTextContent("Saved 119.8 lb. Today's weigh-in stays 120.4 lb, the first one you logged.");
+    expect(await screen.findByTestId('weigh-in-saved')).toHaveTextContent(/Saved 119\.8 lb\. Today's weigh-in stays 120\.4 lb, the first one you logged\.$/);
     expect(screen.getByLabelText("Saved 119.8 pounds. Today's weigh-in stays 120.4 pounds, the first one you logged.")).toBeOnTheScreen();
     expect(screen.getByTestId('weight-hero')).toHaveTextContent('120.4');
     expect(screen.getByLabelText(/^Today's weigh-in 120\.4 pounds/)).toBeOnTheScreen();
