@@ -18,6 +18,7 @@ import { liftName, type SlotId } from './library';
 import { formatWeight, weekLabel } from './plan';
 import type { WorkoutCardio, WorkoutSessionRow, WorkoutSet } from './schema';
 import { liftSpoken, liftText } from '@/units/lift';
+import { effortCopy as setEffortCopy } from './setEffort';
 
 export const reviewCopy = {
   title: 'Gym session',
@@ -31,6 +32,9 @@ export const reviewCopy = {
   'title.walk': 'Incline walk',
   'at.gym': 'At {gym}',
   'at.removed': 'At a removed gym',
+  /** #955: a session imported from another app's export. */
+  'imported.strong': 'Imported from Strong',
+  'imported.hevy': 'Imported from Hevy',
   'time.range': '{start} – {end} · {min} min',
   'time.open': 'Started {start} · not finished',
   // A non-breaking hyphen (U+2011): never "Warm / -up" at 200% (QA)
@@ -134,9 +138,12 @@ function setText(s: WorkoutSet, exerciseId: string): { text: string; spoken: str
   if (!s.done || s.reps == null) return { text: reviewCopy['set.notDone'], spoken: reviewCopy['set.notDone'] };
   const reps = s.reps;
   const said = `${reps} ${reps === 1 ? 'rep' : 'reps'}`;
+  // #950: how it felt and its tag, when it has them: "90 lb × 10 · hard · drop", said "…, hard, drop set"
+  const marks = [s.effort ? setEffortCopy.short[s.effort] : null, s.tag ? setEffortCopy.short[s.tag] : null].filter((m): m is string => m !== null);
+  const saidMarks = [s.effort ? setEffortCopy.short[s.effort] : null, s.tag ? setEffortCopy.tag[s.tag].toLowerCase() : null].filter((m): m is string => m !== null);
   const both = (key: SetKey, weighted: boolean) => ({
-    text: rfmt(key, weighted ? { weight: liftText(s.weight, s.unit), reps } : { reps }),
-    spoken: rfmt(`${key}.spoken` as ReviewCopyKey, weighted ? { weight: liftSpoken(s.weight, s.unit), reps: said } : { reps: said }),
+    text: rfmt(key, weighted ? { weight: liftText(s.weight, s.unit), reps } : { reps }) + marks.map((m) => ` · ${m}`).join(''),
+    spoken: rfmt(`${key}.spoken` as ReviewCopyKey, weighted ? { weight: liftSpoken(s.weight, s.unit), reps: said } : { reps: said }) + saidMarks.map((m) => `, ${m}`).join(''),
   });
   const load = exerciseLoad(exerciseId);
   // Added weight on a bodyweight move (a vest, a dumbbell held): say it, never drop it (QA)

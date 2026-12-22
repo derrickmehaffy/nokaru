@@ -17,12 +17,13 @@ import { gymForSession } from './gymToday';
 import { lastUsedBySlot } from './lastUsed';
 import { exerciseInfo, FINISHER_MINUTES, liftInfo, WARMUP_MINUTES, type SlotId } from './library';
 import { liveKeptLifts } from './keptLifts';
-import { serverHasLiftLibrary, serverHasPlanWeekReps } from '@/features/appConfig/appConfig';
+import { serverHasLiftLibrary, serverHasPlanWeekReps, serverHasSupersets } from '@/features/appConfig/appConfig';
 import { profileToday } from './profileDate';
 import { firstTimeLine, todayHint } from './progress';
 import { getReadiness, holdsIncrease } from './readiness';
 import { recoveryDayFor } from './recoveryDay';
 import { dayExercise, draftPlanOf, planHintOpts } from './planDraft';
+import { groupsFromPlanDay } from './supersets';
 import { activePlan, planPosition } from './trainingPlans';
 import { liftSpoken, liftText } from '@/units/lift';
 
@@ -85,8 +86,12 @@ export function startDraft(db: Db, clientId: string, inputs: StartInputs): GymDr
   const kept = serverHasLiftLibrary() ? liveKeptLifts(db).map((r) => r.exerciseId) : [];
   const plan = activePlan(db);
   if (plan) {
-    const day = draftPlanOf(plan, planPosition(db, plan), { weekReps: serverHasPlanWeekReps() });
-    return createPlanDraft({ ...rest, clientId, sequenceNo: Math.max(1, inputs.sequenceNo - 1), plan: day, kept });
+    const position = planPosition(db, plan);
+    const day = draftPlanOf(plan, position, { weekReps: serverHasPlanWeekReps() });
+    const draft = createPlanDraft({ ...rest, clientId, sequenceNo: Math.max(1, inputs.sequenceNo - 1), plan: day, kept });
+    // supersets.md §1: the day's groups, only while the server takes them (an older one strips them)
+    const groups = serverHasSupersets() ? groupsFromPlanDay(position.day) : [];
+    return groups.length > 0 ? { ...draft, groups } : draft;
   }
   return createDraft({ clientId, ...rest, kept });
 }

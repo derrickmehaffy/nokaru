@@ -85,6 +85,8 @@ export const FLAGS = [
   /** The server stores a session's `repeatOf`, `routineId` and `routineName` (gym-repeats.md §6: `gymRepeats`): only then the app sends and asks for them. */
   'gymRepeats',
   /** The server takes added lifts and kept lifts (gym.md "App switch": `liftLibrary`, a literal true): only then "Add a lift" shows and kept lifts sync. */
+  /** The server takes imported lift history (gym.md "Imported sessions": `liftImport`, a literal true; #955): only then Import history shows. */
+  'liftImport',
   'liftLibrary',
   /** The server takes live gym snapshots and voice commands (mcp-live-gym.md §4, §9: `liveCommands`): only then the gym day publishes and polls, and the app asks Changes by Claude for gym items (§8a). */
   'liveCommands',
@@ -105,6 +107,8 @@ export const FLAGS = [
    * hides My foods and never sends `food` or `nutrients` (an older server refuses unknown keys).
    */
   'myFoods',
+  /** Package photos after a barcode miss (package-photos.md §1: `packagePhoto`, a literal true). */
+  'packagePhoto',
   /** Claude's past-session set edits are in "Recent changes by Claude" and undoable (mcp-past-sets.md §4: `pastSetChanges`, a literal true). */
   'pastSetChanges',
   /** Planned breaks (pauses.md §1: `pauses`, a literal true): only then the type syncs and the app offers breaks. */
@@ -124,6 +128,8 @@ export const FLAGS = [
   /** The server stores a session's `effort` (session-effort.md §3: `sessionEffort`): only then the app asks for it. */
   'sessionEffort',
   /** The server checks Edit sets' `ifSetsRev` and answers `setsRev` (gym.md workout-sessions: `setsPrecondition`, a literal true). */
+  /** The server stores a set's effort and tag (gym.md "Set effort and tags": `setEffort`, a literal true; #950): only then the app offers them and sends them. */
+  'setEffort',
   'setsPrecondition',
   /** The server stores a gym's `setupNotes` (gym.md "Setup notes": `setupNotes`, a literal true): only then the app shows and sends them. */
   'setupNotes',
@@ -131,6 +137,8 @@ export const FLAGS = [
   'sleepNights',
   /** The server stores the user's steps-ramp ceiling (profile.md `stepRampCap`): only then Settings offers it and the app sends it. */
   'stepRampCap',
+  /** Supersets (supersets.md, #956: `supersets`, a literal true): only then the app keeps and sends session groups and runs rounds. */
+  'supersets',
   /** The server stores a profile's `targetsVersion` (targets-v2.md §6): only then the app sends it, offers the update and sets new users up on version 2. */
   'targetsVersion',
   /** The server has custom training plans and the session plan fields (training-plans.md §7: `trainingPlans`, a literal true): only then plans sync and Start follows the active plan. */
@@ -279,12 +287,20 @@ export const serverHasExportStream = (): boolean => useAppConfig.getState().expo
 export const serverHasBreakWrites = (): boolean => useAppConfig.getState().breakWrites;
 /** Whether the server offers planned breaks (app-config `pauses: true`, #981), as last read. */
 export const serverHasPauses = (): boolean => useAppConfig.getState().pauses;
+/** Whether the server reads package photos (app-config `packagePhoto: true`), as last read. */
+export const serverHasPackagePhoto = (): boolean => useAppConfig.getState().packagePhoto;
 /** Whether plans carry per-week reps (app-config `planWeekReps: true`, plan-week-values.md §3), as last read. */
 export const serverHasPlanWeekReps = (): boolean => useAppConfig.getState().planWeekReps;
 /** Whether the server keeps day tags (app-config `dayTags: true`), as last read. */
 export const serverHasDayTags = (): boolean => useAppConfig.getState().dayTags;
 /** Whether the server stores a gym's setup notes (app-config `setupNotes: true`), as last read. */
 export const serverHasSetupNotes = (): boolean => useAppConfig.getState().setupNotes;
+/** Whether the server stores set effort and tags (app-config `setEffort: true`), as last read. */
+export const serverHasSetEffort = (): boolean => useAppConfig.getState().setEffort;
+/** Whether the server takes supersets (app-config `supersets: true`), as last read. */
+export const serverHasSupersets = (): boolean => useAppConfig.getState().supersets;
+/** Whether the server takes imported lift history (app-config `liftImport: true`), as last read. */
+export const serverHasLiftImport = (): boolean => useAppConfig.getState().liftImport;
 /** Whether the server imports recipes from a link (app-config `recipeImportUrl: true`, with `userRecipes`), as last read. */
 export const serverHasRecipeImportUrl = (): boolean => {
   const s = useAppConfig.getState();

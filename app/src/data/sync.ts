@@ -16,7 +16,7 @@
  * in-flight request (AbortSignal), waits for every running pass to settle, and holds
  * new passes off until the tables have been touched.
  */
-import { serverHasAmountQuestions, serverHasBarcodeLookup, serverHasGpsDistance, serverHasGymPlates, serverHasMyFoods, serverHasReceiptPhoto, serverHasBodyMeasurements, serverHasLiftLibrary, serverHasGymRepeats, serverHasMcpRecipes, serverHasRecipeSource, serverHasSessionEffort, serverHasSetsPrecondition, serverHasSetupNotes, serverHasSleepNights, serverHasTrainingPlans, serverHasUserRecipes, serverHasPauses, serverHasDayTags } from '@/features/appConfig/appConfig';
+import { serverHasAmountQuestions, serverHasBarcodeLookup, serverHasGpsDistance, serverHasGymPlates, serverHasMyFoods, serverHasReceiptPhoto, serverHasBodyMeasurements, serverHasLiftLibrary, serverHasGymRepeats, serverHasLiftImport, serverHasMcpRecipes, serverHasRecipeSource, serverHasSessionEffort, serverHasSetsPrecondition, serverHasSetupNotes, serverHasSleepNights, serverHasTrainingPlans, serverHasUserRecipes, serverHasPauses, serverHasDayTags, serverHasSupersets } from '@/features/appConfig/appConfig';
 import { AHEAD_OF_SERVER, NOT_ON_SERVER_STATUSES } from './ahead';
 import { and, eq, getTableColumns, isNull, ne } from 'drizzle-orm';
 
@@ -200,6 +200,8 @@ const FLAGGED_FIELDS: Partial<Record<EntityName, Readonly<Record<string, () => b
   workout_sessions: {
     effort: serverHasSessionEffort,
     repeatOf: serverHasGymRepeats,
+    supersets: serverHasSupersets,
+    importedFrom: serverHasLiftImport,
     routineId: serverHasGymRepeats,
     routineName: serverHasGymRepeats,
     setsRev: serverHasSetsPrecondition,
@@ -242,9 +244,11 @@ function serverData(entity: EntityName, data: Record<string, unknown>): Record<s
 export function pushData(entity: EntityName, data: Record<string, unknown>): Record<string, unknown> {
   let out = serverData(entity, data);
   // A session's setsRev is the server's (gym.md workout-sessions): read, never sent
-  if (entity === 'workout_sessions' && 'setsRev' in out) {
+  // importedFrom is write-once, by the import endpoint only (#955): never on a sync write
+  if (entity === 'workout_sessions' && ('setsRev' in out || 'importedFrom' in out)) {
     out = { ...out };
     delete out.setsRev;
+    delete out.importedFrom;
   }
   // A plan's revision is the server's (training-plans.md §2): a template start keeps 1 on the local
   // row only, and never sends it

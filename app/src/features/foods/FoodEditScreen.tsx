@@ -34,7 +34,8 @@ import {
 import { addFood, foodById, MAX_MY_FOODS, TooManyFoods, updateFood, usePendingFoodDelete } from './logic';
 import type { MyFoodRow } from './schema';
 import { ScanBarcodeButton } from './barcode/ScanBarcodeButton';
-import { clearFoodPrefill, peekFoodPrefill } from './prefill';
+import type { CheckField } from './barcode/packagePhoto';
+import { clearFoodPrefill, peekFoodPrefill, peekFoodPrefillCheck } from './prefill';
 import { errorKind } from '@/features/meal/logSafe';
 
 /** Routes `/foods/new` and `/foods/[clientId]`: one food of the user's own (my-foods.md §2). */
@@ -63,6 +64,9 @@ function Editor({ food }: { food: MyFoodRow | null }) {
   const { scrollRef, onScroll, padding: keyboardPadding } = useKeyboardAwareScroll();
   // A new food may start from another screen's values (the barcode result's "Add the rest?")
   const [draft, setDraft] = useState<FoodDraft>(() => (food ? draftFromFood(food) : { ...blankFood('label'), ...(peekFoodPrefill() ?? {}) }));
+  // Package photos (package-photos.md §2): the fields the read wasn't sure of, marked until edited
+  const [checks, setChecks] = useState<ReadonlySet<CheckField>>(() => new Set(food ? [] : peekFoodPrefillCheck().check));
+  const [readNote] = useState<string | null>(() => (food ? null : peekFoodPrefillCheck().note));
   useEffect(() => {
     if (!food) clearFoodPrefill();
   }, [food]);
@@ -83,9 +87,10 @@ function Editor({ food }: { food: MyFoodRow | null }) {
     );
   };
   const leave = () => (router.canGoBack() ? router.back() : router.replace('/foods' as Href));
-  const change = (patch: Partial<FoodDraft>) => {
+  const change = (patch: Partial<FoodDraft>, edited?: CheckField) => {
     setError(null);
     setDraft((d) => ({ ...d, ...patch }));
+    if (edited && checks.has(edited)) setChecks((c) => new Set([...c].filter((x) => x !== edited)));
   };
   const setSource = (source: FoodSource) => change({ source });
 
@@ -99,7 +104,14 @@ function Editor({ food }: { food: MyFoodRow | null }) {
     try {
       if (food) await updateFood(db, food, parsed.food);
       // A scanned food keeps its barcode (foods-barcode.md §4): only as a label food, as the server requires
-      else await addFood(db, draft.barcode && parsed.food.source === 'label' ? { ...parsed.food, barcode: draft.barcode, dataSource: 'openfoodfacts' } : parsed.food);
+      // (package photos send no dataSource, package-photos.md §3)
+      else
+        await addFood(
+          db,
+          draft.barcode && parsed.food.source === 'label'
+            ? { ...parsed.food, barcode: draft.barcode, ...(draft.dataSource ? { dataSource: draft.dataSource } : {}) }
+            : parsed.food,
+        );
       leave();
     } catch (e) {
       if (e instanceof TooManyFoods) {
@@ -131,9 +143,15 @@ function Editor({ food }: { food: MyFoodRow | null }) {
         scrollEventThrottle={32}
         contentContainerStyle={[styles.content, keyboardPadding(24)]}
       >
+        {checks.size > 0 || readNote ? (
+          <View testID="food-package-note" accessibilityLiveRegion="polite" style={[styles.card, { backgroundColor: t.surface }]}>
+            <Text style={[body, { color: t.text }]}>Read from your photos. Check the marked fields against the pack, then add the food.</Text>
+            {readNote ? <Text style={[caption, { color: t.muted }]}>{readNote}</Text> : null}
+          </View>
+        ) : null}
         <View style={[styles.card, { backgroundColor: t.surface }]}>
-          <TextField label="Name" value={draft.name} maxLength={MAX_FOOD_NAME} error={fieldError('name')} onChange={(name) => change({ name })} />
-          <TextField label="Brand, optional" value={draft.brand} maxLength={MAX_BRAND} error={fieldError('brand')} onChange={(brand) => change({ brand })} />
+          <TextField label="Name" value={draft.name} maxLength={MAX_FOOD_NAME} error={fieldError('name')} check={checks.has('name')} onChange={(name) => change({ name }, 'name')} />
+          <TextField label="Brand, optional" value={draft.brand} maxLength={MAX_BRAND} error={fieldError('brand')} check={checks.has('brand')} onChange={(brand) => change({ brand }, 'brand')} />
         </View>
 
         <View style={[styles.card, { backgroundColor: t.surface }]}>
@@ -179,10 +197,11 @@ function Editor({ food }: { food: MyFoodRow | null }) {
             value={draft.servingSize}
             maxLength={MAX_SERVING_SIZE}
             error={fieldError('servingSize')}
-            onChange={(servingSize) => change({ servingSize })}
+            check={checks.has('servingSize')}
+            onChange={(servingSize) => change({ servingSize }, 'servingSize')}
           />
-          <NumberRow label="Calories per serving" unit="kcal" value={draft.kcal} integer error={fieldError('kcal')} onChange={(v) => change({ kcal: kcalInput(v) })} />
-          <NumberRow label="Protein per serving" unit="g" value={draft.protein} error={fieldError('protein')} onChange={(v) => change({ protein: gramsInput(v) })} />
+          <NumberRow label="Calories per serving" unit="kcal" value={draft.kcal} integer error={fieldError('kcal')} check={checks.has('kcal')} onChange={(v) => change({ kcal: kcalInput(v) }, 'kcal')} />
+          <NumberRow label="Protein per serving" unit="g" value={draft.protein} error={fieldError('protein')} check={checks.has('protein')} onChange={(v) => change({ protein: gramsInput(v) }, 'protein')} />
         </View>
 
         {draft.source === 'label' ? (
@@ -199,7 +218,8 @@ function Editor({ food }: { food: MyFoodRow | null }) {
                 value={draft.nutrients[key]}
                 integer={unit === 'mg'}
                 error={fieldError(key)}
-                onChange={(v) => change({ nutrients: { ...draft.nutrients, [key]: nutrientInput(key, v) } })}
+                check={checks.has(key)}
+                onChange={(v) => change({ nutrients: { ...draft.nutrients, [key]: nutrientInput(key, v) } }, key)}
               />
             ))}
           </View>
@@ -265,6 +285,7 @@ function TextField({
   maxLength,
   placeholder,
   error,
+  check = false,
 }: {
   label: string;
   value: string;
@@ -272,6 +293,8 @@ function TextField({
   maxLength: number;
   placeholder?: string;
   error: string | null;
+  /** Package photos: the read wasn't sure of this one (package-photos.md §2). */
+  check?: boolean;
 }) {
   const { t } = useTheme();
   return (
@@ -280,14 +303,28 @@ function TextField({
       <TextInput
         accessibilityLabel={name}
         // Its problem, read with the field by TalkBack
-        accessibilityHint={error ?? undefined}
+        accessibilityHint={error ?? (check ? CHECK_THIS : undefined)}
         value={value}
         onChangeText={onChange}
         maxLength={maxLength}
         placeholder={placeholder}
         placeholderTextColor={t.muted}
-        style={[styles.textInput, { color: t.text, borderColor: error ? t.text : t.inputBorder, backgroundColor: t.surface2 }]}
+        style={[styles.textInput, { color: t.text, borderColor: error || check ? t.text : t.inputBorder, backgroundColor: t.surface2 }]}
       />
+      {check ? <CheckMark /> : null}
+    </View>
+  );
+}
+
+const CHECK_THIS = 'Check this against the pack';
+
+/** The mark under a field a package read wasn't sure of: an icon and words, never colour alone. */
+function CheckMark() {
+  const { t } = useTheme();
+  return (
+    <View testID="food-check" style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+      <Icon name="help" size={16} color={t.text} />
+      <Text style={[caption, { color: t.text, flexShrink: 1 }]}>{CHECK_THIS}</Text>
     </View>
   );
 }
@@ -299,6 +336,7 @@ function NumberRow({
   onChange,
   integer,
   error,
+  check = false,
 }: {
   label: string;
   unit: string;
@@ -306,14 +344,15 @@ function NumberRow({
   onChange: (v: string) => void;
   integer?: boolean;
   error: string | null;
+  check?: boolean;
 }) {
   const { t } = useTheme();
-  return (
+  const row = (
     <View style={styles.numberRow}>
       <Text style={[body, { color: t.text, flex: 1 }]}>{name}</Text>
       <TextInput
         accessibilityLabel={`${name}, ${unit}`}
-        accessibilityHint={error ?? undefined}
+        accessibilityHint={error ?? (check ? CHECK_THIS : undefined)}
         value={value}
         onChangeText={onChange}
         keyboardType={integer ? 'number-pad' : 'decimal-pad'}
@@ -322,13 +361,21 @@ function NumberRow({
         placeholderTextColor={t.muted}
         selectTextOnFocus
         maxFontSizeMultiplier={NUMBER_CELL_SCALE}
-        style={[styles.cell, { color: t.text, borderColor: error ? t.text : t.inputBorder, backgroundColor: t.surface2 }]}
+        style={[styles.cell, { color: t.text, borderColor: error || check ? t.text : t.inputBorder, backgroundColor: t.surface2 }]}
       />
       {/* Its own width, one line: a fixed width broke "kcal" in two at 200% (cover screen) */}
       <Text numberOfLines={1} maxFontSizeMultiplier={NUMBER_CELL_SCALE} style={[caption, styles.unit, { color: t.muted }]}>
         {unit}
       </Text>
     </View>
+  );
+  return check ? (
+    <View style={{ gap: 4 }}>
+      {row}
+      <CheckMark />
+    </View>
+  ) : (
+    row
   );
 }
 

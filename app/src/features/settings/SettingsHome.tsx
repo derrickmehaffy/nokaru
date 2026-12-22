@@ -22,6 +22,7 @@ import { Icon } from '@/ui/Icon';
 import { exactAlarmSupported } from '@/features/gym/exactAlarm';
 import { BodyFigureRow } from '@/features/gym/BodyFigureRow';
 import { AddedLiftsRow } from '@/features/gym/AddedLiftsRow';
+import { ImportHistoryRow } from '@/features/gym/import/ImportHistoryRow';
 import { TrainingPlansRow } from '@/features/gym/TrainingPlansRow';
 import { CheckInReminderRow } from '@/features/gyms/CheckInReminderRow';
 import { gymsCopy } from '@/features/gyms/copy';
@@ -64,6 +65,7 @@ import { Row, Section, SettingsScreen, Sheet } from './ui';
 import { StepsTargetSheet, stepsTargetCopy } from './StepsTargetSheet';
 import { TimeZoneSheet, timeZoneCopy } from './TimeZoneSheet';
 import { deviceTimeZone } from '@/setup/profile';
+import { RateSetsRow } from '@/features/gym/RateSetsRow';
 
 const THEMES: { value: ThemePreference; label: string; icon: string }[] = [
   { value: 'dark', label: 'Dark', icon: 'dark_mode' },
@@ -542,6 +544,7 @@ export function SettingsHome({ section }: { section?: SettingsSection } = {}) {
         <TrainingPlansRow />
         {/* The lifts kept from "Add a lift" (lift library; only with app-config liftLibrary) */}
         <AddedLiftsRow />
+        <ImportHistoryRow />
         {/* "Rest done": the way back after the gym day's "Not now" (settings audit 2026-12-17, C) */}
         <RestNotifyRow />
         {exactAlarmSupported() ? <RestAlertsRow /> : null}
@@ -551,6 +554,7 @@ export function SettingsHome({ section }: { section?: SettingsSection } = {}) {
         <BodyFigureRow />
         <MusicButtonsRow />
         <TickVibrateRow />
+        <RateSetsRow />
         {/* How you check in at the gym ("Check in: key fob" on Move): a gym display choice, not a notification */}
         <CheckInReminderRow />
         {/* A pointer to Claude access, where Gym write turns voice logging on (settings audit 2026-12-17, E) */}
