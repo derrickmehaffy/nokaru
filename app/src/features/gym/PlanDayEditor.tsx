@@ -26,7 +26,7 @@ import { ScreenHeader } from '@/ui/ScreenHeader';
 import { copy, fmt } from './copy';
 import { LiftPickerSheet } from './LiftPickerSheet';
 import { NumberPadSheet } from './NumberPadSheet';
-import { formatWeight, spokenUnit } from './plan';
+import { formatWeight, MAX_WEIGHT, spokenUnit } from './plan';
 import { PlanLiftSheet, startUnit } from './PlanLiftSheet';
 import { addLift, canMoveLift, dayMostSets, hasWeekValues, moveLift, removeLift, setDayFields, setLiftFields } from './planEditor';
 import { RowActions } from './planEditorUi';
@@ -153,7 +153,8 @@ export function DayEditorBody({ dayKey }: { dayKey: string }) {
               onChange={(text) => {
                 setEditing({ ...editing, text });
                 const w = Number(text);
-                update((d) => setLiftFields(d, dayKey, lift.key, { startWeight: text === '' || !Number.isFinite(w) ? null : { weight: Math.min(w, 2000), unit } }));
+                // 0 or empty is no start weight (QA 2 on #1176): this row is only for loaded lifts, where 0 means nothing set
+                update((d) => setLiftFields(d, dayKey, lift.key, { startWeight: text === '' || !Number.isFinite(w) || w <= 0 ? null : { weight: Math.min(w, MAX_WEIGHT), unit } }));
               }}
               onClose={() => setEditing({ ...editing, pad: false })}
             />

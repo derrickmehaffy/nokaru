@@ -164,7 +164,7 @@ describe('the list', () => {
     expect(screen.getByTestId('plan-choice-b')).toHaveTextContent(/Another example/);
     expect(screen.queryByTestId('plan-choice-z')).toBeNull();
     expect(screen.getByTestId('plans-note')).toHaveTextContent('A switch applies from your next workout. A workout already open keeps its sets.');
-    expect(screen.getByText('Plans are built and edited on the web.')).toBeOnTheScreen();
+    expect(screen.getByText('You can also build and edit plans on the web.')).toBeOnTheScreen();
   });
 
   it('choosing a plan makes it active (one update) and moves the check; the built-in plan turns it off', async () => {
@@ -243,7 +243,7 @@ describe('the plan, read-only', () => {
     expect(detail('a1')).toHaveTextContent(`${liftName('leg-press')}2 sets + 1 optional · 8–12 reps · 1:30 rest`);
     expect(detail('a2')).toHaveTextContent(`${liftName('chest-press')}2 sets · 10 reps · 1 min rest`);
     expect(detail('b1')).toHaveTextContent(`${liftName('lat-pulldown')}2 sets + 1 optional · 8–12 reps · 45 s rest`);
-    expect(screen.getByText('Plans are built and edited on the web.')).toBeOnTheScreen();
+    expect(screen.getByText('You can also build and edit plans on the web.')).toBeOnTheScreen();
     expect(screen.queryByTestId('plan-in-use')).toBeNull();
     expect(screen.queryByTestId('plan-next-day')).toBeNull();
     // Only the week stepper and Back are buttons

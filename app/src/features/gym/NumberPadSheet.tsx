@@ -11,10 +11,11 @@ import { Pressable, Text, View } from 'react-native';
 
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
-import { headline, label } from '@/theme/type';
+import { caption, fonts, headline, label } from '@/theme/type';
 import { AdaptiveSheet } from '@/ui/AdaptiveSheet';
-import { copy } from './copy';
+import { copy, fmt } from './copy';
 import { sanitizeWeightText } from './draft';
+import { MAX_WEIGHT } from './plan';
 import { GymButton } from './ui';
 
 /** The pad's keys: 64 dp tall at least, well past the 56 dp gym target. */
@@ -22,6 +23,15 @@ export const PAD_KEY = 64;
 const MAX_REPS = 50;
 
 export type PadKind = 'weight' | 'reps';
+
+/**
+ * Whether a weight key would go past the most a weight can be (MAX_WEIGHT): the value then stops at
+ * the most, and the pad says so instead of capping silently (QA 2 on #1176).
+ */
+export function padOver(kind: PadKind, text: string, key: string, fresh: boolean): boolean {
+  if (kind !== 'weight' || key === 'del' || key === '.') return false;
+  return Number.parseFloat((fresh ? '' : text) + key) > MAX_WEIGHT;
+}
 
 /** The next text after a key, from what's shown; `fresh`: the first key replaces it. */
 /**
@@ -70,7 +80,9 @@ export function NumberPadSheet({
 }) {
   const { t } = useTheme();
   const [fresh, setFresh] = useState(true);
+  const [over, setOver] = useState(false);
   const press = (key: string) => {
+    setOver(padOver(kind, value, key, fresh));
     onChange(padKey(kind, value, key, fresh));
     setFresh(false);
   };
@@ -88,6 +100,11 @@ export function NumberPadSheet({
         >
           {value === '' ? '0' : value}
         </Text>
+        {over ? (
+          <Text testID="number-pad-max" accessibilityLiveRegion="polite" style={[caption, { color: t.text, fontFamily: fonts.body600, textAlign: 'center' }]}>
+            {fmt('pad.max', { max: MAX_WEIGHT })}
+          </Text>
+        ) : null}
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 8 }}>
           {keys.map((k, i) =>
             k === '' ? (

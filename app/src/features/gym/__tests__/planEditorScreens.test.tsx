@@ -303,3 +303,32 @@ describe('QA 2’s #1002 checklist items', () => {
     expect(screen.getAllByTestId('plan-day-name')[0]!.props.value).toBe(T.plan.days[0]!.name);
   });
 });
+
+describe('the start-weight pad (QA 2 on #1176)', () => {
+  const openPad = async () => {
+    usePlanEditor.getState().open(setName(addLift(blankDraft('Day A'), 'day-1', 'barbell-deadlift'), 'Example plan'));
+    await renderRouter(routes, { initialUrl: '/settings/plan-edit-day?key=day-1' });
+    const key = usePlanEditor.getState().draft!.days[0]!.lifts[0]!.key;
+    await fireEvent.press(await screen.findByTestId(`plan-day-lift-${key}-edit`));
+    await fireEvent.press(await screen.findByTestId('plan-lift-start'));
+    return screen.findByTestId('number-pad-panel');
+  };
+  const start = () => usePlanEditor.getState().draft!.days[0]!.lifts[0]!.startWeight;
+
+  it('0 is no start weight', async () => {
+    const pad = await openPad();
+    await fireEvent.press(within(pad).getByTestId('pad-key-0'));
+    expect(start()).toBeNull();
+  });
+
+  it('past 2000 it says "Max 2000" instead of capping silently', async () => {
+    const pad = await openPad();
+    for (const k of ['2', '0', '0', '0']) await fireEvent.press(within(pad).getByTestId(`pad-key-${k}`));
+    expect(screen.queryByTestId('number-pad-max')).toBeNull();
+    await fireEvent.press(within(pad).getByTestId('pad-key-5'));
+    expect(screen.getByTestId('number-pad-max')).toHaveTextContent('Max 2000');
+    expect(start()).toEqual({ weight: 2000, unit: 'lb' });
+    await fireEvent.press(within(pad).getByTestId('pad-key-del'));
+    expect(screen.queryByTestId('number-pad-max')).toBeNull();
+  });
+});
