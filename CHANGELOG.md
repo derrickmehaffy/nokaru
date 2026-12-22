@@ -5,6 +5,86 @@ All notable changes to the Nokaru Android app are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.5] - 2026-12-22
+
+### Added
+
+- Import lift history from Strong or Hevy (#1128)
+- Supersets on the gym day (#1111)
+- Rate each set and tag drop or failure sets (#1034)
+- Add a food from package photos after a barcode miss (#1078)
+- One-number left-today widget for protein or calories (#1022)
+- Move an item to another meal (#1092)
+- A setup note per lift at each gym (#1018)
+- Day tags on today, held check-in offer, period on the phone (#975)
+- The quick-log widget follows the wallpaper colours (#1124)
+- Phone-only data joins the export file (#1121)
+- Planned breaks are quiet everywhere else (#1118)
+- Planned breaks hold the check-in and steps ramp (#1116)
+- Plan a break from History (#1109)
+- The export as a GET too, for a native file download (#1103)
+- Breaks Claude planned in Changes by Claude (#1113)
+- Turn on Claude's planned-break writes (#1112)
+- Planned breaks through Claude, switched off (#1108)
+- Filter recipes by equipment and how they keep (#1105)
+- Export my data from settings as a zip (#1038)
+- Planned pauses, with check-in and steps holds (#1098)
+- Weight goal on Claude access (#1102)
+- Turn on Claude's weight-goal area (#1101)
+- A meal of many items opens as one line (#1095)
+- Copy one meal of a past day to today (#1096)
+- Set_goal on the connector, switched off (#1091)
+- Plan templates get per-week reps and lighter loads (#1089)
+- Food preferences on Claude access (#1087)
+- Per-week reps and lighter-week weights in plans (#1073)
+- Turn on Claude's food-profile area (#1083)
+- The food-profile interview through Claude, switched off (#1077)
+- Add a food from package photos (#1064)
+- Turn the food profile on (#1071)
+- Supersets and paired lifts (#1061)
+- Maintenance mode in the weekly check-in (#1057)
+- The eating-disorder setting holds back check-in pushes (#1060)
+- Eating-disorder setting holds the automatic steps raise (#1055)
+- Eating-disorder setting holds back check-in calorie cuts (#1054)
+- Keep my weight steady (maintenance mode) (#1051)
+- Recipe equipment, fridge days and freezing (#1050)
+- Import lift history from Strong or Hevy (#1042)
+- Rate a set by voice (rate_set) (#1040)
+- Export everything you've logged as a zip (#1032)
+- Favourite and hide recipes through the connector (#1025)
+- Set effort and tags; a hard last set holds the hint (#1027)
+- Get_month_review from the shared month-review function (#1021)
+- Per-lift setup notes on the gym and set_setup_note (#1007)
+- Turn on Claude's day-tag writes (#1012)
+- One gym-session card on the lock and cover screens (#943)
+- Day tags type, tag areas and connector tools (#941)
+- Day tags contract, keys and the check-in hold (#937)
+- The plates sheet's "For" line follows Show both (#931)
+
+### Fixed
+
+- An assisted lift's weight field says Help (#1145)
+- The export file is named by the phone's date, not UTC's (#1144)
+- One "instead" on a barcode miss, left-today picker preview (#1142)
+- The Progress hero names the day's weigh-in, saves confirm (#1137)
+- Eased sets are never a personal best (#1140)
+- Assisted lifts: no warm-ups, and chart the help (#1126)
+- The session card shows on a secure lock screen (#1013)
+- Heavy lock names a leaked holder in a pid namespace (#1134)
+- Assisted lifts' weight is help on the connector (#1127)
+- An odd progress-photo row skips only that photo (#1123)
+- Spoken items line and break limit from review nits (#1119)
+- A repeat keeps its bench swap and asks the rack question (#1110)
+- Mark an export done before its response ends (#1080)
+- Gh-safe logs a write when gh finishes, so the gap holds (#1072)
+- One weigh-in per day by the shared pick everywhere (#1052)
+- Don't ask to confirm a drop set's lower weight (#1045)
+- Board.mjs writes in the lane GH_SAFE_LANE names (#1008)
+- Pin gh-safe and board guards; heavy lock survives a racing ps (#949)
+- Recovery hint names samsung health as an example (#944)
+- Recovery hint says when Samsung Health shares no data (#936)
+- The gym's minutes are said in words too (#935)
+
 ## [1.9.4] - 2026-12-19
 
 ### Added
@@ -423,6 +503,7 @@ A big gym-day cleanup, your history and progress, and a lot of accessibility wor
 **Install:** download `nokaru-1.2.0.apk`, check it against `nokaru-1.2.0.apk.sha256`, and install it over 1.1.0.
 **Signing certificate SHA-256:** `80:09:DD:05:B7:D6:6B:24:AE:ED:27:38:04:A0:C2:85:D1:44:62:0E:A5:F7:43:55:94:56:9B:30:09:42:D3:5B`
 
+[1.9.5]: https://github.com/derrickmehaffy/nokaru/compare/v1.9.4...v1.9.5
 [1.9.4]: https://github.com/derrickmehaffy/nokaru/compare/v1.9.3...v1.9.4
 [1.9.3]: https://github.com/derrickmehaffy/nokaru/compare/v1.9.2...v1.9.3
 [1.9.2]: https://github.com/derrickmehaffy/nokaru/compare/v1.9.1...v1.9.2
