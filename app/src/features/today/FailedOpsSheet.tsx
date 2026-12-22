@@ -28,6 +28,7 @@ const ENTITY_LABEL: Record<EntityName, string> = {
   body_measurements: 'Body measurements',
   kept_lifts: 'Kept lifts',
   training_plans: 'Training plan',
+  day_tags: 'Day tag',
   pauses: 'Planned break',
 };
 

@@ -9,7 +9,8 @@
  *   whatever it holds: never the sign-in token, the server address, ids, drafts, caches or queues.
  * - `progress-photos/` and `progress-photos.json`: only when the user switches them on (like meal
  *   photos), each `YYYY-MM-DD-<pose>-<n>.jpg`; the JSON lists date and pose.
- * - The Period day tag (dates only) joins with day tags (#975): `PHONE_ONLY_SOURCES` gets its line.
+ * - `period-days.csv` / `.json`: the Period day tag's dates, and nothing else (day-tags.md §2: kept
+ *   only on the phone, at most PERIOD_KEEP_DAYS of them). None: no file.
  *
  * Never logged: no dates, values, names or paths.
  */
@@ -18,6 +19,7 @@ import { File } from 'expo-file-system';
 import Storage from 'expo-sqlite/kv-store';
 
 import type { Db } from '@/data/db';
+import { usePeriodDays } from '@/features/daytags/periodStore';
 import { readRecoveryState } from '@/features/health/recovery/store';
 import { photoUri } from '@/features/progress/body/photos/data';
 import { BODY_POSES, bodyPhotos } from '@/features/progress/body/photos/schema';
@@ -53,6 +55,7 @@ const README = `This folder holds what Nokaru keeps only on your phone, added to
 None of it was ever sent to Nokaru.
 
 recovery-nights.csv / .json  Resting heart rate and HRV per night, from Health Connect, for the recovery hint.
+period-days.csv / .json      The days you tagged Period (dates only).
 settings.json                This phone's own settings.
 progress-photos/             Your progress photos, when you chose to include them.
 `;
@@ -93,6 +96,15 @@ export function recoveryEntries(): Entry[] {
   ];
 }
 
+/** The Period day tag's dates (phone-only, day-tags.md §2), oldest first; none: nothing. */
+export function periodEntries(days: readonly string[] = usePeriodDays.getState().days): Entry[] {
+  if (days.length === 0) return [];
+  return [
+    { name: `${PHONE_ONLY_DIR}/period-days.json`, bytes: json(days) },
+    { name: `${PHONE_ONLY_DIR}/period-days.csv`, bytes: csv(['localDate'], days.map((d) => [d])) },
+  ];
+}
+
 /** Progress photos, oldest first, with a JSON of date and pose; files are read in chunks. */
 export function photoEntries(db: Db, open: (uri: string) => Handle = (uri) => new File(uri).open(), sizeOf: (uri: string) => number = (uri) => new File(uri).size ?? 0): Entry[] {
   const rows = db.select().from(bodyPhotos).orderBy(asc(bodyPhotos.localDate), asc(bodyPhotos.id)).all();
@@ -123,6 +135,7 @@ export function phoneOnlyEntries(db: Db, o: { photos: boolean }): Entry[] {
   return [
     { name: `${PHONE_ONLY_DIR}/README.txt`, bytes: enc(README) },
     ...recoveryEntries(),
+    ...periodEntries(),
     { name: `${PHONE_ONLY_DIR}/settings.json`, bytes: json(settingsOf()) },
     ...(o.photos ? photoEntries(db) : []),
   ];
