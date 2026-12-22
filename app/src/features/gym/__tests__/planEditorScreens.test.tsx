@@ -78,8 +78,8 @@ describe('the plan editor', () => {
     usePlanEditor.getState().open(blankDraft('Day A'));
     const r = await openEditor();
     expect(await screen.findByTestId('plan-edit-name')).toBeTruthy();
-    r.unmount();
-    expect(usePlanEditor.getState().draft).toBeNull();
+    await r.unmount();
+    await waitFor(() => expect(usePlanEditor.getState().draft).toBeNull());
   });
 
   it('says so when no plan is open', async () => {
@@ -94,7 +94,7 @@ describe('the plan editor', () => {
     await fireEvent.press(screen.getByLabelText('More weeks'));
     expect(screen.getByTestId('plan-edit-weeks')).toHaveTextContent(`${T.plan.weeks + 1} weeks`);
     await fireEvent.press(screen.getByTestId('plan-edit-lighter-4'));
-    expect(screen.getByTestId('plan-edit-lighter-4')).toHaveTextContent('Week 4, lighter');
+    expect(screen.getByTestId('plan-edit-lighter-4')).toHaveTextContent(/Week 4, lighter$/);
     expect(screen.queryByTestId('plan-edit-own')).toBeNull();
     await fireEvent.press(screen.getByTestId('plan-edit-save'));
     const o = ops();
@@ -133,7 +133,7 @@ describe('the plan editor', () => {
     await openEditor();
     await fireEvent.press(await screen.findByLabelText('Fewer weeks'));
     expect(screen.getByTestId('plan-edit-weeks')).toHaveTextContent(`${T.plan.weeks} weeks`);
-    expect(screen.getByTestId('plan-edit-weeks-floor')).toHaveTextContent(`Week-by-week reps run to week ${T.plan.weeks}`);
+    expect(screen.getByTestId('plan-edit-weeks-floor')).toHaveTextContent(`Week-by-week reps run to week ${T.plan.weeks}, so the plan keeps at least ${T.plan.weeks} weeks. Change them on the web.`);
   });
 
   it('days: add, move with their names read, remove; the last one stays', async () => {
@@ -155,7 +155,7 @@ describe('the plan editor', () => {
     await fireEvent.changeText(await screen.findByTestId('plan-edit-name'), 'Renamed plan');
     db.update(trainingPlans).set({ revision: 3, name: 'From the web' }).run();
     await fireEvent.press(screen.getByTestId('plan-edit-save'));
-    expect(screen.getByTestId('plan-edit-problem')).toHaveTextContent('This plan changed on another device.');
+    expect(screen.getByTestId('plan-edit-problem')).toHaveTextContent('This plan changed on another device. Reload it to see the latest.');
     expect(ops()).toEqual([]);
     await fireEvent.press(screen.getByTestId('plan-edit-reload'));
     expect(usePlanEditor.getState().draft).toMatchObject({ name: 'From the web', baseRevision: 3 });
@@ -189,13 +189,16 @@ describe('the day editor', () => {
 
   it('a superset’s lifts aren’t moved apart, and say they’re in one; week-by-week values say they’re on the web', async () => {
     const days = structuredClone(T.plan.days) as PlanDay[];
-    const [a, b] = days[0]!.lifts;
+    const [a, b, c] = days[0]!.lifts;
     days[0]!.supersets = [{ keys: [a!.key, b!.key], restBetweenSec: 0, restAfterSec: 90 }];
     usePlanEditor.getState().open(insertPlan({ days }));
     await renderRouter(routes, { initialUrl: `/settings/plan-edit-day?key=${days[0]!.key}` });
     expect(await screen.findByTestId(`plan-day-lift-${b!.key}-super`)).toHaveTextContent('In a superset');
+    // Any move that would split the pair or swap its order isn't offered; a lift outside it still moves
+    expect(screen.queryByTestId(`plan-day-lift-${a!.key}-down`)).toBeNull();
     expect(screen.queryByTestId(`plan-day-lift-${b!.key}-down`)).toBeNull();
-    expect(screen.getByTestId(`plan-day-lift-${a!.key}-down`)).toBeTruthy();
+    expect(screen.queryByTestId(`plan-day-lift-${c!.key}-up`)).toBeNull();
+    expect(screen.getByTestId(`plan-day-lift-${c!.key}-down`)).toBeTruthy();
     // The template's lifts carry week-by-week sets (training-plans.md §4)
     expect(screen.getByTestId(`plan-day-lift-${a!.key}-weekly`)).toHaveTextContent('Changes week by week · on the web');
   });
