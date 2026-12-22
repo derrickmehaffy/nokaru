@@ -6,6 +6,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { PRESETS } from '../../src/shared/gym';
+import { TYPES } from '../helpers/fixtures';
 import { BOTH, callTool, issueGrant, okOf, q, seedUser } from '../helpers/mcp';
 import { request, setupStrapi, teardownStrapi } from '../helpers/strapi';
 import { as } from '../helpers/users';
@@ -76,5 +77,27 @@ describe('the connector (§4)', () => {
     expect(next.exercises[0]).toMatchObject({ exercise: 'leg-press', lighter: true });
     const { g: g2 } = await withPlan('Nils Normal', { weeks: 1, lighterWeeks: [], days: [{ ...DAYS[0], lifts: [lift('a-1', 'leg-press')] }] });
     expect(okOf(await callTool(g2.raw, 'get_next_session', {})).exercises[0].lighter).toBeUndefined();
+  });
+
+  it('a lighter week never takes a barbell lift below the empty bar (§2, #1155)', async () => {
+    const session = TYPES.find((t) => t.name === 'workout-session')!;
+    // A one-week lighter plan, 70%: a barbell deadlift and a dumbbell RDL (no bar), lb, inc 5
+    const lifts = [lift('a-1', 'barbell-deadlift', { lighterLoadPct: 70 }), lift('a-2', 'db-rdl', { lighterLoadPct: 70 })];
+    const hintsAt = async (name: string, W: number) => {
+      const { u, g } = await withPlan(name, { weeks: 1, lighterWeeks: [1], days: [{ ...DAYS[0], lifts }] });
+      // 4 reps in a 3–5 range: today's hint holds W
+      const sets = ['barbell-deadlift', 'db-rdl'].flatMap((exerciseId) => [0, 1].map((setIndex) => ({ exerciseId, swapId: null, setIndex, warmup: false, weight: W, unit: 'lb', reps: 4, done: true })));
+      const posted = await request().post(session.path).set(as(u.token)).send({ data: { ...session.input(), localDate: '2026-08-03', startedAt: '2026-08-03T17:00:00.000Z', sequenceNo: 1, planWeek: 1, sets, cardio: [] } });
+      expect(posted.status).toBe(201);
+      const next = okOf(await callTool(g.raw, 'get_next_session', {})) as { exercises: Array<{ exercise: string; hint: Record<string, unknown> | null }> };
+      return Object.fromEntries(next.exercises.map((e) => [e.exercise, e.hint]));
+    };
+    // W 55: 35 by the steps, raised to the 45 lb bar; the dumbbell lift has no bar
+    const at55 = await hintsAt('Dara Deadlift', 55);
+    expect(at55['barbell-deadlift']).toMatchObject({ type: 'lighter', nextWeight: 45, unit: 'lb' });
+    expect(at55['db-rdl']).toMatchObject({ type: 'lighter', nextWeight: 35, unit: 'lb' });
+    // W 45, the bar itself: no drop, the weight held
+    const at45 = await hintsAt('Ezra Emptybar', 45);
+    expect(at45['barbell-deadlift']).toMatchObject({ type: 'hold', nextWeight: 45, unit: 'lb' });
   });
 });
