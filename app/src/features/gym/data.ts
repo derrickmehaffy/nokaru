@@ -5,7 +5,7 @@
 import { useSyncExternalStore } from 'react';
 import { and, desc, eq, isNull, max, sql } from 'drizzle-orm';
 
-import { exerciseLoad, highestPlanSequenceNo, topWorkingWeight, weekOf, type SlotOutcome, type WeightUnit } from '@nokaru/shared';
+import { exerciseLoad, highestPlanSequenceNo, topWorkingWeight, weekOf, type SessionSuperset, type SlotOutcome, type WeightUnit } from '@nokaru/shared';
 
 import { ApiError } from '@/api/client';
 import type { Db } from '@/data/db';
@@ -14,7 +14,7 @@ import { serverHasGymRepeats } from '@/features/appConfig/appConfig';
 import { emitEnqueued, enqueueInTx } from '@/data/outbox';
 import { gyms } from '@/features/gyms/schema';
 import { markMineToWrite } from '@/features/health/gymWrite/store';
-import { atGymWhere, type GymKey } from './lastUsed';
+import { atGymWhere, nokaruFirst, type GymKey } from './lastUsed';
 import { isProgressSet } from './setCount';
 import {
   WorkoutSessionInput,
@@ -61,6 +61,8 @@ export interface SessionDraftInput {
   planDay?: string;
   planRevision?: number;
   planWeekNo?: number;
+  /** supersets.md §3 (#956): the groups done this session, pruned to done lifts; absent with none. Sent only with `supersets` (sync.ts). */
+  supersets?: SessionSuperset[];
 }
 
 // Tiny change feed so MoveSummary refreshes after a save without a live query.
@@ -103,7 +105,7 @@ export function saveSession(db: Db, draft: SessionDraftInput): WorkoutSessionRow
   // A session with no gym keeps the phase 1 body: gymId is sent only when there is one.
   if (payload.gymId == null) delete payload.gymId;
   // A plan session keeps its body too: no repeat or routine keys, not even null.
-  for (const k of ['repeatOf', 'routineId', 'routineName', 'planId', 'planDay', 'planRevision', 'planWeekNo'] as const) if (payload[k] == null) delete payload[k];
+  for (const k of ['repeatOf', 'routineId', 'routineName', 'planId', 'planDay', 'planRevision', 'planWeekNo', 'supersets'] as const) if (payload[k] == null) delete payload[k];
   const issues = validateInput('workout_sessions', payload, 'create');
   if (issues && issues.length > 0) throw new ApiError('invalid', { message: 'Invalid workout session', issues });
   db.transaction((tx) => {
@@ -128,7 +130,7 @@ export function listSessions(db: Db, limit = 3): WorkoutSessionRow[] {
     .select()
     .from(workoutSessions)
     .where(isNull(workoutSessions.deletedAt))
-    .orderBy(desc(workoutSessions.sequenceNo), desc(workoutSessions.startedAt))
+    .orderBy(nokaruFirst, desc(workoutSessions.sequenceNo), desc(workoutSessions.startedAt))
     .limit(limit)
     .all();
 }
@@ -157,11 +159,12 @@ export function nextSequenceNo(db: Db): number {
     const rows = db
       .select({ sequenceNo: workoutSessions.sequenceNo, repeatOf: workoutSessions.repeatOf, routineId: workoutSessions.routineId, planId: workoutSessions.planId })
       .from(workoutSessions)
-      .where(strengthWhere)
+      .where(and(strengthWhere, isNull(workoutSessions.importedFrom)))
       .all();
     return highestPlanSequenceNo(rows) + 1;
   }
-  const [row] = db.select({ n: max(workoutSessions.sequenceNo) }).from(workoutSessions).where(strengthWhere).all();
+  // An import (sequenceNo 1, a placeholder) never counts toward the plan (#955)
+  const [row] = db.select({ n: max(workoutSessions.sequenceNo) }).from(workoutSessions).where(and(strengthWhere, isNull(workoutSessions.importedFrom))).all();
   return (row?.n ?? 0) + 1;
 }
 
@@ -256,7 +259,7 @@ export function lastWeights(db: Db, opts?: { gym: GymKey | null }): Record<strin
     .select()
     .from(workoutSessions)
     .where(and(isNull(workoutSessions.deletedAt), hasSets))
-    .orderBy(desc(workoutSessions.sequenceNo), desc(workoutSessions.startedAt))
+    .orderBy(nokaruFirst, desc(workoutSessions.sequenceNo), desc(workoutSessions.startedAt))
     .limit(LOOKBACK)
     .all();
   if (!opts) return Object.fromEntries(Object.entries(collect(any)).map(([k, v]) => [k, plain(v)]));
@@ -265,7 +268,7 @@ export function lastWeights(db: Db, opts?: { gym: GymKey | null }): Record<strin
       .select()
       .from(workoutSessions)
       .where(and(isNull(workoutSessions.deletedAt), hasSets, atGymWhere(opts.gym)))
-      .orderBy(desc(workoutSessions.sequenceNo), desc(workoutSessions.startedAt))
+      .orderBy(nokaruFirst, desc(workoutSessions.sequenceNo), desc(workoutSessions.startedAt))
       .limit(LOOKBACK)
       .all(),
   );

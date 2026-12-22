@@ -12,6 +12,8 @@ import type { AuthStatus } from '@/auth/state';
 
 import { widgetPalettes } from './dynamicColours';
 import { QUICK_LOG_WIDGET, renderQuickLog, type WidgetMode } from './QuickLogWidget';
+import { updateLeftTodayWidgets } from './leftTodayDraw';
+import { writeLeftSnapshot } from './leftToday';
 import { ensureWidgetToken, rotateWidgetToken } from './token';
 
 export const WIDGET_MODE_KEY = 'widget.mode';
@@ -66,7 +68,10 @@ export function setWidgetMode(mode: WidgetMode, { force = false }: { force?: boo
   } catch (e) {
     console.warn('widget: could not store the widget mode', e);
   }
-  if (changed) void updateQuickLogWidget();
+  if (changed) {
+    void updateQuickLogWidget();
+    void updateLeftTodayWidgets();
+  }
 }
 
 /**
@@ -75,6 +80,8 @@ export function setWidgetMode(mode: WidgetMode, { force = false }: { force?: boo
  */
 export function resetWidgetForSignOut(): void {
   rotateWidgetToken();
+  // The "left today" numbers belong to the account (#951): gone, and its widgets drawn without one
+  writeLeftSnapshot(null);
   setWidgetMode('signedOut', { force: true });
 }
 
@@ -99,8 +106,9 @@ export function installWidgetSync(subscribe: (listener: (status: AuthStatus) => 
   };
 }
 
-/** Redraws the widget when the system colours differ from the ones it was last drawn in (#1020). */
+/** Redraws the widgets when the system colours differ from the ones they were last drawn in (#1020). */
 export function redrawIfColoursChanged(): void {
   if (drawnColours !== null && coloursKey(widgetPalettes()) === drawnColours) return;
   void updateQuickLogWidget();
+  void updateLeftTodayWidgets();
 }

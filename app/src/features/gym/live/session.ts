@@ -5,7 +5,7 @@
  */
 import { ClientId, type LiveSnapshot } from '@nokaru/shared';
 
-import { serverHasLiveCommands, serverHasLiveLiftUnit, serverHasLiveVariant, serverHasVoiceControl } from '@/features/appConfig/appConfig';
+import { serverHasLiveCommands, serverHasLiveLiftUnit, serverHasLiveVariant, serverHasSupersets, serverHasVoiceControl } from '@/features/appConfig/appConfig';
 import { loadDraft, saveDraft, type GymDraft, type LiveResult } from '../draft';
 import { liveApi, type LiveApi } from './api';
 import { applyLiveCommands, type ApplyContext, type ApplyOutcome } from './apply';
@@ -114,7 +114,7 @@ export function publishDraft(d: GymDraft, input: Omit<SnapshotInput, 'version'>)
   // With voice control part 2 on the server, the snapshot says what this build applies and lists the
   // added lifts (mcp-voice-control.md §2, §9); an older server's strict schema would refuse that.
   // A mixed slot's `variant` only to a server that says it takes it (app-config `liveVariant`); an older one refuses it
-  const snapshot = buildSnapshot(stamped, { ...input, version, voiceControl: serverHasVoiceControl(), variants: serverHasLiveVariant(), liftUnit: serverHasLiveLiftUnit() });
+  const snapshot = buildSnapshot(stamped, { ...input, version, voiceControl: serverHasVoiceControl(), variants: serverHasLiveVariant(), liftUnit: serverHasLiveLiftUnit(), supersets: serverHasSupersets() });
   if (!snapshot) return d;
   const key = snapshotKey(snapshot);
   if (lastKey.get(d.clientId) === key) {

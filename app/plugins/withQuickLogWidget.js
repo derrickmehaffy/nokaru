@@ -37,6 +37,35 @@ const WIDGET = {
   updatePeriodMillis: 0,
 };
 
+/**
+ * The "Nokaru: left today" widget (#951): one number, protein or calories left, chosen on the
+ * library's configuration screen when it is placed (`reconfigurable`: a long-press changes it).
+ * It keeps the library's own receiver (a tap only opens the app, no token), made not exported
+ * below like ours. The library adds its WidgetConfigurationActivity for it: exported, as the
+ * launcher must start it, and it only stores this widget's choice. 1 × 1 minimum, 2 × 1 default.
+ */
+const LEFT_WIDGET_NAME = 'LeftToday';
+const LEFT_WIDGET = {
+  name: LEFT_WIDGET_NAME,
+  label: 'Nokaru: left today',
+  description: 'Protein or calories left today. You pick one when you place it.',
+  minWidth: '57dp',
+  minHeight: '40dp',
+  targetCellWidth: 2,
+  targetCellHeight: 1,
+  maxResizeWidth: '220dp',
+  maxResizeHeight: '220dp',
+  resizeMode: 'horizontal|vertical',
+  widgetFeatures: 'reconfigurable',
+  // The picker's preview: a drawn picture of the 2 × 1 dark widget with a made-up number ("38 g
+  // protein left"), not a device screenshot; redo it if the layout changes (QA 2 on #1022).
+  previewImage: './assets/widget-lefttoday-preview.png',
+  // The app redraws it when the numbers change. Also every 30 minutes (Android's shortest period),
+  // so a day's number never stays up overnight: each draw checks the snapshot's date and shows
+  // "Open Nokaru" once it isn't today (QA 2 on #1022). The draw reads only kv.
+  updatePeriodMillis: 1800000,
+};
+
 /** The library's receiver name for a widget (relative to the package), as its plugin writes it. */
 const LIBRARY_RECEIVER_NAME = `.widget.${WIDGET_NAME}`;
 
@@ -50,6 +79,11 @@ function applyReceiver(manifest, pkg) {
   ours[0].$['android:name'] = RECEIVER_CLASS;
   // Only the system and our own PendingIntents may reach it.
   ours[0].$['android:exported'] = 'false';
+  // The left-today widget's library receiver: the same
+  const leftNames = new Set([`.widget.${LEFT_WIDGET_NAME}`, `${pkg}.widget.${LEFT_WIDGET_NAME}`]);
+  const left = receivers.filter((r) => leftNames.has(r.$['android:name']));
+  if (left.length !== 1) throw new Error(`withQuickLogWidget: expected one ${LEFT_WIDGET_NAME} receiver, found ${left.length}`);
+  left[0].$['android:exported'] = 'false';
   return manifest;
 }
 
@@ -73,10 +107,11 @@ const withQuickLogWidget = (config) => {
     applyReceiver(cfg.modResults, pkg);
     return cfg;
   });
-  return withAndroidWidgets(config, { widgets: [WIDGET] });
+  return withAndroidWidgets(config, { widgets: [WIDGET, LEFT_WIDGET] });
 };
 
 module.exports = withQuickLogWidget;
 module.exports.WIDGET = WIDGET;
+module.exports.LEFT_WIDGET = LEFT_WIDGET;
 module.exports.RECEIVER_CLASS = RECEIVER_CLASS;
 module.exports.applyReceiver = applyReceiver;

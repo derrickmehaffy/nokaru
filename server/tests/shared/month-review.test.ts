@@ -5,7 +5,7 @@
  */
 import { monthReview, monthSpan, personalBests, shownDay } from '../../src/shared';
 
-type WorkoutSet = { exerciseId: string; setIndex: number; warmup: boolean; weight: number; unit: 'lb' | 'kg'; reps: number | null; done: boolean; swapId?: string | null };
+type WorkoutSet = { exerciseId: string; setIndex: number; warmup: boolean; weight: number; unit: 'lb' | 'kg'; reps: number | null; done: boolean; swapId?: string | null; eased?: boolean };
 
 const all = () => true;
 
@@ -97,6 +97,16 @@ describe('personalBests', () => {
         row(4, [set('leg-press', 1, { weight: 120, unit: 'lb', reps: 10 })]), // 544
       ]),
     ).toEqual({ s4: ['leg-press'] });
+  });
+
+  it('an eased set is never a best and never raises the bar (eased-sets.md §3)', () => {
+    expect(
+      pbOf([
+        row(1, [set('leg-press', 1, { weight: 100, reps: 10 })]), // 1000
+        row(2, [set('leg-press', 1, { weight: 200, reps: 10, eased: true })]), // 2000, eased: not a best
+        row(3, [set('leg-press', 1, { weight: 110, reps: 10 })]), // 1100 beats 1000: the eased 2000 isn't the bar
+      ]),
+    ).toEqual({ s3: ['leg-press'] });
   });
 
   it('a swap is its own exercise; bodyweight, band and assisted moves never get one', () => {
