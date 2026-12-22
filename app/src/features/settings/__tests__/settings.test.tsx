@@ -549,7 +549,7 @@ describe('server switch', () => {
     Storage.setItemSync(USER_ID_KEY, 'sam1');
     Storage.setItemSync(START_SEEDED_KEY, 'sam1');
     const tables = userTables(mockDb);
-    expect(tables).toEqual(expect.arrayContaining(['meal_entries', 'weight_entries', 'saved_meals', 'day_offs', 'sync_state', 'outbox', 'workout_sessions', 'rekey_map', 'incline_feedback', 'check_ins', 'daily_steps', 'water_entries', 'my_foods', 'activity_sessions', 'user_recipes', 'sleep_nights', 'body_measurements', 'body_photos', 'kept_lifts', 'training_plans', 'pauses', 'day_tags']));
+    expect(tables).toEqual(expect.arrayContaining(['meal_entries', 'weight_entries', 'saved_meals', 'day_offs', 'sync_state', 'outbox', 'workout_sessions', 'rekey_map', 'incline_feedback', 'check_ins', 'daily_steps', 'water_entries', 'my_foods', 'activity_sessions', 'user_recipes', 'sleep_nights', 'body_measurements', 'body_photos', 'kept_lifts', 'training_plans', 'pauses', 'day_tags', 'warmup_templates']));
     for (const t of tables) expect(rowCount(mockDb, t)).toBeGreaterThan(0);
 
     await render(

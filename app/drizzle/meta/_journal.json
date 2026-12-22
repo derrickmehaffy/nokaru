@@ -274,6 +274,13 @@
       "when": 1797930578657,
       "tag": "0038_something_hurt",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "6",
+      "when": 1797953775553,
+      "tag": "0039_warmup_templates",
+      "breakpoints": true
     }
   ]
 }

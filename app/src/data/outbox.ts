@@ -42,6 +42,7 @@ import { bodyMeasurements } from '../features/progress/body/schema';
 import { keptLifts } from '../features/gym/keptLiftsSchema';
 import { trainingPlans } from '../features/gym/trainingPlansSchema';
 import { dayTags } from '../features/daytags/schema';
+import { warmupTemplates } from '../features/gym/warmupTemplatesSchema';
 import { pauses } from '../features/pauses/schema';
 import { validateInput } from './inputValidators';
 import { bumpOutbox } from '../state/syncStatus';
@@ -76,6 +77,7 @@ export const PUSH_ENTITIES: readonly PushEntity[] = [
   'kept_lifts',
   'training_plans',
   'day_tags',
+  'warmup_templates',
   'pauses',
 ];
 
@@ -97,6 +99,7 @@ export const ENTITY_TABLES = {
   kept_lifts: keptLifts,
   training_plans: trainingPlans,
   day_tags: dayTags,
+  warmup_templates: warmupTemplates,
   pauses,
 } as const;
 export type EntityTable = (typeof ENTITY_TABLES)[EntityName];

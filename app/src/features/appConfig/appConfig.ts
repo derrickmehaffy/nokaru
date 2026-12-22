@@ -151,6 +151,8 @@ export const FLAGS = [
   'userRecipes',
   /** The server takes the live snapshot's `accepts` and serves start requests (mcp-voice-control.md §9: `voiceControl`, a literal true). */
   'voiceControl',
+  /** The server keeps saved warm-ups per lift (warmup-templates.md §3: `warmupTemplates`, a literal true): only then templates sync and apply. */
+  'warmupTemplates',
 ] as const;
 export type Flag = (typeof FLAGS)[number];
 export type Flags = Record<Flag, boolean>;
@@ -265,6 +267,9 @@ export const serverHasVoiceControl = (): boolean => useAppConfig.getState().voic
 export const serverHasLiveVariant = (): boolean => useAppConfig.getState().liveVariant;
 /** Whether the server takes `rate_set` in `accepts` (app-config `liveRateSet: true`, mcp-voice-control.md §13), as last read. */
 export const serverHasLiveRateSet = (): boolean => useAppConfig.getState().liveRateSet;
+
+/** Whether the server keeps saved warm-ups per lift (app-config `warmupTemplates: true`, warmup-templates.md §3), as last read. */
+export const serverHasWarmupTemplates = (): boolean => useAppConfig.getState().warmupTemplates;
 
 /** Whether the server takes the live snapshot's per-lift `unit` (app-config `liveLiftUnit: true`), as last read. */
 export const serverHasLiveLiftUnit = (): boolean => useAppConfig.getState().liveLiftUnit;
