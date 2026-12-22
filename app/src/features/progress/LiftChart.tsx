@@ -25,7 +25,8 @@ function strengthSessions(db: Db) {
 
 /**
  * The lift chart card (Progress): pick an exercise, see its top set's weight in each session, and a
- * dashed estimated one-rep max (Epley, from sets of 12 reps or fewer; display only).
+ * dashed estimated one-rep max (Epley, from sets of 12 reps or fewer; display only). An assisted
+ * move shows its help instead, less is stronger, with the least help as its best (#1125).
  * Local sessions only, so it works offline. Primitive SVG shapes only (SEC-038). Nothing when no
  * loaded lift has been logged yet.
  */
@@ -47,10 +48,15 @@ export function LiftChart({ db, units }: { db: Db; units: 'imperial' | 'metric' 
   // The summary exists before the drawing is measured (the frame's label and visible line)
   const spoken = g?.spoken ?? liftGeometry(s, 320, HEIGHT, fontScale).spoken;
   const asEntered = (w: number) => (Number.isInteger(w) ? String(w) : String(Number(w.toFixed(2))));
+  const helpText = (w: number, unit: string) => (w === 0 ? liftCopy.rowNoHelp : liftCopy.rowHelp.replace('{weight}', asEntered(w)).replace('{unit}', unit));
+  // An assisted move (#1125): the least help is its best
+  const least = s.assisted ? s.points.reduce((a, p) => (p.value < a.value ? p : a), s.points[0]) : null;
   const listRows: ChartRow[] = s.points.map((p) => ({
     key: `${p.localDate}-${p.sequenceNo}`,
     label: monthDay(p.localDate),
-    value: p.e1rm != null ? `${asEntered(p.weight)} ${p.unit} · est. 1RM ${Math.round(p.e1rm)} ${s.unit}` : `${asEntered(p.weight)} ${p.unit}`,
+    value: s.assisted
+      ? helpText(p.weight, p.unit)
+      : p.e1rm != null ? `${asEntered(p.weight)} ${p.unit} · est. 1RM ${Math.round(p.e1rm)} ${s.unit}` : `${asEntered(p.weight)} ${p.unit}`,
   }));
 
   return (
@@ -64,7 +70,7 @@ export function LiftChart({ db, units }: { db: Db; units: 'imperial' | 'metric' 
       onWidth={setWidth}
       extra={
         <>
-          <Text style={[caption, { color: t.muted }]}>{liftCopy.sub}</Text>
+          <Text testID="lift-sub" style={[caption, { color: t.muted }]}>{s.assisted ? liftCopy.subAssisted : liftCopy.sub}</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips} accessibilityRole="radiogroup" accessibilityLabel="Exercise">
             {series.map((x) => {
               const on = x.exerciseId === s.exerciseId;
@@ -101,11 +107,19 @@ export function LiftChart({ db, units }: { db: Db; units: 'imperial' | 'metric' 
           ) : null}
           <Text testID="lift-last" style={[label, { color: t.text }]}>
             {/* As entered (45 kg stays 45 kg): the converted value is only for the chart (QA) */}
-            {liftCopy.last
+            {(s.assisted ? (last.weight === 0 ? liftCopy.lastNoHelp : liftCopy.lastHelp) : liftCopy.last)
               .replace('{weight}', Number.isInteger(last.weight) ? String(last.weight) : String(Number(last.weight.toFixed(2))))
               .replace('{unit}', last.unit)
               .replace('{date}', monthDay(last.localDate))}
           </Text>
+          {least ? (
+            <Text testID="lift-least-help" style={[caption, { color: t.muted }]}>
+              {(least.value === 0 ? liftCopy.leastNoHelp : liftCopy.leastHelp)
+                .replace('{weight}', asEntered(least.value))
+                .replace('{unit}', s.unit)
+                .replace('{date}', monthDay(least.localDate))}
+            </Text>
+          ) : null}
           {lastEst ? (
             <Text testID="lift-e1rm" style={[caption, { color: t.muted }]}>
               {liftCopy.e1rm.replace('{weight}', String(Math.round(lastEst.e1rm!))).replace('{unit}', s.unit)}
