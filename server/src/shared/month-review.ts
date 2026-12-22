@@ -78,7 +78,7 @@ export function monthSpan(month: string): { from: string; to: string } {
 export const shownDay = (date: string, today: string, startDate: string | null) => date <= today && (!startDate || date >= startDate);
 
 /** The sets `personalBests` reads (gym.md `WorkoutSet`): loose, so stored JSON can be passed as is. */
-type PbSet = { exerciseId?: unknown; swapId?: unknown; weight?: unknown; unit?: unknown; reps?: unknown; done?: unknown; warmup?: unknown };
+type PbSet = { exerciseId?: unknown; swapId?: unknown; weight?: unknown; unit?: unknown; reps?: unknown; done?: unknown; warmup?: unknown; eased?: unknown };
 export type PbSession = { clientId: string; startedAt: string; sequenceNo: number; sets: readonly unknown[] | null | undefined };
 
 const score = (s: PbSet) => (s.unit === 'kg' ? Number(s.weight) : lbToKg(Number(s.weight))) * Number(s.reps ?? 0);
@@ -89,6 +89,7 @@ const score = (s: PbSet) => (s.unit === 'kg' ? Number(s.weight) : lbToKg(Number(
  * weight × reps. Weights are compared in kg (a set logged in lb and one in kg compare fairly).
  * - Loaded moves only (`exerciseLoad` external): assisted weight is help, and bodyweight and band
  *   moves have no weight to multiply.
+ * - Eased sets are never a record (eased-sets.md §3): they neither count as one nor raise the bar.
  * - The exercise is what was done: a swap is its own exercise (its own history, as progression).
  * - An exercise's first session is never a personal best: there is nothing earlier to beat.
  * - Strictly greater: matching the best isn't a new one.
@@ -102,8 +103,8 @@ export function personalBests(rows: readonly PbSession[]): Map<string, Set<strin
     const top = new Map<string, number>();
     for (const raw of row.sets ?? []) {
       const s = (raw ?? {}) as PbSet;
-      // Done working sets only (the same rule as the set count: warm-ups never count)
-      if (!s.done || s.warmup || s.reps == null) continue;
+      // Done working sets only (the same rule as the set count: warm-ups never count), not eased
+      if (!s.done || s.warmup || s.eased === true || s.reps == null) continue;
       const id = typeof s.swapId === 'string' && s.swapId ? s.swapId : typeof s.exerciseId === 'string' ? s.exerciseId : null;
       if (!id || exerciseLoad(id) !== 'external') continue;
       const value = score(s);

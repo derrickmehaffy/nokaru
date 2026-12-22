@@ -21,6 +21,11 @@ export interface FoodDraft {
   nutrients: Record<NutrientKey, string>;
   /** A food started from a barcode scan (foods-barcode.md §4): not shown, sent with a label food only. */
   barcode?: string;
+  /**
+   * Where the numbers came from with that barcode: Open Food Facts ("Add the rest?"), or absent for
+   * package photos (package-photos.md §3: no `dataSource`).
+   */
+  dataSource?: 'openfoodfacts';
 }
 
 /** The form's labels and units, in the label's own order. */

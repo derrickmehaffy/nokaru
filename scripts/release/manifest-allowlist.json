@@ -11,6 +11,7 @@
     "Sleep nights (P7): android.permission.health.READ_SLEEP, read only, asked from the Sleep from your watch switch. Ships only with Site's sleep privacy line live (release gate).",
     "The recovery hint (P11): android.permission.health.READ_RESTING_HEART_RATE and READ_HEART_RATE_VARIABILITY, read only, asked from the Recovery hint switch; either alone is enough. Ships only with Site's recovery privacy line live (release gate).",
     "Gym sessions to Health Connect (#168, gym.md): android.permission.health.WRITE_EXERCISE, the release's one Health Connect write, asked only from the Save gym sessions to Health Connect switch (off by default). Ships only with Site's privacy line live and the owner's Play declaration (release gates).",
+    "The left-today widget (#951, #1022): activity app.nokaru.WidgetConfigurationActivity, react-native-android-widget's configuration activity. Exported because the launcher starts it with APPWIDGET_CONFIGURE, its only intent filter; it stores only the placed widget's choice (protein or calories) in kv. Drafted from the plugin's source during gaming mode; to be confirmed with --print on #1022's QA build before this merges. Re-check on every react-native-android-widget upgrade.",
     "1.9.5: android.permission.POST_PROMOTED_NOTIFICATIONS, the gym session card's Live Update (#943), install-time, no data."
   ],
   "permissions": [
@@ -49,6 +50,7 @@
   "exported": [
     "activity app.nokaru.HealthPrivacyActivity",
     "activity app.nokaru.MainActivity",
+    "activity app.nokaru.WidgetConfigurationActivity",
     "activity-alias app.nokaru.HealthPermissionUsageActivity permission=android.permission.START_VIEW_PERMISSION_USAGE",
     "provider com.reactnativeandroidwidget.RNWidgetImageProvider",
     "receiver androidx.profileinstaller.ProfileInstallReceiver permission=android.permission.DUMP",

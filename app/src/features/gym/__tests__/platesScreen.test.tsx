@@ -24,6 +24,7 @@ import { gyms } from '@/features/gyms/schema';
 import { useGymChoice } from '@/state/gymChoice';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { DRAFT_KEY, loadDraft, saveDraft } from '../draft';
+import { setRateSets } from '../rateSets';
 import { GymDayScreen, PLATES_HIT_SLOP } from '../GymDayScreen';
 import { TRIP_KEY } from '../gymToday';
 import type { GymPlates } from '../plates';
@@ -415,6 +416,44 @@ describe('the weight basis', () => {
     await openGymDay();
     expect(textOf(screen.getByTestId('weight-basis-leg-press'))).toBe('stack');
     expect(screen.getByTestId('weight-label-leg-press').props.accessibilityLabel).toBe('Weight · pounds, stack');
+  });
+});
+
+describe('#950: rate each set, while the server stores it (app-config setEffort)', () => {
+  afterEach(() => setRateSets(false));
+
+  it('Easy · OK · Hard under the last ticked working set, optional; a tap rates it, again clears it', async () => {
+    useAppConfig.setState({ setEffort: true });
+    setRateSets(true);
+    await openGymDay();
+    expect(screen.queryByTestId(/^effort-leg-press-/)).toBeNull();
+    const firstWorking = loadDraft()!.exercises['leg-press'].sets.findIndex((s) => !s.warmup);
+    await fireEvent.press(screen.getByTestId(`toggle-leg-press-${firstWorking}`));
+    const group = screen.getByTestId(`effort-leg-press-${firstWorking}`);
+    expect(group.props.accessibilityLabel).toMatch(/^How Leg press Set 1 felt$/);
+    await fireEvent.press(screen.getByTestId(`effort-leg-press-${firstWorking}-hard`));
+    expect(loadDraft()!.exercises['leg-press'].sets[firstWorking]!.effort).toBe('hard');
+    expect(screen.getByTestId(`effort-leg-press-${firstWorking}-hard`).props.accessibilityState).toEqual({ checked: true });
+    await fireEvent.press(screen.getByTestId(`effort-leg-press-${firstWorking}-hard`));
+    expect(loadDraft()!.exercises['leg-press'].sets[firstWorking]).not.toHaveProperty('effort');
+  });
+
+  it('no chips while the server does not store them, or with "Rate each set" off', async () => {
+    useAppConfig.setState({ setEffort: true });
+    setRateSets(false);
+    await openGymDay();
+    const row = loadDraft()!.exercises['leg-press'].sets.findIndex((s) => !s.warmup);
+    await fireEvent.press(screen.getByTestId(`toggle-leg-press-${row}`));
+    expect(screen.queryByTestId(`effort-leg-press-${row}`)).toBeNull();
+  });
+
+  it('no chips while the server does not store them', async () => {
+    useAppConfig.setState({ setEffort: false });
+    setRateSets(true);
+    await openGymDay();
+    const firstWorking = loadDraft()!.exercises['leg-press'].sets.findIndex((s) => !s.warmup);
+    await fireEvent.press(screen.getByTestId(`toggle-leg-press-${firstWorking}`));
+    expect(screen.queryByTestId(`effort-leg-press-${firstWorking}`)).toBeNull();
   });
 });
 

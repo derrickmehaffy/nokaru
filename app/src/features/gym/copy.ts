@@ -284,6 +284,9 @@ export const copy = {
   'hint.holdWeight': 'Next time: same weight, aim for {reps} on every set',
   // #950 (Server's shared rule; App 1 owns the words): the last working set felt hard or went to failure
   'hint.holdHard': 'Same weight: last set felt hard',
+  // #950: the synced preference's switch (Settings › Gym)
+  'settings.rateSets': 'Rate each set',
+  'settings.rateSets.sub': 'After a set, tap Easy, OK or Hard. A hard last set keeps the same weight next time.',
   'hint.backOff': 'Next time: back to {prevWeight}. Build up again from there.',
   'hint.none': 'Next time: same weight, see how it feels',
   // Progression by load (shared #75; copy deck "By load"). Assisted: the weight is help.
