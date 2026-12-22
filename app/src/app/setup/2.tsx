@@ -9,6 +9,7 @@ import { deviceTimeZone, setupTargetsVersion } from '@/setup/profile';
 import { milestoneCount, milestoneLine, revealTargets } from '@/setup/targets';
 import {
   CardLabel,
+  OptionRow,
   FieldError,
   HERO_MAX_SCALE,
   NumberInput,
@@ -21,7 +22,8 @@ import {
   UnitsToggle,
   useSetupLayout,
 } from '@/setup/ui';
-import { aboutYouComplete, kgToWeightText, useSetupDraft, weightsComplete } from '@/state/setupDraft';
+import { useAppConfig } from '@/features/appConfig/appConfig';
+import { aboutYouComplete, kgToWeightText, setupGoalWeightKg, useSetupDraft, weightsComplete } from '@/state/setupDraft';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, fonts } from '@/theme/type';
@@ -32,10 +34,14 @@ export default function SetupGoal() {
   const router = useRouter();
   const { wide, stack } = useSetupLayout();
   const draft = useSetupDraft();
+  // "Keep my weight steady" (maintenance.md §5) is offered only while the server announces it
+  const goalChoice = useAppConfig((c) => c.maintenanceGoal);
+  const steady = goalChoice && draft.goal === 'maintain';
+  const goalKg = steady ? setupGoalWeightKg(draft) : draft.goalWeightKg;
 
   const unitWord = draft.units === 'imperial' ? 'lb' : 'kg';
   const unitName = draft.units === 'imperial' ? 'pounds' : 'kilograms';
-  const ready = aboutYouComplete(draft) && weightsComplete(draft);
+  const ready = aboutYouComplete(draft) && weightsComplete({ ...draft, goal: steady ? 'maintain' : 'lose' });
 
   const targets = useMemo(() => {
     if (!ready) return null;
@@ -44,18 +50,19 @@ export default function SetupGoal() {
       birthDate: draft.birthDate!,
       heightCm: draft.heightCm!,
       startWeightKg: draft.startWeightKg!,
-      goalWeightKg: draft.goalWeightKg!,
+      goalWeightKg: goalKg!,
       units: draft.units,
       asOf: localDateOf(new Date(now()), deviceTimeZone()),
       targetsVersion: setupTargetsVersion(),
+      goal: steady ? 'maintain' : 'lose',
     });
-  }, [ready, draft.formulaBasis, draft.birthDate, draft.heightCm, draft.startWeightKg, draft.goalWeightKg, draft.units]);
+  }, [ready, draft.formulaBasis, draft.birthDate, draft.heightCm, draft.startWeightKg, goalKg, draft.units, steady]);
 
   // Step 1 isn't done (e.g. the app restarted and the in-memory draft is gone).
   if (!aboutYouComplete(draft)) return <Redirect href="/setup/1" />;
 
   const milestones =
-    draft.startWeightKg != null && draft.goalWeightKg != null
+    !steady && draft.startWeightKg != null && draft.goalWeightKg != null
       ? milestoneLine(draft.startWeightKg, draft.goalWeightKg, draft.units)
       : null;
 
@@ -99,7 +106,7 @@ export default function SetupGoal() {
     <TargetsCard
       targets={targets}
       inner={wide}
-      placeholder="Enter both weights to see your targets."
+      placeholder={steady ? 'Enter your weight to see your targets.' : 'Enter both weights to see your targets.'}
     />
   );
 
@@ -131,15 +138,33 @@ export default function SetupGoal() {
             : 'Weigh in first thing in the morning if you can.'
         }
       />
+      {goalChoice ? (
+        <View accessibilityRole="radiogroup" accessibilityLabel="Your goal" style={{ gap: 8 }}>
+          <OptionRow
+            icon="trending_down"
+            title="Lose weight"
+            sub="A moderate deficit, tuned to your trend."
+            selected={!steady}
+            onPress={() => draft.setGoal('lose')}
+          />
+          <OptionRow
+            icon="trending_flat"
+            title="Keep my weight steady"
+            sub="No deficit. Nokaru helps you hold your weight where it is."
+            selected={steady}
+            onPress={() => draft.setGoal('maintain')}
+          />
+        </View>
+      ) : null}
       <UnitsToggle value={draft.units} onChange={draft.setUnits} />
       <View style={{ gap: 8 }}>
         <View style={[styles.weights, stack && { flexDirection: 'column' }]}>
           {weightTile('start', 'Today', 'Starting weight', draft.startWeightText, draft.setStartWeight)}
-          {weightTile('goal', 'Goal', 'Goal weight', draft.goalWeightText, draft.setGoalWeight)}
+          {steady ? null : weightTile('goal', 'Goal', 'Goal weight', draft.goalWeightText, draft.setGoalWeight)}
         </View>
         <FieldError message={startErr} />
-        <FieldError message={goalErr} />
-        {draft.startWeightKg != null && draft.goalWeightKg != null && draft.goalWeightKg >= draft.startWeightKg ? (
+        {steady ? null : <FieldError message={goalErr} />}
+        {!steady && draft.startWeightKg != null && draft.goalWeightKg != null && draft.goalWeightKg >= draft.startWeightKg ? (
           <View style={styles.note} accessibilityLiveRegion="polite">
             <Icon name="info" size={16} color={t.muted} />
             <Text style={[styles.caption, { color: t.muted, flex: 1 }]}>

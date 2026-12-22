@@ -23,7 +23,8 @@ type Row = Pick<WorkoutSessionRow, 'clientId' | 'startedAt' | 'sequenceNo' | 'se
  * month review counts the same bests.
  */
 export function personalBests(rows: readonly Row[]): Map<string, Set<string>> {
-  return sharedPersonalBests(rows);
+  // eased-sets.md §3: an eased set is never a best (the shared rule counts done working sets only)
+  return sharedPersonalBests(rows.map((r) => (r.sets.some((s) => s.eased === true) ? { ...r, sets: r.sets.filter((s) => s.eased !== true) } : r)));
 }
 
 /** Every live strength session, for personalBests. */
