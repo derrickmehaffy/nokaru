@@ -53,6 +53,36 @@ export function emptyBarWeight(id: string | null | undefined, unit: WeightUnit):
 const isPlateFamily = (f: string): f is PlateFamily => (PLATE_FAMILIES as readonly string[]).includes(f);
 
 /**
+ * A gym's known sled weights, as a session copies them at Start (#1164): each plate-loaded machine's
+ * empty sled or carriage weight above 0, in the plates' unit. Undefined: no plates, or none known.
+ */
+export interface Sleds {
+  unit: WeightUnit;
+  base: Partial<Record<PlateFamily, number>>;
+}
+
+export function sledsOf(plates: GymPlates | null | undefined): Sleds | undefined {
+  if (!plates) return undefined;
+  const base: Partial<Record<PlateFamily, number>> = {};
+  for (const f of PLATE_FAMILIES) {
+    const b = plates.machines[f]?.base ?? 0;
+    if (b > 0) base[f] = b;
+  }
+  return Object.keys(base).length > 0 ? { unit: plates.unit, base } : undefined;
+}
+
+/**
+ * The sled a plate-loaded lift's logged weight includes (gym.md weight basis "with the sled"), in
+ * `unit`: its machine's known sled when it's in the same unit, else 0 (an unknown or other-unit sled
+ * floors nothing; a converted number would only guess).
+ */
+export function sledWeight(id: string | null | undefined, sleds: Sleds | undefined, unit: WeightUnit): number {
+  if (!id || !sleds || sleds.unit !== unit) return 0;
+  const fam = (familiesNeededBy(id) as readonly string[]).find(isPlateFamily);
+  return fam ? (sleds.base[fam] ?? 0) : 0;
+}
+
+/**
  * The meaning of `exerciseId`'s weight at a gym with `plates` (null: none listed), or null to say
  * nothing. `plates` undefined: no gym (Settings › Added lifts), so a machine says nothing either,
  * since stack or plates depends on the gym.

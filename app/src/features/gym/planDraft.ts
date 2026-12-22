@@ -18,6 +18,7 @@ import {
   MAX_PLAN_WEEKS,
   PLAN_DAY_NAME_MAX,
   PLAN_NAME_MAX,
+  PLATE_FAMILIES,
   PlanKey,
   SLOTS,
   canDo,
@@ -31,6 +32,7 @@ import {
 import { exerciseInfo, liftAsExercise, type ExerciseInfo, type SlotId } from './library';
 import type { HintOpts } from './progress';
 import type { RunnablePlan } from './trainingPlans';
+import type { Sleds } from './weightBasis';
 
 /** One plan lift as the session holds it: copied at Start, never re-read from the plan. */
 export interface DraftPlanLift {
@@ -83,6 +85,8 @@ export interface DraftPlan {
   /** The day's warm-up and finisher minutes (0: none). */
   warmupMin: number;
   finisherMin: number;
+  /** The gym's known sled weights at Start (#1164), for a lighter week's floor. Absent: none known. */
+  sleds?: Sleds;
 }
 
 /**
@@ -239,6 +243,12 @@ const StoredDraftPlan = z.strictObject({
     .refine((ls) => new Set(ls.map((l) => l.exerciseId)).size === ls.length),
   warmupMin: z.int().min(0).max(30),
   finisherMin: z.int().min(0).max(60),
+  sleds: z
+    .strictObject({
+      unit: z.enum(['lb', 'kg']),
+      base: z.partialRecord(z.enum(PLATE_FAMILIES), z.number().positive().max(500)),
+    })
+    .optional(),
 });
 
 /** A stored draft's plan day, or null when it isn't one this build wrote (the draft is then dropped). */
@@ -265,6 +275,7 @@ export function planHintOpts(d: { plan?: DraftPlan }, key: string): HintOpts | u
         progression: l.progression,
         ...(l.lighterPct !== undefined ? { lighterPct: l.lighterPct } : {}),
         ...(l.previousRange ? { previousRange: l.previousRange } : {}),
+        ...(l.lighterPct !== undefined && d.plan?.sleds ? { sleds: d.plan.sleds } : {}),
       }
     : undefined;
 }

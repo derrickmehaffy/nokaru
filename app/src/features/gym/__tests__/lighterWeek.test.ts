@@ -13,6 +13,7 @@ import type { SlotId } from '../library';
 import { draftPlanOf, planHintOpts } from '../planDraft';
 import { hintLine, lighterFor, startWeight } from '../progress';
 import type { RunnablePlan } from '../trainingPlans';
+import { sledsOf, sledWeight } from '../weightBasis';
 
 const T0 = Date.parse('2026-12-17T15:00:00.000Z');
 const lift = (key: string, exerciseId: string, extra: Record<string, unknown> = {}) => ({
@@ -151,5 +152,47 @@ describe('eased sets (§2a)', () => {
     saveDraft(start(4));
     expect(loadDraft()?.lighterW).toEqual({ 'leg-press': { weight: 100, unit: 'lb' } });
     Storage.removeItemSync(DRAFT_KEY);
+  });
+});
+
+describe('a plate-loaded machine never drops below its known sled (#1164)', () => {
+  const sleds = { unit: 'lb' as const, base: { 'leg-press': 100 } };
+  const opts = (lighterPct: number) => ({ repRange: { min: 8, max: 12 }, progression: 'double' as const, lighterPct, sleds });
+
+  it('the gym’s sleds: only machines with a known weight, in the plates’ unit', () => {
+    expect(sledsOf(null)).toBeUndefined();
+    expect(sledsOf({ unit: 'lb', available: [45], machines: { 'leg-press': { base: 0 } } })).toBeUndefined();
+    expect(sledsOf({ unit: 'kg', available: [20], machines: { 'leg-press': { base: 45 }, 'leg-curl': { base: 0 } } })).toEqual({ unit: 'kg', base: { 'leg-press': 45 } });
+    expect(sledWeight('leg-press', sleds, 'lb')).toBe(100);
+    // Another unit's sled floors nothing (no guessed conversion); a lift on another machine neither
+    expect(sledWeight('leg-press', sleds, 'kg')).toBe(0);
+    expect(sledWeight('barbell-back-squat', sleds, 'lb')).toBe(0);
+  });
+
+  it('the drop stops at the sled: 180 lb at 50 % is 100 lb, not 90; at or under the sled, no drop', () => {
+    expect(lighterFor(last(180), 'leg-press', opts(50))).toEqual({ weight: 100, unit: 'lb', W: 180 });
+    expect(hintLine({ last: last(180), variantId: 'leg-press', plan: opts(50) })).toBe('Lighter week: 12 at 100 lb');
+    expect(lighterFor(last(100), 'leg-press', opts(90))).toBeNull();
+    expect(startWeight(last(100), 'leg-press', false, opts(90))).toEqual({ weight: 100, unit: 'lb' });
+    // Well above it, the plain drop
+    expect(lighterFor(last(200), 'leg-press', opts(90))).toEqual({ weight: 180, unit: 'lb', W: 200 });
+  });
+
+  it('a session on a gym with plates keeps its sleds from Start, through a save and a load', () => {
+    const gym = { clientId: 'g1', equipment: PRESETS['big-box'], plates: { unit: 'lb', available: [45, 25], machines: { 'leg-press': { base: 100 } } } } as unknown as GymRow;
+    const d = createPlanDraft({ clientId: 's2', sequenceNo: 7, localDate: '2026-12-17', now: T0, gym, plan: { ...day(4), lifts: day(4).lifts.map((l) => ({ ...l, lighterPct: 50 })) }, last: { 'leg-press': last(180) } });
+    expect(d.plan?.sleds).toEqual({ unit: 'lb', base: { 'leg-press': 100 } });
+    expect(d.exercises['leg-press' as SlotId].weightText).toBe('100');
+    expect(planHintOpts(d, 'leg-press')?.sleds).toEqual({ unit: 'lb', base: { 'leg-press': 100 } });
+    saveDraft(d);
+    expect(loadDraft()?.plan?.sleds).toEqual({ unit: 'lb', base: { 'leg-press': 100 } });
+    Storage.removeItemSync(DRAFT_KEY);
+  });
+
+  it('a gym with no plates, or no lighter week: nothing changes', () => {
+    const gym = { clientId: 'g1', equipment: PRESETS['big-box'], plates: null } as unknown as GymRow;
+    const d = createPlanDraft({ clientId: 's3', sequenceNo: 7, localDate: '2026-12-17', now: T0, gym, plan: day(4), last: { 'leg-press': last(100) } });
+    expect(d.plan?.sleds).toBeUndefined();
+    expect(planHintOpts({ plan: { ...day(3), sleds } }, 'leg-press')?.sleds).toBeUndefined();
   });
 });
