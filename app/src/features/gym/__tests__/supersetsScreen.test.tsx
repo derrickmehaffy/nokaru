@@ -1,6 +1,7 @@
 /**
  * Supersets on the gym day (supersets.md §3, #956): the card's ⋯ offers "Pair with next lift" and
- * "Unpair" (only with app-config `supersets`), and a paired card says who it's paired with. Synthetic data.
+ * "Unpair" (only with app-config `supersets`), a paired card says who it's paired with, and the
+ * list names the pair once above its first lift. Synthetic data.
  */
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import Storage from 'expo-sqlite/kv-store';
@@ -73,10 +74,14 @@ it('Pair with next lift pairs it for this session and the card says so; Unpair u
   await fireEvent.press(pair);
   expect(loadDraft()?.groups?.map((g) => g.lifts)).toEqual([['leg-press', 'chest-press']]);
   expect(screen.getByTestId('paired-leg-press')).toHaveTextContent(fmt('lift.paired', { partner }));
+  // The list names the pair once, above its first lift
+  expect(screen.getByTestId('superset-leg-press')).toHaveTextContent(fmt('lift.superset', { lifts: `${slotName(fresh(), 'leg-press')} and ${partner}` }));
+  expect(screen.queryByTestId('superset-chest-press')).toBeNull();
 
   await fireEvent.press(screen.getByTestId('more-leg-press'));
   expect(screen.queryByTestId('more-pair-leg-press')).toBeNull();
   await fireEvent.press(screen.getByTestId('more-unpair-leg-press'));
   expect(loadDraft()?.groups).toBeUndefined();
   expect(screen.queryByTestId('paired-leg-press')).toBeNull();
+  expect(screen.queryByTestId('superset-leg-press')).toBeNull();
 });

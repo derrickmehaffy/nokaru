@@ -191,6 +191,7 @@ export const copy = {
   'lift.more.unpair.a11y.hint': 'Stops alternating with {partner}. Done sets stay as they are',
   'lift.paired': 'Paired with {partner}',
   'lift.paired.and': ' and ',
+  'lift.superset': 'Superset: {lifts}',
   // Copy deck "Compact gym-day layout": the collapsed exercise rows ({weight} is the slot's
   // weight in its own unit). lift.row.next takes {setsWord} (deck: "{sets} sets"), so one set
   // reads "1 set".

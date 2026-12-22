@@ -1811,6 +1811,21 @@ function GymDay({
     lighterChanges: draft.localDate === today && lighterChanges(draft),
     startLight: holdsIncrease(readiness) || draft.holdIncrease === true,
   });
+  // Supersets (supersets.md §3): a "Superset: A and B" line before a group's first lift in the list.
+  // A line of its own, never a wrapper, so every row stays a direct child of the list.
+  const supersetLine = (slot: SlotId): ReactElement | null => {
+    if (!supersetsOn) return null;
+    const g = groupOf(draft, slot);
+    if (!g) return null;
+    const shown = order.filter((s) => g.lifts.includes(s) && possibleSlots(draft).includes(s));
+    if (shown[0] !== slot || shown.length < 2) return null;
+    const names = shown.map((s) => slotName(draft, s));
+    return (
+      <Muted key={`superset-${slot}`} testID={`superset-${slot}`}>
+        {fmt('lift.superset', { lifts: names.join(copy['lift.paired.and']) })}
+      </Muted>
+    );
+  };
   const recoveryLine = recoveryShown ? (
     <RecoveryLine
       key="recovery-line"
@@ -2627,9 +2642,10 @@ function GymDay({
               {gymSection}
               {warmupRow}
               {recoveryLine}
-              {order.map((slot) => {
+              {order.flatMap((slot) => {
                 const exIdx = DAY.findIndex((x) => x.slot === slot);
-                return skippedRow(exIdx) ?? exerciseRow(exIdx, slot === expanded);
+                const skipped = skippedRow(exIdx);
+                return skipped ? [skipped] : [supersetLine(slot), exerciseRow(exIdx, slot === expanded)];
               })}
               {addedList.map((a) => addedRow(a, a.id === openAddedId))}
               {notSetUpList.map((a) => notSetUpRow(a))}
@@ -2682,8 +2698,9 @@ function GymDay({
                 // Task QW: the finished lifts fold into one row above the open card.
                 if (folded.includes(slot)) return slot === foldAt ? [foldBlock] : [];
                 // Task ONEPAGE: the "Up next" line under the open card.
-                if (slot === expanded) return [...(slot === foldAt ? [foldBlock] : []), card, ...(upNext ? [upNext] : [])];
-                return pageOnly ? [] : [exerciseRow(exIdx)];
+                const line = supersetLine(slot);
+                if (slot === expanded) return [...(slot === foldAt ? [foldBlock] : []), ...(line ? [line] : []), card, ...(upNext ? [upNext] : [])];
+                return pageOnly ? [] : [...(line ? [line] : []), exerciseRow(exIdx)];
               })}
               {/* Added lifts (lift library), in the order added, then "Add a lift" */}
               {addedList.flatMap((a) => (a.id === openAddedId ? [addedCard, ...(upNext ? [upNext] : [])] : pageOnly ? [] : [addedRow(a)]))}
