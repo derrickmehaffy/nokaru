@@ -941,7 +941,12 @@ function planSlotFor(lift: DraftPlanLift, sel: { exercise: string | null; status
   const reps = lift.lighterPct !== undefined ? lift.repMax : lift.repMin;
   for (let i = 1; i <= requiredSets; i++) sets.push({ setIndex: i, warmup: false, reps, done: false });
   const start = lift.startWeight && sel.exercise === lift.exerciseId && last[sel.exercise] === undefined ? lift.startWeight : null;
-  const opts = { repRange: { min: lift.repMin, max: lift.repMax }, progression: lift.progression, ...(lift.lighterPct !== undefined ? { lighterPct: lift.lighterPct } : {}) };
+  const opts = {
+    repRange: { min: lift.repMin, max: lift.repMax },
+    progression: lift.progression,
+    ...(lift.lighterPct !== undefined ? { lighterPct: lift.lighterPct } : {}),
+    ...(lift.previousRange ? { previousRange: lift.previousRange } : {}),
+  };
   const w = start ? { weightText: formatWeight(start.weight), unit: start.unit } : prefill(last, sel.exercise, holdIncrease, 'lb', opts);
   return { exercise: sel.exercise, status: sel.status, weightText: w.weightText, unit: w.unit ?? 'lb', sets };
 }

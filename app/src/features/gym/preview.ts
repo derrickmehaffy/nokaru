@@ -87,7 +87,7 @@ export function startDraft(db: Db, clientId: string, inputs: StartInputs): GymDr
   const plan = activePlan(db);
   if (plan) {
     const position = planPosition(db, plan);
-    const day = draftPlanOf(plan, position, { weekReps: serverHasPlanWeekReps() });
+    const day = draftPlanOf(plan, position, { weekReps: serverHasPlanWeekReps(), lastWeekOf: (id) => rest.last[id]?.planWeekNo });
     const draft = createPlanDraft({ ...rest, clientId, sequenceNo: Math.max(1, inputs.sequenceNo - 1), plan: day, kept });
     // supersets.md §1: the day's groups, only while the server takes them (an older one strips them)
     const groups = serverHasSupersets() ? groupsFromPlanDay(position.day) : [];
