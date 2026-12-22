@@ -1333,13 +1333,17 @@ function GymDay({
         restEnded();
         update((d) => ({ ...d, rest: null }));
       }
-      // Swipe: a superset's next lift is another page, so the page moves to it (a tap's tick, never voice's)
       const step = grouped === undefined ? null : groupStep(draftRef.current, e.slot);
-      if (swipeOn && step?.next && step.next !== e.slot && Object.prototype.hasOwnProperty.call(draftRef.current.exercises, step.next)) {
+      const partner = step?.next && step.next !== e.slot && Object.prototype.hasOwnProperty.call(draftRef.current.exercises, step.next) ? (step.next as SlotId) : null;
+      // List: none between (0 s) means no rest to end, so the partner's card opens now (with a rest,
+      // the list advances when it ends, as for any lift). QA 2 on #1111.
+      if (!swipeOn && grouped === 0 && partner) setPick(partner);
+      // Swipe: a superset's next lift is another page, so the page moves to it (a tap's tick, never voice's)
+      if (swipeOn && partner) {
         // goTo's steps (it's declared with the pages, below)
         setSwipeFocus((n) => n + 1);
-        setSwipePage({ kind: 'slot', slot: step.next as SlotId });
-        setPick(step.next as SlotId);
+        setSwipePage({ kind: 'slot', slot: partner });
+        setPick(partner);
         setAddedPick(null);
       }
     }
