@@ -202,9 +202,19 @@ const clampInt = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo
 
 export const setName = (d: EditorDraft, name: string): EditorDraft => ({ ...d, name });
 
-/** Weeks 1–24; lighter weeks past the new end are dropped (they'd be refused). */
+/**
+ * The fewest weeks the plan can have here: a lift's week-by-week reps must start within the plan
+ * (`planIssues`), and v1 doesn't edit them (QA 2 on #1174), so weeks stop at the latest one.
+ */
+export function minWeeks(d: Pick<EditorDraft, 'days'>): number {
+  let w = 1;
+  for (const day of d.days) for (const l of day.lifts) for (const r of l.repsByWeek ?? []) w = Math.max(w, r.fromWeek);
+  return w;
+}
+
+/** Weeks from `minWeeks` to 24; lighter weeks past the new end are dropped (they'd be refused). */
 export function setWeeks(d: EditorDraft, weeks: number): EditorDraft {
-  const w = clampInt(weeks, 1, MAX_PLAN_WEEKS);
+  const w = clampInt(weeks, minWeeks(d), MAX_PLAN_WEEKS);
   return { ...d, weeks: w, lighterWeeks: d.lighterWeeks.filter((x) => x <= w) };
 }
 

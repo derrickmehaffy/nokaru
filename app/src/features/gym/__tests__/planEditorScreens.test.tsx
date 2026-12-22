@@ -1,0 +1,212 @@
+/**
+ * The plan editor's screens (training-plans.md §7a, #1002): the plan editor and the day editor on
+ * the cover (one column, the day pushed) and the inner screen (the day beside the days), Save's
+ * reason line, the own-plan notice, the weeks floor, lighter weeks, supersets and the lift picker in
+ * planning mode. Plan and day names here are made up.
+ */
+import { Stack } from 'expo-router';
+import { fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
+import { PLAN_TEMPLATES, type PlanDay } from '@nokaru/shared';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+
+import DayRoute from '@/app/settings/plan-edit-day';
+import EditRoute from '@/app/settings/plan-edit';
+import { setClock } from '@/data/clock';
+import type { Db } from '@/data/db';
+import { createMemoryDb, memoryChangeSource } from '@/data/db.memory';
+import { DbProvider } from '@/data/DbProvider';
+import { setDbChangeSource } from '@/data/live';
+import { outbox } from '@/data/schema';
+import { resetAppConfig, useAppConfig } from '@/features/appConfig/appConfig';
+import { ThemeProvider } from '@/theme/ThemeProvider';
+import { SheetRoot } from '@/ui/AdaptiveSheet';
+
+import { blankDraft, editableDraft, templateDraft } from '../planEditor';
+import { usePlanEditor } from '../planEditorStore';
+import { trainingPlans } from '../trainingPlansSchema';
+
+const mockDims = { value: { width: 360, height: 840, scale: 2, fontScale: 1 } };
+jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
+  __esModule: true,
+  default: () => mockDims.value,
+}));
+
+const AT = '2026-12-22T15:00:00.000Z';
+const T = PLAN_TEMPLATES[0]!;
+let db: Db;
+const metrics = { frame: { x: 0, y: 0, width: 360, height: 840 }, insets: { top: 0, left: 0, right: 0, bottom: 0 } };
+function Root() {
+  return (
+    <SafeAreaProvider initialMetrics={metrics}>
+      <ThemeProvider>
+        <DbProvider db={db}>
+          <SheetRoot>
+            <Stack screenOptions={{ headerShown: false }} />
+          </SheetRoot>
+        </DbProvider>
+      </ThemeProvider>
+    </SafeAreaProvider>
+  );
+}
+const routes = { _layout: Root, 'settings/plan-edit': EditRoute, 'settings/plan-edit-day': DayRoute };
+const ops = () => db.select().from(outbox).all().map((o) => [o.entity, o.clientId, o.op, o.payload] as const);
+const openEditor = () => renderRouter(routes, { initialUrl: '/settings/plan-edit' });
+
+function insertPlan(over: Partial<typeof trainingPlans.$inferInsert> = {}) {
+  db.insert(trainingPlans)
+    .values({ clientId: 'p1', documentId: 'd1', updatedAt: AT, deletedAt: null, name: 'Example plan', source: 'scratch', templateId: null, weeks: T.plan.weeks, days: T.plan.days, weekdays: null, lighterWeeks: [], weekSets: [], lighterLoadPct: null, active: false, revision: 2, ...over })
+    .run();
+  return editableDraft(db.select().from(trainingPlans).all()[0]!)!;
+}
+
+beforeEach(() => {
+  mockDims.value = { width: 360, height: 840, scale: 2, fontScale: 1 };
+  setClock(() => Date.parse(AT));
+  resetAppConfig();
+  useAppConfig.setState({ trainingPlans: true });
+  db = createMemoryDb();
+  setDbChangeSource(memoryChangeSource(db));
+  usePlanEditor.getState().close();
+});
+afterEach(() => {
+  setClock(null);
+  setDbChangeSource(null);
+});
+
+describe('the plan editor', () => {
+  it('says so when no plan is open', async () => {
+    await openEditor();
+    expect(await screen.findByTestId('plan-editor-none')).toHaveTextContent('There is no plan open to edit.');
+  });
+
+  it('a template copy: weeks, a lighter week said in words, then one create on Save', async () => {
+    usePlanEditor.getState().open(templateDraft(T.id)!);
+    await openEditor();
+    expect(await screen.findByTestId('plan-edit-weeks')).toHaveTextContent(`${T.plan.weeks} weeks`);
+    await fireEvent.press(screen.getByLabelText('More weeks'));
+    expect(screen.getByTestId('plan-edit-weeks')).toHaveTextContent(`${T.plan.weeks + 1} weeks`);
+    await fireEvent.press(screen.getByTestId('plan-edit-lighter-4'));
+    expect(screen.getByTestId('plan-edit-lighter-4')).toHaveTextContent('Week 4, lighter');
+    expect(screen.queryByTestId('plan-edit-own')).toBeNull();
+    await fireEvent.press(screen.getByTestId('plan-edit-save'));
+    const o = ops();
+    expect(o).toHaveLength(1);
+    expect(o[0]![2]).toBe('create');
+    expect(o[0]![3]).toMatchObject({ source: 'copy', templateId: null, weeks: T.plan.weeks + 1, lighterWeeks: [4] });
+    expect(usePlanEditor.getState().draft).toBeNull();
+  });
+
+  it('a blank plan says why it can’t save yet, and Save writes nothing', async () => {
+    usePlanEditor.getState().open(blankDraft('Day A'));
+    await openEditor();
+    expect(await screen.findByTestId('plan-edit-blocked')).toHaveTextContent('Give the plan a name to save it');
+    await fireEvent.changeText(screen.getByTestId('plan-edit-name'), 'Example plan');
+    expect(screen.getByTestId('plan-edit-blocked')).toHaveTextContent('Day 1 needs a lift to save it');
+    expect(screen.getByTestId('plan-edit-save').props.accessibilityHint).toBe('Day 1 needs a lift to save it');
+    await fireEvent.press(screen.getByTestId('plan-edit-save'));
+    expect(ops()).toEqual([]);
+  });
+
+  it('a template plan says "Editing makes this your own plan" once its content changes, and saves as a copy', async () => {
+    usePlanEditor.getState().open(insertPlan({ source: 'template', templateId: T.id }));
+    await openEditor();
+    await fireEvent.changeText(await screen.findByTestId('plan-edit-name'), 'Renamed plan');
+    expect(screen.queryByTestId('plan-edit-own')).toBeNull();
+    await fireEvent.press(screen.getByLabelText('Fewer weeks'));
+    expect(screen.getByTestId('plan-edit-own')).toHaveTextContent('Editing makes this your own plan');
+    await fireEvent.press(screen.getByTestId('plan-edit-save'));
+    expect(ops()[0]![3]).toMatchObject({ name: 'Renamed plan', source: 'copy', templateId: null });
+  });
+
+  it('weeks stop at a lift’s week-by-week reps, and say why', async () => {
+    const days = structuredClone(T.plan.days) as PlanDay[];
+    days[0]!.lifts[0]!.repsByWeek = [{ fromWeek: T.plan.weeks, repMin: 6, repMax: 8 }];
+    usePlanEditor.getState().open(insertPlan({ days }));
+    await openEditor();
+    await fireEvent.press(await screen.findByLabelText('Fewer weeks'));
+    expect(screen.getByTestId('plan-edit-weeks')).toHaveTextContent(`${T.plan.weeks} weeks`);
+    expect(screen.getByTestId('plan-edit-weeks-floor')).toHaveTextContent(`Week-by-week reps run to week ${T.plan.weeks}`);
+  });
+
+  it('days: add, move with their names read, remove; the last one stays', async () => {
+    usePlanEditor.getState().open(blankDraft('Day A'));
+    await openEditor();
+    await fireEvent.press(await screen.findByTestId('plan-edit-add-day'));
+    const draft = () => usePlanEditor.getState().draft!;
+    expect(draft().days.map((d) => d.name)).toEqual(['Day A', 'Day 2']);
+    await fireEvent.press(screen.getByLabelText('Move Day 2 up'));
+    expect(draft().days.map((d) => d.name)).toEqual(['Day 2', 'Day A']);
+    await fireEvent.press(screen.getByLabelText('Remove Day A'));
+    expect(draft().days.map((d) => d.name)).toEqual(['Day 2']);
+    expect(screen.queryByTestId('plan-edit-day-0-remove')).toBeNull();
+  });
+
+  it('another device’s change: the save stops and offers Reload, which loads the latest', async () => {
+    usePlanEditor.getState().open(insertPlan());
+    await openEditor();
+    await fireEvent.changeText(await screen.findByTestId('plan-edit-name'), 'Renamed plan');
+    db.update(trainingPlans).set({ revision: 3, name: 'From the web' }).run();
+    await fireEvent.press(screen.getByTestId('plan-edit-save'));
+    expect(screen.getByTestId('plan-edit-problem')).toHaveTextContent('This plan changed on another device.');
+    expect(ops()).toEqual([]);
+    await fireEvent.press(screen.getByTestId('plan-edit-reload'));
+    expect(usePlanEditor.getState().draft).toMatchObject({ name: 'From the web', baseRevision: 3 });
+  });
+});
+
+describe('the day editor', () => {
+  it('on the cover, Edit opens the day; a lift is added from the picker with nothing asked', async () => {
+    usePlanEditor.getState().open(blankDraft('Day A'));
+    await openEditor();
+    await fireEvent.press(await screen.findByTestId('plan-edit-day-0-edit'));
+    expect(await screen.findByTestId('plan-day-editor')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('plan-day-add'));
+    await fireEvent.changeText(await screen.findByTestId('picker-search'), 'back squat barbell');
+    await fireEvent.press(screen.getByTestId('picker-lift-barbell-back-squat'));
+    expect(screen.queryByTestId('picker-safeties')).toBeNull();
+    await waitFor(() => expect(usePlanEditor.getState().draft!.days[0]!.lifts.map((l) => l.exerciseId)).toEqual(['barbell-back-squat']));
+    expect(screen.getByTestId('plan-day-cap')).toHaveTextContent(/Up to \d+ of 60 sets a workout/);
+  });
+
+  it('warm-up and finisher minutes step; the day’s name is the user’s text', async () => {
+    usePlanEditor.getState().open(blankDraft('Day A'));
+    await renderRouter(routes, { initialUrl: '/settings/plan-edit-day?key=day-1' });
+    await fireEvent.press(await screen.findByLabelText('Longer warm-up'));
+    expect(screen.getByTestId('plan-day-warmup')).toHaveTextContent('6 min');
+    await fireEvent.press(screen.getByLabelText('Shorter finisher'));
+    expect(screen.getByTestId('plan-day-finisher')).toHaveTextContent('0 min');
+    await fireEvent.changeText(screen.getByTestId('plan-day-name'), 'Legs');
+    expect(usePlanEditor.getState().draft!.days[0]!.name).toBe('Legs');
+  });
+
+  it('a superset’s lifts aren’t moved apart, and say they’re in one; week-by-week values say they’re on the web', async () => {
+    const days = structuredClone(T.plan.days) as PlanDay[];
+    const [a, b] = days[0]!.lifts;
+    days[0]!.supersets = [{ keys: [a!.key, b!.key], restBetweenSec: 0, restAfterSec: 90 }];
+    usePlanEditor.getState().open(insertPlan({ days }));
+    await renderRouter(routes, { initialUrl: `/settings/plan-edit-day?key=${days[0]!.key}` });
+    expect(await screen.findByTestId(`plan-day-lift-${b!.key}-super`)).toHaveTextContent('In a superset');
+    expect(screen.queryByTestId(`plan-day-lift-${b!.key}-down`)).toBeNull();
+    expect(screen.getByTestId(`plan-day-lift-${a!.key}-down`)).toBeTruthy();
+    // The template's lifts carry week-by-week sets (training-plans.md §4)
+    expect(screen.getByTestId(`plan-day-lift-${a!.key}-weekly`)).toHaveTextContent('Changes week by week · on the web');
+  });
+
+  it('a day not in the draft says so', async () => {
+    usePlanEditor.getState().open(blankDraft('Day A'));
+    await renderRouter(routes, { initialUrl: '/settings/plan-edit-day?key=nope' });
+    expect(await screen.findByTestId('plan-day-gone')).toHaveTextContent('This day isn’t in the plan any more.');
+  });
+});
+
+describe('the inner screen', () => {
+  it('shows the chosen day beside the days, without leaving the plan', async () => {
+    mockDims.value = { width: 840, height: 840, scale: 2, fontScale: 1 };
+    usePlanEditor.getState().open(templateDraft(T.id)!);
+    await openEditor();
+    expect(await screen.findByTestId('plan-day-body')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('plan-edit-day-1-edit'));
+    expect(screen.queryByTestId('plan-day-editor')).toBeNull();
+    expect(screen.getByTestId('plan-day-name').props.value).toBe(T.plan.days[1]!.name);
+  });
+});
