@@ -24,6 +24,15 @@ const MAX_REPS = 50;
 export type PadKind = 'weight' | 'reps';
 
 /** The next text after a key, from what's shown; `fresh`: the first key replaces it. */
+/**
+ * The value as a screen reader says it mid-entry (QA 2 on #1159): a trailing point is "point" ("85
+ * point pounds"), never "85." read as a sentence end; empty is 0.
+ */
+export function padSpoken(value: string, unitWords: string): string {
+  const v = value === '' ? '0' : value.endsWith('.') ? `${value.slice(0, -1) || '0'} ${copy['pad.point']}` : value;
+  return `${v} ${unitWords}`;
+}
+
 export function padKey(kind: PadKind, text: string, key: string, fresh: boolean): string {
   if (key === 'del') return fresh ? '' : text.slice(0, -1);
   if (key === '.' && kind === 'reps') return text;
@@ -71,7 +80,7 @@ export function NumberPadSheet({
         <Text
           testID="number-pad-value"
           accessibilityLiveRegion="polite"
-          accessibilityLabel={`${value === '' ? '0' : value} ${unitWords}`}
+          accessibilityLabel={padSpoken(value, unitWords)}
           maxFontSizeMultiplier={1.6}
           style={[headline, { color: t.text, textAlign: 'center' }]}
         >

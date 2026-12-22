@@ -3,7 +3,7 @@
  * schema's rules at their paths, lighterLoadOf and dropsOnLighterWeek, lighterWeight's vectors, and
  * progressionHint's lighterPct and previousRange. Synthetic plans and sets.
  */
-import { TrainingPlanInput, dropsOnLighterWeek, exerciseLoad, lighterLoadOf, lighterWeight, progressionHint, repsInWeek, type LoggedSet } from '../../src/shared/gym';
+import { EMPTY_BAR, TrainingPlanInput, dropsOnLighterWeek, emptyBarWeight, exerciseLoad, lighterLoadOf, lighterWeight, progressionHint, repsInWeek, type LoggedSet } from '../../src/shared/gym';
 
 const lift = (over: Record<string, unknown> = {}) => ({ key: 'a-1', exerciseId: 'leg-press', sets: 3, optionalSets: 0, repMin: 6, repMax: 8, restSec: 90, warmup: false, progression: 'double' as const, ...over });
 const plan = (lifts: unknown[], over: Record<string, unknown> = {}) => ({
@@ -128,5 +128,38 @@ describe('progressionHint (§2a)', () => {
   it('a rising or equal range is no block change', () => {
     const ten = [set(80, 10), set(80, 10)];
     expect(progressionHint({ lastSessionSets: ten, increment: inc, previousTopWeight: null, repRange: { min: 8, max: 10 }, previousRange: { min: 6, max: 8 } })).toMatchObject({ type: 'addWeight' });
+  });
+});
+
+describe('the empty bar (§2, #1155)', () => {
+  it('emptyBarWeight: a barbell lift is the bar in its unit; landmine, EZ-bar, dumbbell and unknown lifts have none', () => {
+    expect(EMPTY_BAR).toEqual({ lb: 45, kg: 20 });
+    expect([emptyBarWeight('barbell-deadlift', 'lb'), emptyBarWeight('barbell-deadlift', 'kg')]).toEqual([45, 20]);
+    expect([emptyBarWeight('barbell-bench-press', 'lb'), emptyBarWeight('barbell-curl', 'kg')]).toEqual([45, 20]);
+    for (const id of ['landmine-press', 'ez-bar-curl', 'smith-squat', 'trap-bar-deadlift', 'db-bench', 'not-a-lift', '', null, undefined]) {
+      expect([emptyBarWeight(id, 'lb'), emptyBarWeight(id, 'kg')]).toEqual([0, 0]);
+    }
+  });
+
+  // lb, inc 5, pct 70: W is today's hint without lighterPct, so a session held at W gives W
+  const lb = { value: 5, unit: 'lb' as const };
+  const at = (W: number) => [set(W, 6, { unit: 'lb' }), set(W, 6, { unit: 'lb' })];
+  const hint = (W: number, floor?: number) =>
+    progressionHint({ lastSessionSets: at(W), increment: lb, previousTopWeight: null, repRange: { min: 6, max: 8 }, lighterPct: 70, ...(floor !== undefined ? { floor } : {}) });
+
+  it.each([
+    ['barbell, W 45: no drop (W ≤ bar)', 45, 45, { type: 'hold', nextWeight: 45 }],
+    ['barbell, W 55: 35 by the steps, raised to the bar', 55, 45, { type: 'lighter', nextWeight: 45 }],
+    ['barbell, W 100: above the bar, unchanged', 100, 45, { type: 'lighter', nextWeight: 70 }],
+    ['dumbbell, W 55: no bar', 55, 0, { type: 'lighter', nextWeight: 35 }],
+  ])('%s', (_name, W, bar, out) => {
+    expect(hint(W, bar)).toMatchObject({ ...out, unit: 'lb' });
+  });
+
+  it('W below the bar is no drop either, and no floor is today’s rule', () => {
+    expect(hint(40, 45)).toMatchObject({ type: 'hold', nextWeight: 40 });
+    expect(hint(55)).toMatchObject({ type: 'lighter', nextWeight: 35 });
+    // kg: a 20 kg bar, W 25, inc 2.5, 70% → 17.5 by the steps, raised to 20
+    expect(progressionHint({ lastSessionSets: [set(25, 6)], increment: inc, previousTopWeight: null, repRange: { min: 6, max: 8 }, lighterPct: 70, floor: emptyBarWeight('barbell-row', 'kg') })).toMatchObject({ type: 'lighter', nextWeight: 20, unit: 'kg' });
   });
 });
