@@ -524,6 +524,8 @@ describe('the tools (§5, §6, §8)', () => {
     await put(
       u,
       snap({
+        // The phone takes voice weight changes (set_next_weight), as mcp-voice-control.test's sessions do
+        accepts: ['set_weight'],
         current: { exerciseId: 'lat-pulldown', variant: 'assisted-pullup', setIndex: 1, warmup: false, setNo: 1, setsInExercise: 3, reps: 8, weight: 40 },
         next: { exerciseId: 'chest-press', sets: 2, reps: 10, weight: 25 },
         queue: [ref('lat-pulldown', 1), ref('lat-pulldown', 2), ref('lat-pulldown', 3), ref('chest-press', 4), ref('chest-press', 5)],
