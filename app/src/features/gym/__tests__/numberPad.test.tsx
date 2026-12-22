@@ -98,7 +98,7 @@ type El = ReturnType<typeof screen.getByTestId>;
 const flat = (el: El) => (StyleSheet.flatten(el.props.style as never) ?? {}) as Record<string, unknown>;
 const legs = () => loadDraft()!.exercises['leg-press'];
 const working = () => legs().sets.flatMap((s, i) => (s.warmup ? [] : [i]));
-const key = (k: string) => fireEvent.press(within(screen.getByTestId('number-pad')).getByTestId(`pad-key-${k}`));
+const key = (k: string) => fireEvent.press(within(screen.getByTestId('number-pad-panel')).getByTestId(`pad-key-${k}`));
 
 describe('padKey', () => {
   it('the first key replaces the value; then keys append; Delete takes one off', () => {
@@ -145,7 +145,7 @@ describe('on the cover', () => {
     await key('5');
     expect(legs().weightText).toBe('12.5');
     await fireEvent.press(screen.getByTestId('pad-done'));
-    expect(screen.queryByTestId('number-pad')).toBeNull();
+    expect(screen.queryByTestId('number-pad-panel')).toBeNull();
     expect(screen.getByTestId('weight-leg-press')).toHaveTextContent('12.5');
   });
 
@@ -183,7 +183,7 @@ describe('on the cover', () => {
     setDims({ ...COVER, fontScale: 2 });
     await openDay();
     await fireEvent.press(screen.getByTestId('weight-pad-leg-press'));
-    const pad = screen.getByTestId('number-pad');
+    const pad = screen.getByTestId('number-pad-panel');
     for (const k of ['0', '1', '9', 'point', 'del']) {
       const el = within(pad).getByTestId(`pad-key-${k}`);
       expect(el.props.accessibilityRole).toBe('button');
@@ -199,7 +199,7 @@ describe('on the cover', () => {
   it('reps have no point key', async () => {
     await openDay();
     await fireEvent.press(screen.getByTestId(`reps-pad-leg-press-${working()[0]}`));
-    expect(within(screen.getByTestId('number-pad')).queryByTestId('pad-key-point')).toBeNull();
+    expect(within(screen.getByTestId('number-pad-panel')).queryByTestId('pad-key-point')).toBeNull();
   });
 });
 
@@ -228,7 +228,7 @@ describe('Settings › Gym › Big number pad', () => {
   it('on by default; the switch stores it on this phone', async () => {
     Storage.removeItemSync(NUMBER_PAD_KEY);
     resetNumberPadCache();
-    render(
+    await render(
       <ThemeProvider>
         <NumberPadRow />
       </ThemeProvider>,
