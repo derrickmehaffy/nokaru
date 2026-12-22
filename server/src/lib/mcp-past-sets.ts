@@ -5,8 +5,9 @@ import type { Core } from '@strapi/strapi';
 import { ToolError } from '../plugins/end-users-mcp/server/services/registry';
 import type { AccessGrant } from '../plugins/end-users-mcp/server/services/tokens';
 import { localDateOf } from '../shared/dates';
+import { exerciseLoad } from '../shared/gym/library';
 import { implausibleSet } from '../shared/gym/live';
-import { LocalDate, MAX_SETS, WorkoutSet, type SetEffort, type SetTag } from '../shared/schemas';
+import { LocalDate, MAX_SETS, WorkoutSet, pruneSupersets, type SetEffort, type SetTag } from '../shared/schemas';
 import { allows, connectorOf, effectiveAreas, type Areas } from './mcp-areas';
 import { libraryName } from './mcp-live';
 import { MAX_DAYS_BACK, timezoneOf } from './mcp-write';
@@ -132,10 +133,13 @@ const objectName = (id: string) => {
 };
 const unitWord = (unit: Unit, n: number) => (unit === 'lb' ? (n === 1 ? 'pound' : 'pounds') : n === 1 ? 'kilogram' : 'kilograms');
 const numText = (n: number) => String(Math.round(n * 100) / 100);
-const setPhrase = (reps: number | null, weight: number, unit: Unit) => {
+/** "8 at 60 pounds", or on an assisted lift (#1125: the weight is help) "8 with 40 pounds of help". */
+const setPhrase = (reps: number | null, weight: number, unit: Unit, help = false) => {
   const r = reps === null ? 'not done' : `${reps}`;
-  return weight > 0 ? `${r} at ${numText(weight)} ${unitWord(unit, weight)}` : reps === null ? r : `${reps} ${reps === 1 ? 'rep' : 'reps'}`;
+  return weight > 0 ? `${r} ${help ? 'with' : 'at'} ${numText(weight)} ${unitWord(unit, weight)}${help ? ' of help' : ''}` : reps === null ? r : `${reps} ${reps === 1 ? 'rep' : 'reps'}`;
 };
+/** #1125: the set's lift (its swap when there is one) is assisted. */
+const helpOf = (s: { exerciseId: string; swapId?: string | null }) => exerciseLoad(s.swapId ?? s.exerciseId) === 'assisted';
 const setName = (warmup: boolean, n: number) => (warmup ? `warm-up ${n}` : `set ${n}`);
 
 // ——— The edit, on the stored array (the app's editedSets) ———
@@ -160,8 +164,8 @@ const referenceOf = (kind: readonly PastSet[], at: number): PastSet | null => {
 };
 
 /** `log_set`'s check (mcp-past-sets.md §3), against `ref` converted to `unit`; reps only without one. */
-const unlikely = (reps: number, weight: number, unit: Unit, ref: PastSet | null, drop = false) =>
-  implausibleSet({ reps, weight, plannedWeight: ref ? toUnit(ref.weight, ref.unit, unit) : 0, drop }) !== null;
+const unlikely = (reps: number, weight: number, unit: Unit, ref: PastSet | null, drop = false, assisted = false) =>
+  implausibleSet({ reps, weight, plannedWeight: ref ? toUnit(ref.weight, ref.unit, unit) : 0, drop, assisted }) !== null;
 
 /** Parses the stored sets; a row whose sets don't all parse can't be edited safely (SEC-035). */
 function storedSets(raw: unknown): PastSet[] {
@@ -183,7 +187,7 @@ function checked(sets: PastSet[]): PastSet[] {
   return sets;
 }
 
-type Session = { id: number; documentId: string; localDate: string; endedAt: string | Date | null; sets: unknown; updatedAt: string | Date; setsRev?: number | null };
+type Session = { id: number; documentId: string; localDate: string; endedAt: string | Date | null; sets: unknown; updatedAt: string | Date; setsRev?: number | null; supersets?: unknown };
 
 /**
  * What an edit touched, for "Recent changes by Claude" (mcp-past-sets.md §4): ids only, never a
@@ -215,8 +219,8 @@ function planAdd(sets: PastSet[], input: AddPastSetInput, endedAt: string): Plan
   const unit = input.unit ?? near.unit;
   const weight = input.weight ?? toUnit(near.weight, near.unit, unit);
   // #1033: a drop set below its neighbour is expected, not asked about
-  if (input.confirm !== true && unlikely(input.reps, weight, unit, referenceOf(kind, position - 1), !warmup && input.tag === 'drop')) {
-    return { kind: 'ask', say: `Add ${setName(warmup, position)} to ${objectName(input.exercise)} with ${setPhrase(input.reps, weight, unit)}? Ask the user, then call again with confirm.` };
+  if (input.confirm !== true && unlikely(input.reps, weight, unit, referenceOf(kind, position - 1), !warmup && input.tag === 'drop', helpOf(near))) {
+    return { kind: 'ask', say: `Add ${setName(warmup, position)} to ${objectName(input.exercise)}${helpOf(near) ? ':' : ' with'} ${setPhrase(input.reps, weight, unit, helpOf(near))}? Ask the user, then call again with confirm.` };
   }
   // Where it goes: before the set at `position`; a warm-up added last goes before the working sets
   // that follow the warm-ups (warm-ups come first, as the app lists them); a working set added last
@@ -255,7 +259,7 @@ function planAdd(sets: PastSet[], input: AddPastSetInput, endedAt: string): Plan
   return {
     kind: 'write',
     sets: checked(out),
-    say: `Added ${setName(warmup, position)} to ${objectName(input.exercise)}: ${setPhrase(made.reps, made.weight, unit)}.`,
+    say: `Added ${setName(warmup, position)} to ${objectName(input.exercise)}: ${setPhrase(made.reps, made.weight, unit, helpOf(made))}.`,
     touched: { action: 'add', exerciseId: made.exerciseId, setIndex: made.setIndex, warmup },
   };
 }
@@ -284,8 +288,8 @@ function planUpdate(sets: PastSet[], input: UpdatePastSetInput, endedAt: string)
   const ref = input.weight === undefined ? null : referenceOf(kind.filter((s) => s !== target), at);
   // #1033: the set as it will be (a tag sent, else the stored one): a drop set's lower weight isn't asked about
   const drop = (input.tag !== undefined ? input.tag : target.tag) === 'drop';
-  if (input.confirm !== true && reps !== null && unlikely(reps, weight, unit, ref, drop)) {
-    return { kind: 'ask', say: `Change ${name} of ${objectName(input.exercise)} to ${setPhrase(reps, weight, unit)}? Ask the user, then call again with confirm.` };
+  if (input.confirm !== true && reps !== null && unlikely(reps, weight, unit, ref, drop, helpOf(target))) {
+    return { kind: 'ask', say: `Change ${name} of ${objectName(input.exercise)} to ${setPhrase(reps, weight, unit, helpOf(target))}? Ask the user, then call again with confirm.` };
   }
   if (marks && target.warmup) return { kind: 'refuse', message: 'A warm-up has no effort or tag. Nothing was saved.' };
   const changed: PastSet = { ...target, weight: Math.round(weight * 100) / 100, unit };
@@ -304,7 +308,7 @@ function planUpdate(sets: PastSet[], input: UpdatePastSetInput, endedAt: string)
   return {
     kind: 'write',
     sets: checked(out),
-    say: `Changed ${name} of ${objectName(input.exercise)} to ${setPhrase(changed.reps, changed.weight, unit)}.`,
+    say: `Changed ${name} of ${objectName(input.exercise)} to ${setPhrase(changed.reps, changed.weight, unit, helpOf(changed))}.`,
     touched: { action: 'update', exerciseId: changed.exerciseId, setIndex: changed.setIndex, warmup: changed.warmup },
   };
 }
@@ -316,7 +320,7 @@ function planRemove(sets: PastSet[], input: RemovePastSetInput): Plan {
   const name = setName(target.warmup, input.set);
   // The app's canRemove: a slot keeps at least one set
   if (sets.filter((s) => s.exerciseId === target.exerciseId).length <= 1) return { kind: 'refuse', message: 'That’s the exercise’s only set, so it stays. The user can change the session in the app. Nothing was saved.' };
-  if (input.confirm !== true) return { kind: 'ask', say: `Remove ${name} of ${objectName(input.exercise)} (${setPhrase(target.reps, target.weight, target.unit)})? Ask the user, then call again with confirm.` };
+  if (input.confirm !== true) return { kind: 'ask', say: `Remove ${name} of ${objectName(input.exercise)} (${setPhrase(target.reps, target.weight, target.unit, helpOf(target))})? Ask the user, then call again with confirm.` };
   return {
     kind: 'write',
     sets: checked(sets.filter((s) => s !== target)),
@@ -329,7 +333,7 @@ function planRemove(sets: PastSet[], input: RemovePastSetInput): Plan {
 
 const shiftDate = (localDate: string, days: number): string => new Date(Date.parse(`${localDate}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v));
-const SESSION_SELECT = ['id', 'documentId', 'localDate', 'endedAt', 'sets', 'updatedAt', 'setsRev'];
+const SESSION_SELECT = ['id', 'documentId', 'localDate', 'endedAt', 'sets', 'updatedAt', 'setsRev', 'supersets'];
 
 function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: () => Date): PastSetWriters {
   const must = () => {
@@ -415,9 +419,11 @@ function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: (
 
         // The Document Service, as the app's PUT ends up: `updatedAt` moves, so every phone pulls it
         // gym.md `setsRev`: a write that changes the sets moves it, so a phone's stale save is refused
+        // supersets.md §3 (QA 3 on #1056): the stored groups are pruned against the edited sets, never refused
+        const grouped = Array.isArray(session.supersets);
         const updated = (await strapi.documents(SESSION as never).update({
           documentId: session.documentId,
-          data: { sets: result.sets, setsRev: (Number(session.setsRev) || 0) + 1 } as never,
+          data: { sets: result.sets, setsRev: (Number(session.setsRev) || 0) + 1, ...(grouped ? { supersets: pruneSupersets(session.supersets, result.sets) } : {}) } as never,
         })) as unknown as Session | null;
         if (!updated) throw new ToolError(NO_SUCH_SESSION, 'not_found');
         await strapi.db.query(CHANGE).create({
@@ -432,7 +438,7 @@ function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: (
             // §4: the sets before (what undo restores) and what the edit touched (ids only, for the list)
             // `after`: the sets' fingerprint right after the edit, heart rate left out; undo is allowed
             // while the session still holds those sets (§4)
-            snapshot: { sets: session.sets, pastSet: result.touched, after: setsFingerprint(result.sets) },
+            snapshot: { sets: session.sets, pastSet: result.touched, after: setsFingerprint(result.sets), ...(grouped ? { supersets: session.supersets } : {}) },
             entryUpdatedAt: updated.updatedAt,
           },
         });

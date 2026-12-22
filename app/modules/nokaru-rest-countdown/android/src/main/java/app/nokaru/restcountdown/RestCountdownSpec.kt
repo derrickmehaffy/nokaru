@@ -38,6 +38,11 @@ data class RestCountdownSpec(
   val publicTitle: String? = null,
   /** Android 16+: a Live Update (requestPromotedOngoing), the status-bar chip and always-on display. */
   val promoted: Boolean = false,
+  /**
+   * Its channel is created at DEFAULT importance (still no sound, no vibration): Android hides LOW
+   * ("silent") notifications from a secure lock screen by default, where the session card is for.
+   */
+  val channelDefault: Boolean = false,
 )
 
 object RestCountdownSpecs {
@@ -78,12 +83,27 @@ object RestCountdownSpecs {
 object SessionCardSpecs {
   /** expo-notifications' id for every notification it posts (ExpoPresentationDelegate). */
   const val EXPO_NOTIFY_ID = 0
+  /**
+   * The card's own channel (QA 2 on #943, #954): DEFAULT importance so a secure lock screen lists it,
+   * silent by its settings. A new id: a channel's importance can't be raised once created.
+   */
+  const val CHANNEL_ID = "gym-session"
+  const val CHANNEL_NAME = "Gym session"
+  /**
+   * A rest card stays this long past the rest's end (QA 2 on #943): without exact alarms "Rest done"
+   * (which replaces it in place) can come a minute late, and the countdown then shows the overrun.
+   */
+  const val REST_GRACE_MS = 120_000L
 
   /** Null when the time is already up: clear instead. */
   fun counting(endAtMs: Long, nowMs: Long, title: String, body: String, publicTitle: String, tag: String?): RestCountdownSpec? {
     val base = RestCountdownSpecs.build(endAtMs, nowMs, title, body) ?: return null
     return base.copy(
+      channelId = CHANNEL_ID,
       notificationId = if (tag != null) EXPO_NOTIFY_ID else RestCountdownSpecs.NOTIFICATION_ID,
+      // Under "Rest done"'s tag it waits for it (the grace); cardio (no tag) ends with its time
+      timeoutAfterMs = if (tag != null) base.timeoutAfterMs + REST_GRACE_MS else base.timeoutAfterMs,
+      channelDefault = true,
       tag = tag,
       publicTitle = publicTitle,
       promoted = true,
@@ -92,7 +112,7 @@ object SessionCardSpecs {
 
   /** Between sets: what's next, no time, no timeout (cleared by the app). */
   fun upNext(title: String, body: String, publicTitle: String) = RestCountdownSpec(
-    channelId = RestCountdownSpecs.CHANNEL_ID,
+    channelId = CHANNEL_ID,
     notificationId = RestCountdownSpecs.NOTIFICATION_ID,
     title = title,
     body = body,
@@ -106,6 +126,7 @@ object SessionCardSpecs {
     silent = true,
     visibility = RestCountdownSpecs.VISIBILITY_PRIVATE,
     publicTitle = publicTitle,
+    channelDefault = true,
   )
 }
 

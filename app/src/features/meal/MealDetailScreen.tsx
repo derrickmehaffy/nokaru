@@ -24,6 +24,8 @@ import { WIDE_BREAKPOINT } from '@/ui/navItems';
 import { isFromReceipt, RECEIPT_COPY } from '@/features/photo/receipt';
 import type { AmountSize } from '@nokaru/shared';
 import { AmountQuestion } from '@/features/meal/AmountQuestion';
+import { canSplitItems, moveItem, undoMove } from '@/features/meal/moveItem';
+import { MOVE_COPY, MoveItemSheet } from '@/features/meal/MoveItemSheet';
 import { MemoryNote } from '@/features/meal/MemoryNote';
 import { AMOUNT_COPY, MEMORY_COPY } from '@/features/meal/copy';
 import { ScreenHeader } from '@/ui/ScreenHeader';
@@ -294,6 +296,29 @@ function MealEditor({
   // Remove an item: gone from the draft at once, "Removed … · Undo", saved with the rest on Save.
   const { toast, show: showToast, undo } = useUndoToast();
 
+  // "Move an item to another meal" (#973): only with no unsaved edits (it writes at once), and only
+  // a meal whose items can leave on their own (moveItem.ts canSplitItems)
+  const [moving, setMoving] = useState(false);
+  const [moveBusy, setMoveBusy] = useState(false);
+  const doMove = async (index: number, slot: Slot) => {
+    const item = meal.items?.[index];
+    if (!item) return;
+    setMoveBusy(true);
+    try {
+      const moved = await moveItem(db, meal, index, slot);
+      setMoving(false);
+      showToast(MOVE_COPY.moved(item.name, SLOT_LABEL[slot]), () => {
+        void undoMove(db, meal.clientId, moved).catch((e: unknown) => console.warn('meal: undo move failed', errorKind(e)));
+      });
+    } catch (e) {
+      console.warn('meal: move failed', errorKind(e));
+      setError(MOVE_COPY.failed);
+      setMoving(false);
+    } finally {
+      setMoveBusy(false);
+    }
+  };
+
   // "Log again today" (#384 P2): the same numbers as a new meal, in the slot chosen, with Undo
   const [copySlot, setCopySlot] = useState<Slot | null>(null);
   const tz = useProfile((s) => s.profile?.timezone) ?? deviceTimeZone();
@@ -420,6 +445,11 @@ function MealEditor({
   const total = draftTotals(draft);
   // Item rows are shown while any exist; totals are the sum only while one has content.
   const hasRows = draft.items.length > 0;
+  // #973: a meal of many items (a recipe, a photo, a text estimate, Claude's) opens as one line,
+  // "5 items · 640 kcal · 38 g protein"; tapping it shows the rows. Display only, per visit.
+  // A meal built by hand stays open, and any edit (an added row) opens it.
+  const [itemsOpen, setItemsOpen] = useState(() => !collapsesItems(meal));
+  const showRows = hasRows && (itemsOpen || edit !== null);
   const hasItems = draft.items.some((it) => !blankItem(it));
   // "From label" only while the numbers on screen are still the label's (QA 1 on #268: a removed
   // row or a changed number makes it a hand edit at once, not only after Save)
@@ -666,7 +696,20 @@ function MealEditor({
             {/* Lines the heads up with the cells when rows have a remove button */}
             {hasRows ? <View style={styles.removeItemSpace} /> : null}
           </View>
-          {hasRows ? (
+          {hasRows && !showRows ? (
+            <Pressable
+              testID="items-collapsed"
+              accessibilityRole="button"
+              accessibilityState={{ expanded: false }}
+              accessibilityLabel={`${collapsedLine(draft.items.length, total, true)}. Show the items`}
+              onPress={() => setItemsOpen(true)}
+              style={styles.collapsed}
+            >
+              <Icon name="expand_more" size={20} color={t.accent} />
+              <Text style={[body, { color: t.text, flex: 1, fontFamily: fonts.body600 }]}>{collapsedLine(draft.items.length, total)}</Text>
+            </Pressable>
+          ) : null}
+          {showRows ? (
             <>
               {draft.items.map((it, i) => {
                 const name = it.name.trim() || `Item ${i + 1}`;
@@ -775,6 +818,12 @@ function MealEditor({
               {myFoodsOn ? <AddFromFoods onPress={() => setFoodPicker(true)} /> : null}
             </View>
           )}
+          {!dirty && canSplitItems(meal) ? (
+            <Pressable testID="move-item-button" accessibilityRole="button" accessibilityLabel={MOVE_COPY.button} onPress={() => setMoving(true)} style={styles.addItem}>
+              <Icon name="move_down" size={20} color={t.accent} />
+              <Text style={[label, { color: t.accent, fontFamily: fonts.body600 }]}>{MOVE_COPY.button}</Text>
+            </Pressable>
+          ) : null}
 
           <View
             testID="total-row"
@@ -989,6 +1038,8 @@ function MealEditor({
           <Button title="Save" busy={busy} disabled={pendingRescale != null} onPress={() => void save()} />
         </View>
       </View>
+      {/* Last in the screen, outside the ScrollView: inside it the sheet drew in the scrolled content, clipped on the cover screen */}
+      <MoveItemSheet open={moving} items={meal.items ?? []} from={meal.slot} busy={moveBusy} onMove={(i, s) => void doMove(i, s)} onClose={() => setMoving(false)} />
     </View>
   );
 }
@@ -1428,7 +1479,22 @@ function ToggleRow({
   );
 }
 
+/** More items than this from a recipe, photo or estimate open as one line (#973). */
+export const COLLAPSE_OVER = 3;
+/** Whether a meal's items open collapsed: many of them, and not built by hand. */
+export const collapsesItems = (m: Pick<MealRow, 'items' | 'source'>): boolean => (m.items?.length ?? 0) > COLLAPSE_OVER && m.source !== 'manual';
+/**
+ * "5 items · 640 kcal · 38 g protein" (a number not set is left out). `spoken`: the same parts with
+ * commas, as other spoken labels have them (QA 2 on #1095).
+ */
+export function collapsedLine(n: number, total: { calories: number | null; proteinG: number | null }, spoken = false): string {
+  return [`${n} items`, total.calories != null ? `${groupThousands(total.calories)} kcal` : null, total.proteinG != null ? `${total.proteinG} g protein` : null]
+    .filter(Boolean)
+    .join(spoken ? ', ' : ' · ');
+}
+
 const styles = StyleSheet.create({
+  collapsed: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48 },
   columns: { flex: 1, flexDirection: 'row', gap: 16, paddingRight: 16, paddingBottom: 16 },
   left: { flex: 1 },
   right: { flex: 1.25, borderRadius: radii.lg, overflow: 'hidden' },

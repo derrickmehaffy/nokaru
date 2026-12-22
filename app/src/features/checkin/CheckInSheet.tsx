@@ -19,7 +19,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { CHECKIN_CONSTANTS, isCounted, MAINTAIN_CONSTANTS, type IfThenEventRecord, type GoalOfferOption } from '@nokaru/shared';
+import { CHECKIN_CONSTANTS, dateOfTrackingDay, isCounted, MAINTAIN_CONSTANTS, type IfThenEventRecord, type GoalOfferOption } from '@nokaru/shared';
 
 import { apiFetch } from '@/api/client';
 import { handleForbidden } from '@/auth/state';
@@ -38,6 +38,7 @@ import { DoctorCard, FastCard, LowIntakeCard } from './cards/SafetyCard';
 import { HeroCard, StatsCard } from './cards/HeroStats';
 import { SleepCard } from './cards/SleepCard';
 import { BodyLine } from './cards/BodyLine';
+import { TagHoldLine } from './cards/TagHoldLine';
 import { CheckInNudges } from './cards/Nudges';
 import { LOGGED_TABLES, loggedDaysForRebuild, rebuildingAfterGap } from '@/features/today/comingBack';
 import { IfThenCard, type Suggestion } from './cards/IfThenCard';
@@ -286,6 +287,7 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
       atGoal={decision.noOfferReason === 'atGoal'}
       rebuilding={rebuilding}
       edHeld={week.edHeld}
+      breakHeld={week.breakHeld}
       steady={
         week.maintain && typeof profile.maintainWeightKg === 'number'
           ? {
@@ -308,6 +310,12 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
   );
   // Sleep (P7): its own card, worked out from sleep_nights here, never part of the week's stats
   const sleep = <SleepCard key="sleep" db={db} dates={waterDates} />;
+  // Day tags (P15, day-tags.md §3): one line under the hero when a water-shift tag held the offer
+  const held = week.inputs.decision.contextTag;
+  const tagHold =
+    decision.noOfferReason === 'contextTag' && held ? (
+      <TagHoldLine key="tag-hold" held={{ tag: held.tag, localDate: dateOfTrackingDay(profile.startDate, held.day) }} />
+    ) : null;
   // Body (P10): the 4-week waist line, worked out here, never part of the week's stats
   const bodyLine = <BodyLine key="body" db={db} dates={waterDates} units={profile.units} />;
   // Waist and photo nudges ride inside the check-in (the reminder budget, #495), as of the day after the review week
@@ -403,6 +411,7 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
             <View testID="checkin-pane" style={styles.columns}>
               <View testID="checkin-col-left" style={styles.column}>
                 {hero}
+                {tagHold}
                 {ifThen}
               </View>
               <View testID="checkin-col-right" style={styles.column}>
@@ -428,6 +437,7 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
         <ScrollView testID="checkin-scroll" contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 20 }]}>
           {safety}
           {hero}
+          {tagHold}
           {stats}
           {sleep}
           {bodyLine}

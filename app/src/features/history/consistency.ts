@@ -6,17 +6,18 @@
 import { monthSpan, shownDay } from '@nokaru/shared';
 import type { DayMarks } from './queries';
 
-export type Mark = 'workout' | 'activity' | 'food' | 'checkIn' | 'dayOff';
-/** The order marks are drawn and spoken in. */
-export const MARKS: readonly Mark[] = ['workout', 'activity', 'food', 'checkIn', 'dayOff'];
+export type Mark = 'workout' | 'activity' | 'food' | 'checkIn' | 'dayOff' | 'break';
+/** The order marks are drawn and spoken in. A planned break (pauses.md §3c) is a soft band, last. */
+export const MARKS: readonly Mark[] = ['workout', 'activity', 'food', 'checkIn', 'dayOff', 'break'];
 
 export const consistencyCopy = {
   title: 'This month',
   prev: 'Previous month',
   next: 'Next month',
   hint: 'Opens the day',
-  mark: { workout: 'Workout', activity: 'Activity', food: 'Food logged', checkIn: 'Check-in', dayOff: 'Day off' } satisfies Record<Mark, string>,
-  spoken: { workout: 'workout', activity: 'activity', food: 'food logged', checkIn: 'check-in', dayOff: 'day off' } satisfies Record<Mark, string>,
+  // 'Break' / 'planned break': app copy, new for sign-off (pauses.md §3c)
+  mark: { workout: 'Workout', activity: 'Activity', food: 'Food logged', checkIn: 'Check-in', dayOff: 'Day off', break: 'Break' } satisfies Record<Mark, string>,
+  spoken: { workout: 'workout', activity: 'activity', food: 'food logged', checkIn: 'check-in', dayOff: 'day off', break: 'planned break' } satisfies Record<Mark, string>,
 } as const;
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -60,6 +61,7 @@ export function marksOn(date: string, m: DayMarks): Mark[] {
     food: m.food.has(date),
     checkIn: m.checkIns.has(date),
     dayOff: m.dayOffs.has(date),
+    break: m.breaks?.has(date) ?? false,
   };
   return MARKS.filter((k) => has[k]);
 }
@@ -81,7 +83,8 @@ export function dayLabel(date: string, marks: readonly Mark[]): string {
  * nothing to say (never "nothing logged"). No comparison with other months, no goal.
  */
 export function factLine(month: string, m: DayMarks, inRange: (date: string) => boolean): string | null {
-  const count = (s: Set<string>) => [...s].filter((d) => monthOf(d) === month && inRange(d)).length;
+  // A planned break's days are left out of the counts (pauses.md §3c): never part of the month's tally
+  const count = (s: Set<string>) => [...s].filter((d) => monthOf(d) === month && inRange(d) && !m.breaks?.has(d)).length;
   const moved = count(new Set([...m.workouts, ...m.activities]));
   const food = count(m.food);
   const parts = [moved ? `workouts on ${moved} day${moved === 1 ? '' : 's'}` : '', food ? `food logged on ${food} day${food === 1 ? '' : 's'}` : ''].filter(Boolean);

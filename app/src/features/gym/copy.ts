@@ -104,6 +104,8 @@ export const copy = {
   'lift.set': 'Set {n}',
   'lift.warmupSet': 'Warm-up set',
   'lift.weight': 'Weight · {unit}',
+  // An assisted lift's number is the help (#1125): its field says so, in sight and spoken
+  'lift.weight.assist': 'Help · {unit}',
   // App copy, new for sign-off (owner decision 2026-12-16): what the weight number means, under it
   'weight.basis.per_dumbbell': 'per dumbbell',
   'weight.basis.dumbbell': 'dumbbell',
@@ -185,6 +187,13 @@ export const copy = {
   'lift.more.later': 'Do later',
   'lift.more.later.a11y.hint': "Moves {machine} to the end of today's list",
   'lift.more.close': 'Close menu',
+  'lift.more.pair': 'Pair with next lift',
+  'lift.more.pair.a11y.hint': 'Alternates sets with {partner}, for this session only',
+  'lift.more.unpair': 'Unpair',
+  'lift.more.unpair.a11y.hint': 'Stops alternating with {partner}. Done sets stay as they are',
+  'lift.paired': 'Paired with {partner}',
+  'lift.paired.and': ' and ',
+  'lift.superset': 'Superset: {lifts}',
   // Copy deck "Compact gym-day layout": the collapsed exercise rows ({weight} is the slot's
   // weight in its own unit). lift.row.next takes {setsWord} (deck: "{sets} sets"), so one set
   // reads "1 set".
@@ -198,6 +207,17 @@ export const copy = {
   'card.upNext': 'Up next',
   'card.public.rest': 'Gym session · resting',
   'card.public': 'Gym session',
+  // A lift's setup at this gym (gym.md "Setup notes", Research 38 item 3)
+  'setupNote.add': 'Add setup note',
+  'setupNote.add.a11y': 'Add a setup note for {machine} at this gym',
+  'setupNote.line.a11y': 'Setup at this gym: {note}. Tap to change.',
+  'setupNote.sheet.title': '{machine} setup',
+  'setupNote.sheet.intro': 'One line for this gym: seat, pins, handles.',
+  'setupNote.sheet.field': 'Setup note for {machine}',
+  'setupNote.sheet.placeholder': 'Seat 4 · pin 7',
+  'setupNote.save': 'Save',
+  'setupNote.clear': 'Clear',
+  'setupNote.error': 'Couldn’t save the note. Try again.',
   'lift.row.later': '{machine} · later',
   'lift.row.a11y': '{machine}, {status}. Tap to open.',
   // added (not in the deck): done or partial with no weight to show (bodyweight, band, or none typed).
@@ -266,6 +286,9 @@ export const copy = {
   'hint.holdWeight': 'Next time: same weight, aim for {reps} on every set',
   // #950 (Server's shared rule; App 1 owns the words): the last working set felt hard or went to failure
   'hint.holdHard': 'Same weight: last set felt hard',
+  // #950: the synced preference's switch (Settings › Gym)
+  'settings.rateSets': 'Rate each set',
+  'settings.rateSets.sub': 'After a set, tap Easy, OK or Hard. A hard last set keeps the same weight next time.',
   'hint.backOff': 'Next time: back to {prevWeight}. Build up again from there.',
   'hint.none': 'Next time: same weight, see how it feels',
   // Progression by load (shared #75; copy deck "By load"). Assisted: the weight is help.
@@ -823,8 +846,10 @@ export const copy = {
   'setWeight.sheet.title': '{machine} · Set {n}',
   // App copy, new for sign-off: the typed weight, spoken.
   'setWeight.sheet.field.a11y': 'Set {n} weight in {unit}',
+  'setWeight.sheet.field.assist.a11y': 'Set {n} help in {unit}',
   // App copy, new for sign-off
   'setWeight.sheet.note': "Changes this set only. The lift's weight stays {weight}.",
+  'setWeight.sheet.note.assist': "Changes this set only. The lift's help stays {weight}.",
   // App copy, new for sign-off (PM ruling 1: in the sheet, one tap).
   'setWeight.useAfter': 'Use for the sets after this',
   // App copy, new for sign-off

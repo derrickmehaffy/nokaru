@@ -16,7 +16,7 @@
  * in-flight request (AbortSignal), waits for every running pass to settle, and holds
  * new passes off until the tables have been touched.
  */
-import { serverHasAmountQuestions, serverHasBarcodeLookup, serverHasGpsDistance, serverHasGymPlates, serverHasMyFoods, serverHasReceiptPhoto, serverHasBodyMeasurements, serverHasLiftLibrary, serverHasGymRepeats, serverHasMcpRecipes, serverHasRecipeSource, serverHasSessionEffort, serverHasSetsPrecondition, serverHasSleepNights, serverHasTrainingPlans, serverHasUserRecipes } from '@/features/appConfig/appConfig';
+import { serverHasAmountQuestions, serverHasBarcodeLookup, serverHasGpsDistance, serverHasGymPlates, serverHasMyFoods, serverHasReceiptPhoto, serverHasBodyMeasurements, serverHasLiftLibrary, serverHasGymRepeats, serverHasLiftImport, serverHasMcpRecipes, serverHasRecipeSource, serverHasSessionEffort, serverHasSetsPrecondition, serverHasSetupNotes, serverHasSleepNights, serverHasTrainingPlans, serverHasUserRecipes, serverHasPauses, serverHasDayTags, serverHasSupersets } from '@/features/appConfig/appConfig';
 import { AHEAD_OF_SERVER, NOT_ON_SERVER_STATUSES } from './ahead';
 import { and, eq, getTableColumns, isNull, ne } from 'drizzle-orm';
 
@@ -75,6 +75,8 @@ export const ENTITY_PATHS: Record<EntityName, string> = {
   body_measurements: 'body-measurements',
   kept_lifts: 'kept-lifts',
   training_plans: 'training-plans',
+  pauses: 'pauses',
+  day_tags: 'day-tags',
 };
 /**
  * Gyms before sessions: a session's gymId names a gym, so the gym is here when it lands.
@@ -96,6 +98,8 @@ export const PULL_ENTITIES: readonly EntityName[] = [
   'body_measurements',
   'kept_lifts',
   'training_plans',
+  'pauses',
+  'day_tags',
   'check_ins',
 ];
 /**
@@ -117,6 +121,8 @@ export { AHEAD_OF_SERVER } from './ahead';
  *  - `body_measurements`: app-config `bodyMeasurements` (body-measurements.md, P10).
  *  - `kept_lifts`: app-config `liftLibrary` (gym.md "Kept lifts").
  *  - `training_plans`: app-config `trainingPlans` (training-plans.md §7).
+ *  - `pauses`: app-config `pauses` (pauses.md §1, #981).
+ *  - `day_tags`: app-config `dayTags` (day-tags.md, P15).
  */
 const ENTITY_FLAGS: Partial<Record<EntityName, () => boolean>> = {
   user_recipes: serverHasUserRecipes,
@@ -124,6 +130,8 @@ const ENTITY_FLAGS: Partial<Record<EntityName, () => boolean>> = {
   body_measurements: serverHasBodyMeasurements,
   kept_lifts: serverHasLiftLibrary,
   training_plans: serverHasTrainingPlans,
+  pauses: serverHasPauses,
+  day_tags: serverHasDayTags,
 };
 /** The server doesn't announce this entity: no request for it now. */
 export const entityOff = (entity: EntityName): boolean => {
@@ -171,6 +179,7 @@ export const ENTITY_FIELDS: Record<EntityName, readonly string[]> = Object.fromE
  * value (pickColumns takes only the keys a row has). Turning a flag on changes `fields[]`, so the
  * next pull reads every row again (resetCursorIfFieldsChanged).
  *  - gym `plates`: app-config `gymPlates` (gym.md "Plates").
+ *  - gym `setupNotes`: app-config `setupNotes` (gym.md "Setup notes").
  *  - meal `photoKind`: app-config `receiptPhoto` (photo.md, "Receipt photos"). Accepted (QA 1): a
  *    receipt meal saved with the flag on but sent after it went off (a server switch or downgrade
  *    in between) is created without `photoKind`: kept as a photo meal, only the mark is lost.
@@ -180,7 +189,7 @@ export const ENTITY_FIELDS: Record<EntityName, readonly string[]> = Object.fromE
  *    without it, and a later flag-on doesn't re-send it (the server then shows a plain session).
  */
 const FLAGGED_FIELDS: Partial<Record<EntityName, Readonly<Record<string, () => boolean>>>> = {
-  gyms: { plates: serverHasGymPlates },
+  gyms: { plates: serverHasGymPlates, setupNotes: serverHasSetupNotes },
   meal_entries: { photoKind: serverHasReceiptPhoto },
   // Not local columns: the server keeps them through edits that omit them (foods-barcode.md §4)
   my_foods: { barcode: serverHasBarcodeLookup, dataSource: serverHasBarcodeLookup },
@@ -191,6 +200,8 @@ const FLAGGED_FIELDS: Partial<Record<EntityName, Readonly<Record<string, () => b
   workout_sessions: {
     effort: serverHasSessionEffort,
     repeatOf: serverHasGymRepeats,
+    supersets: serverHasSupersets,
+    importedFrom: serverHasLiftImport,
     routineId: serverHasGymRepeats,
     routineName: serverHasGymRepeats,
     setsRev: serverHasSetsPrecondition,
@@ -233,9 +244,11 @@ function serverData(entity: EntityName, data: Record<string, unknown>): Record<s
 export function pushData(entity: EntityName, data: Record<string, unknown>): Record<string, unknown> {
   let out = serverData(entity, data);
   // A session's setsRev is the server's (gym.md workout-sessions): read, never sent
-  if (entity === 'workout_sessions' && 'setsRev' in out) {
+  // importedFrom is write-once, by the import endpoint only (#955): never on a sync write
+  if (entity === 'workout_sessions' && ('setsRev' in out || 'importedFrom' in out)) {
     out = { ...out };
     delete out.setsRev;
+    delete out.importedFrom;
   }
   // A plan's revision is the server's (training-plans.md §2): a template start keeps 1 on the local
   // row only, and never sends it
@@ -516,7 +529,8 @@ const opKey = (o: { entity: string; clientId: string }) => `${o.entity}:${o.clie
  * features/checkin/schema.ts). A live server row can clash with a different live local
  * row on these.
  */
-const NATURAL_KEY: Partial<Record<EntityName, 'localDate' | 'externalId' | 'weekOf' | 'hcRecordId' | 'exerciseId'>> = {
+type KeyColumn = 'localDate' | 'externalId' | 'weekOf' | 'hcRecordId' | 'exerciseId' | 'tag';
+const NATURAL_KEY: Partial<Record<EntityName, KeyColumn | readonly KeyColumn[]>> = {
   day_offs: 'localDate',
   weight_entries: 'externalId',
   check_ins: 'weekOf',
@@ -529,6 +543,8 @@ const NATURAL_KEY: Partial<Record<EntityName, 'localDate' | 'externalId' | 'week
   body_measurements: 'localDate',
   // One live row per lift (gym.md "Kept lifts"): a 409 already_exists is adopted
   kept_lifts: 'exerciseId',
+  // One live row per day and tag (day-tags.md §1): a 409 already_exists is adopted
+  day_tags: ['localDate', 'tag'],
 };
 
 type Row = Record<string, unknown>;
@@ -583,15 +599,17 @@ type Clash =
 function resolveNaturalKeyClash(db: Db, entity: EntityName, srv: ServerEntity, clientId: string): Clash {
   const key = NATURAL_KEY[entity];
   if (!key || srv.deletedAt) return { kind: 'none' };
-  const value = srv[key];
-  if (value == null) return { kind: 'none' };
+  // One column, or several (day tags: localDate and tag); every one must be set
+  const keys: readonly KeyColumn[] = typeof key === 'string' ? [key] : key;
+  if (keys.some((k) => srv[k] == null)) return { kind: 'none' };
+  const value = keys.map((k) => String(srv[k])).join('|');
   // Typed as one of the tables: every synced table has clientId and deletedAt.
   const table = ENTITY_TABLES[entity] as typeof dayOffs;
-  const column = (getTableColumns(ENTITY_TABLES[entity]) as Record<string, unknown>)[key] as typeof dayOffs.localDate;
+  const columns = getTableColumns(ENTITY_TABLES[entity]) as Record<string, unknown>;
   const rival = db
     .select()
     .from(table)
-    .where(and(eq(column, value as string), isNull(table.deletedAt), ne(table.clientId, clientId)))
+    .where(and(...keys.map((k) => eq(columns[k] as typeof dayOffs.localDate, srv[k] as string)), isNull(table.deletedAt), ne(table.clientId, clientId)))
     .get() as (Row & { clientId: string; documentId: string | null }) | undefined;
   if (!rival) return { kind: 'none' };
 

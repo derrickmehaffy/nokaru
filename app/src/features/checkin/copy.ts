@@ -143,6 +143,8 @@ export const checkinCopy = {
   'checkin.steady.band': 'Steady range {low}–{high}',
   // #1049: the eating-disorder setting held back the week's offer. Calm, and no "eat less" anywhere
   'offer.edSafe': 'Nokaru isn’t suggesting any change this week.',
+  // App copy, new for sign-off (pauses.md §3a, PM 2026-12-20): a planned break in the last 3 weeks
+  'offer.paused': 'No change suggested yet: your break is still in the last three weeks.',
 
   // Targets: manual edit
   'target.clamped': '{n} kcal is the lowest Nokaru sets for this formula basis. Saved as {n}.',

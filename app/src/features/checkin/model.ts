@@ -30,6 +30,7 @@ import {
 
 import type { Db } from '@/data/db';
 import { subscribeTableChanges, type TableName } from '@/data/live';
+import { usePeriodDays } from '@/features/daytags/periodStore';
 import { useProfileToday } from '@/features/gym/profileDate';
 import { workoutSessions } from '@/features/gym/schema';
 import { gyms } from '@/features/gyms/schema';
@@ -82,6 +83,8 @@ export interface CheckInWeekModel {
    * The hero says so calmly.
    */
   edHeld: boolean;
+  /** pauses.md §3a: a planned break is in the 3-week window, so no change is suggested (a calm line). */
+  breakHeld: boolean;
   ifThen: {
     /** The plans after this week's `checkIn` event (before this week's answers). */
     plans: PlanWithWords[];
@@ -177,6 +180,8 @@ export function buildCheckInWeek(db: Db, a: CheckInWeekArgs): CheckInWeekModel |
   const history = checkInHistory(db, a.timeZone ? { timeZone: a.timeZone } : {});
   const week = isCheckInDue({ today: a.today, startDate: profile.startDate, lastCompletedWeekOf: history.lastCompletedWeekOf() });
   if (!week.due) return null;
+  // pauses.md §3a: a week entirely inside a planned break isn't due; nothing asks during the break
+  if (inputsModule.weekInsideBreak(db, profile.startDate, week.completeWeeks)) return null;
   const basis = profile.formulaBasis ?? profile.sex;
   const daily = dailyTargets(profile, a.today);
   if (!basis || !daily) return null;
@@ -247,6 +252,7 @@ export function buildCheckInWeek(db: Db, a: CheckInWeekArgs): CheckInWeekModel |
       decision,
       maintain,
       edHeld,
+      breakHeld: inputsModule.breakHeldOf(input),
       ifThen: {
         plans,
         askDidItStick: result.askDidItStick,
@@ -273,6 +279,8 @@ export const CHECKIN_TABLES: readonly TableName[] = [
   'workout_sessions',
   'gyms',
   'daily_steps',
+  // Day tags (P15): a water-shift tag can hold the slow offer; Period is the kv store, watched below
+  'day_tags',
   // A completed pull makes the automatic steps change ready (stepsAutoReady)
   'sync_state',
 ];
@@ -294,8 +302,8 @@ let scheduled = false;
 
 function subscribeVersion(listener: () => void): () => void {
   versionListeners.add(listener);
-  detach ??= subscribeTableChanges((table) => {
-    if (scheduled || !CHECKIN_TABLES.includes(table as TableName)) return;
+  const bump = () => {
+    if (scheduled) return;
     scheduled = true;
     // Coalesced: the writes of one synchronous run (a transaction, a sync page of many rows) are
     // one new version, announced once they are done
@@ -304,7 +312,18 @@ function subscribeVersion(listener: () => void): () => void {
       version += 1;
       for (const l of [...versionListeners]) l();
     });
-  });
+  };
+  if (!detach) {
+    const offTables = subscribeTableChanges((table) => {
+      if (CHECKIN_TABLES.includes(table as TableName)) bump();
+    });
+    // The Period day tag lives in a kv store on this phone, not a table (daytags/periodStore.ts)
+    const offPeriod = usePeriodDays.subscribe(bump);
+    detach = () => {
+      offTables();
+      offPeriod();
+    };
+  }
   return () => {
     versionListeners.delete(listener);
     if (versionListeners.size === 0 && detach) {

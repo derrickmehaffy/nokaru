@@ -57,6 +57,18 @@ describe('apiFetch', () => {
     expect(new Headers(init.headers).get('content-type')).toBeNull();
   });
 
+  it("responseAs 'bytes': a 2xx body comes back as bytes; an error answer is still the usual ApiError (the export, #953)", async () => {
+    const bytes = new Uint8Array([0x50, 0x4b, 3, 4]);
+    fetchMock.mockResolvedValue({ ok: true, status: 200, arrayBuffer: async () => bytes.buffer, text: async () => 'x' } as unknown as Response);
+    await expect(apiFetch('/api/me/export', { method: 'POST', responseAs: 'bytes' })).resolves.toEqual(bytes);
+    expect(new Headers(fetchMock.mock.calls[0][1].headers).get('accept')).toBe('application/zip, application/json');
+    fetchMock.mockResolvedValue(res(409, { error: { status: 409, details: { code: 'export_in_progress' } } }));
+    await expect(apiFetch('/api/me/export', { method: 'POST', responseAs: 'bytes' })).rejects.toMatchObject({ status: 409, body: { error: { details: { code: 'export_in_progress' } } } });
+    // A body cut partway: offline, never a partial file
+    fetchMock.mockResolvedValue({ ok: true, status: 200, arrayBuffer: async () => Promise.reject(new TypeError('aborted')), text: async () => '' } as unknown as Response);
+    await expect(apiFetch('/api/me/export', { method: 'POST', responseAs: 'bytes' })).rejects.toMatchObject({ kind: 'offline' });
+  });
+
   it('timeoutMs replaces the usual request timeout', async () => {
     jest.useFakeTimers();
     try {

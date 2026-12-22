@@ -9,6 +9,11 @@ import type { RecipeWriters } from './mcp-recipe-write';
 import type { RecipeListAnswer } from './mcp-recipe-lists';
 import type { FoodWriters } from './mcp-food-write';
 import type { PastSetWriters } from './mcp-past-sets';
+import { getFoodProfile } from './food-profile';
+import type { FoodProfile } from '../shared/food-profile';
+import type { FoodProfileWriters } from './mcp-food-profile';
+import type { GoalWriters } from './mcp-goal';
+import type { BreakWriters } from './mcp-breaks';
 export type { PastSetAnswer } from './mcp-past-sets';
 
 /**
@@ -276,6 +281,11 @@ export interface OwnedReaders {
    * connector grant with `gym` at read on the gym wording, else refused.
    */
   liveStatus(): Promise<LiveAnswer>;
+  /**
+   * mcp-food-profile.md §3: the user's own food profile, or null with none (no row is made). Needs
+   * `food_profile` at read; the eating-disorder setting already masked the area (index.ts).
+   */
+  foodProfile(): Promise<FoodProfile | null>;
 }
 
 /** What an MCP write answers (M7b): the entry, and whether it was made now or already existed (a retry). */
@@ -332,6 +342,12 @@ export interface OwnedWriters {
   /** Past-session set edits (mcp-past-sets.md): one set of one finished session per call. */
   addPastSet?: PastSetWriters['addPastSet'];
   updatePastSet?: PastSetWriters['updatePastSet'];
+  // mcp-food-profile.md §4
+  updateFoodProfile?: FoodProfileWriters['updateFoodProfile'];
+  // mcp-set-goal.md §3
+  setGoal?: GoalWriters['setGoal'];
+  // mcp-plan-break.md §3
+  planBreak?: BreakWriters['planBreak'];
   removePastSet?: PastSetWriters['removePastSet'];
   /** The push-up ladder's surface (profile.md `pushupRung`): one profile field, nothing else. */
   setPushupRung?(input: { rung: string }): Promise<PushupRungAnswer>;
@@ -429,5 +445,9 @@ export const ownedReaders =
         return (documentId: string) => hidden.has(documentId);
       },
       liveStatus: liveReader(strapi, grant as AccessGrant),
+      foodProfile: async () => {
+        if (!allows(reader.areas, 'food_profile', 'read')) throw new AreaDenied('food_profile');
+        return getFoodProfile(strapi, grant.userId);
+      },
     } as OwnedReaders);
   };

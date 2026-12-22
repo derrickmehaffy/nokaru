@@ -2,7 +2,7 @@ import type { Core } from '@strapi/strapi';
 
 import { ToolError } from '../plugins/end-users-mcp/server/services/registry';
 import { accessAllowed, type AccessGrant } from '../plugins/end-users-mcp/server/services/tokens';
-import { EXERCISE_LIBRARY } from '../shared/gym/library';
+import { EXERCISE_LIBRARY, exerciseLoad } from '../shared/gym/library';
 import { SLOTS } from '../shared/gym/equipment';
 import { isCatalogLift } from '../shared/gym/library';
 import { randomUUID } from 'node:crypto';
@@ -86,6 +86,8 @@ export interface LiveCurrent {
   reps: number | null;
   weight: number | null;
   unit: 'lb' | 'kg';
+  /** #1125: an assisted lift: `weight` is help (more is easier). Absent otherwise. */
+  help?: true;
 }
 
 export interface LiveNext {
@@ -96,6 +98,8 @@ export interface LiveNext {
   reps: number | null;
   weight: number | null;
   unit: 'lb' | 'kg';
+  /** #1125: an assisted lift: `weight` is help (more is easier). Absent otherwise. */
+  help?: true;
 }
 
 /** Every live tool's answer (§6): a sayable sentence or two, and the structured fields. */
@@ -136,13 +140,20 @@ const spoken = (v: { exerciseId: string; variant?: string }) => v.variant ?? v.e
 const named = (exerciseId: string, variant: string | undefined) => (variant && variant !== exerciseId ? { variant, exercise: libraryName(variant) } : { exercise: libraryName(exerciseId) });
 const unitWord = (unit: 'lb' | 'kg', n: number) => (unit === 'lb' ? (n === 1 ? 'pound' : 'pounds') : n === 1 ? 'kilogram' : 'kilograms');
 const num = (n: number) => String(Math.round(n * 100) / 100);
-/** "8 at 60 pounds", or "8 reps" at body weight. */
-const setPhrase = (reps: number | null, weight: number | null, unit: 'lb' | 'kg') => {
-  if (reps === null) return weight ? `${num(weight)} ${unitWord(unit, weight)}` : 'as planned';
-  return weight ? `${reps} at ${num(weight)} ${unitWord(unit, weight)}` : `${reps} ${reps === 1 ? 'rep' : 'reps'}`;
+/** #1125: whether the lift being done (the variant when there is one) is assisted: its weight is help. */
+const helpOf = (v: { exerciseId: string; variant?: string }): boolean => exerciseLoad(spoken(v)) === 'assisted';
+/** "8 at 60 pounds", "8 with 40 pounds of help" on an assisted lift (#1125), or "8 reps" at body weight. */
+const setPhrase = (reps: number | null, weight: number | null, unit: 'lb' | 'kg', help = false) => {
+  const amount = weight ? `${num(weight)} ${unitWord(unit, weight)}${help ? ' of help' : ''}` : null;
+  if (reps === null) return amount ?? 'as planned';
+  return amount ? `${reps} ${help ? 'with' : 'at'} ${amount}` : `${reps} ${reps === 1 ? 'rep' : 'reps'}`;
 };
+/** "40 pounds, not 50?" or, on an assisted lift, "40 pounds of help, not 50?" (#1125). */
+const notPlanned = (weight: number, unit: 'lb' | 'kg', planned: number, help: boolean) =>
+  `${num(weight)} ${unitWord(unit, weight)}${help ? ' of help' : ''}, not ${num(planned)}?`;
+const rightWord = (help: boolean) => (help ? 'the right amount of help' : 'the right weight');
 const setLabel = (c: LiveCurrent) => (c.setNo === null ? 'the next set' : c.warmup ? `warm-up ${c.setNo}` : c.setsInExercise ? `set ${c.setNo} of ${c.setsInExercise}` : `set ${c.setNo}`);
-const exercisePhrase = (n: LiveNext) => `${object(spoken(n))}, ${n.sets} ${n.sets === 1 ? 'set' : 'sets'}${n.reps !== null ? ` of ${setPhrase(n.reps, n.weight, n.unit)}` : ''}`;
+const exercisePhrase = (n: LiveNext) => `${object(spoken(n))}, ${n.sets} ${n.sets === 1 ? 'set' : 'sets'}${n.reps !== null ? ` of ${setPhrase(n.reps, n.weight, n.unit, helpOf(n))}` : ''}`;
 
 export const SAY = {
   noSession: 'You’re not in a workout. Start it in the app first.',
@@ -544,12 +555,15 @@ async function ratingReadBack(strapi: Core.Strapi, grant: AccessGrant, view: Vie
 }
 
 /** "Goblet squat to a bench, set 2 of 3: 8 at 60 pounds." */
-const currentSentence = (c: LiveCurrent) => `${Subject(spoken(c))}, ${setLabel(c)}: ${setPhrase(c.reps, c.weight, c.unit)}.`;
+const currentSentence = (c: LiveCurrent) => `${Subject(spoken(c))}, ${setLabel(c)}: ${setPhrase(c.reps, c.weight, c.unit, helpOf(c))}.`;
 
 const join = (...parts: Array<string | null | undefined>) => parts.filter(Boolean).join(' ');
 
+/** #1125: marks an assisted lift's view, so `weight` reads as help. */
+const withHelp = <T extends { exerciseId: string; variant?: string }>(v: T | null | undefined): (T & { help?: true }) | null => (v ? (helpOf(v) ? { ...v, help: true as const } : v) : null);
+
 function answer(view: View | null, status: LiveStatus, say: string, extra: Partial<LiveAnswer> = {}): LiveAnswer {
-  return { say, status, current: view?.current ?? null, next: view?.next ?? null, pendingOnPhone: view?.pending.length ?? 0, ...extra };
+  return { say, status, current: withHelp(view?.current), next: withHelp(view?.next), pendingOnPhone: view?.pending.length ?? 0, ...extra };
 }
 
 /** `workout_status` (§6): what's now and what's next, from the projection. */
@@ -561,7 +575,13 @@ async function status(strapi: Core.Strapi, grant: AccessGrant, now: Date): Promi
   if (!view.current) return answer(view, 'all_done', join(news, allDoneSay(view)));
   const rest = view.pending.length === 0 && view.snapshot.restEndsAt ? Math.round((ms(view.snapshot.restEndsAt) - now.getTime()) / 1000) : 0;
   const tail = view.pending.length > 0 ? 'Your phone hasn’t caught up yet; it will when you open Nokaru.' : rest > 0 ? `Rest ${rest} seconds.` : null;
-  return answer(view, 'in_workout', join(news, currentSentence(view.current), tail));
+  // supersets.md §4 (App 1): name the partner, so "what's next" needs no guess
+  const cur = view.current;
+  const at = view.queue.findIndex((r) => r.exerciseId !== cur.exerciseId);
+  const after = at >= 0 ? view.queue[at] : undefined;
+  const back = at >= 0 && view.queue.slice(at).some((r) => r.exerciseId === cur.exerciseId);
+  const paired = after && pairedWith(view.snapshot, cur.exerciseId, after.exerciseId) ? `Then ${object(spoken(detailOf(view.snapshot, after)))}${back ? `, then back to ${object(spoken(cur))}` : ''}.` : null;
+  return answer(view, 'in_workout', join(news, currentSentence(view.current), paired, tail));
 }
 
 // ——— The writes ———
@@ -710,11 +730,20 @@ async function repeated(strapi: Core.Strapi, grant: AccessGrant, clientId: strin
 
 const toUnit = (weight: number, from: 'lb' | 'kg', to: 'lb' | 'kg') => (from === to ? weight : from === 'kg' ? weight / 0.45359237 : weight * 0.45359237);
 
+/**
+ * supersets.md §4: the superset number of a lift in this session, from the snapshot (absent: none).
+ * The snapshot's own `group`, never anything the client said in words.
+ */
+const supersetOf = (snapshot: LiveSnapshot, exerciseId: string): number | undefined => snapshot.exercises.find((ex) => ex.exerciseId === exerciseId)?.group;
+const pairedWith = (snapshot: LiveSnapshot, a: string, b: string) => a !== b && supersetOf(snapshot, a) !== undefined && supersetOf(snapshot, a) === supersetOf(snapshot, b);
+
 /** "Next: set 3 of 3: 8 at 60 pounds." or, when the lift is finished, its last set and the next lift. */
 function afterSentence(view: View, before: LiveCurrent): string {
   const c = view.current;
   if (!c) return 'That was the last set. Finish the workout in the app.';
-  if (sameGroup(view.snapshot, before, c)) return `Next: ${setLabel(c)}: ${setPhrase(c.reps, c.weight, c.unit)}.`;
+  if (sameGroup(view.snapshot, before, c)) return `Next: ${setLabel(c)}: ${setPhrase(c.reps, c.weight, c.unit, helpOf(c))}.`;
+  // supersets.md §4: the partner's set comes next in the round; "the last set of" waits for the group's end
+  if (pairedWith(view.snapshot, before.exerciseId, c.exerciseId)) return `Next: ${object(spoken(c))}, ${setLabel(c)}: ${setPhrase(c.reps, c.weight, c.unit, helpOf(c))}.`;
   // The lift that's now current, as "dumbbell row, 3 sets of 10 at 25 pounds"
   const next = nextOf(view.snapshot, [before, ...view.queue]) ?? toNext(view, c);
   return `That was the last set of ${object(spoken(before))}. Next: ${exercisePhrase(next)}.`;
@@ -821,15 +850,15 @@ async function logSet(strapi: Core.Strapi, grant: AccessGrant, input: LogSetInpu
         orderBy: [{ id: 'desc' }],
       })) as CommandRow | null;
       if (last && Number(last.reps) === reps && Number(last.weight) === weight && last.unit === unit) {
-        return answer(view, 'needs_confirmation', `You logged ${setPhrase(reps, weight, unit)} a moment ago. Log another set?`);
+        return answer(view, 'needs_confirmation', `You logged ${setPhrase(reps, weight, unit, helpOf(current))} a moment ago. Log another set?`);
       }
       // #1033: a set the user calls a drop set is lighter by design (a warm-up is never rated)
-      const odd = implausibleSet({ reps, weight: toUnit(weight, unit, planUnit), plannedWeight: current.weight ?? 0, drop: !current.warmup && input.tag === 'drop' });
+      const odd = implausibleSet({ reps, weight: toUnit(weight, unit, planUnit), plannedWeight: current.weight ?? 0, drop: !current.warmup && input.tag === 'drop', assisted: helpOf(current) });
       if (odd === 'reps_range') return answer(view, 'needs_confirmation', `${reps} ${reps === 1 ? 'rep' : 'reps'}? Tell me to log it, or say the right number.`);
       if (odd) {
         const planned = current.weight ?? 0;
         if (across) return answer(view, 'needs_confirmation', crossUnitAsk(weight, unit, planned, planUnit, 'Log it?'));
-        return answer(view, 'needs_confirmation', `${num(weight)} ${unitWord(unit, weight)}, not ${num(toUnit(planned, planUnit, unit))}? Tell me to log it, or say the right weight.`);
+        return answer(view, 'needs_confirmation', `${notPlanned(weight, unit, toUnit(planned, planUnit, unit), helpOf(current))} Tell me to log it, or say ${rightWord(helpOf(current))}.`);
       }
     }
     // mcp-voice-control.md §6: a weight taken from a pending set_weight names it, so the phone refuses
@@ -849,7 +878,7 @@ async function logSet(strapi: Core.Strapi, grant: AccessGrant, input: LogSetInpu
     }
     const after = (await viewOf(strapi, grant.userId, at)) as View;
     const about = across ? `, ${aboutIn(weight, unit, planUnit)}` : '';
-    return answer(after, 'saved', join(`Saved ${setPhrase(reps, weight, unit)}${about}; ${SAY.phoneBehind}.`, rated, afterSentence(after, current)));
+    return answer(after, 'saved', join(`Saved ${setPhrase(reps, weight, unit, helpOf(current))}${about}; ${SAY.phoneBehind}.`, rated, afterSentence(after, current)));
   });
 }
 
@@ -1073,14 +1102,17 @@ async function setNextWeight(strapi: Core.Strapi, grant: AccessGrant, input: Set
     const unit = input.unit ?? planUnit;
     const across = ownUnitOf(view.snapshot, { exerciseId: current.exerciseId }) !== undefined && unit !== planUnit;
     const planned = working?.weight ?? 0;
-    if (input.confirm !== true && implausibleSet({ reps: 10, weight: toUnit(input.weight, unit, planUnit), plannedWeight: planned })) {
+    const help = helpOf(current);
+    if (input.confirm !== true && implausibleSet({ reps: 10, weight: toUnit(input.weight, unit, planUnit), plannedWeight: planned, assisted: help })) {
       if (across) return answer(view, 'needs_confirmation', crossUnitAsk(input.weight, unit, planned, planUnit, 'Change it?'));
-      return answer(view, 'needs_confirmation', `${num(input.weight)} ${unitWord(unit, input.weight)}, not ${num(toUnit(planned, planUnit, unit))}? Tell me to change it, or say the right weight.`);
+      return answer(view, 'needs_confirmation', `${notPlanned(input.weight, unit, toUnit(planned, planUnit, unit), help)} Tell me to change it, or say ${rightWord(help)}.`);
     }
     await append(strapi, grant, view, input.clientId, { kind: 'set_weight', expectedExercise: current.exerciseId, weight: input.weight, unit }, at);
     const after = (await viewOf(strapi, grant.userId, at)) as View;
     const about = across ? `, ${aboutIn(input.weight, unit, planUnit)}` : '';
-    return answer(after, 'saved', `${Subject(spoken(current))} is now ${num(input.weight)} ${unitWord(unit, input.weight)}${about} for the sets left; ${SAY.phoneBehind}.`);
+    // #1125: on an assisted lift the number is help
+    const now = help ? `now has ${num(input.weight)} ${unitWord(unit, input.weight)} of help` : `is now ${num(input.weight)} ${unitWord(unit, input.weight)}`;
+    return answer(after, 'saved', `${Subject(spoken(current))} ${now}${about} for the sets left; ${SAY.phoneBehind}.`);
   });
 }
 

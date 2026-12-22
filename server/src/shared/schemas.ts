@@ -53,7 +53,7 @@ export const IanaTimeZone = z
   .pipe(TimeZone);
 
 export const SlotSchema = z.enum(['breakfast', 'lunch', 'dinner', 'snack']);
-const WeightKg = z.number().gt(20).lt(400);
+export const WeightKg = z.number().gt(20).lt(400);
 const Nullable = <T extends z.ZodType>(schema: T) => schema.nullable().optional();
 
 /** Server-owned fields on every per-user entity. */
@@ -235,7 +235,7 @@ export type MealEntry = z.infer<typeof MealEntry>;
  * What the photo endpoints are asked to read. `auto`: the model decides. `receipt` (v1.5, photo.md
  * "Receipt photos"): the order receipt; `auto` answers `receipt` only with `allowReceipt=1`.
  */
-export const PhotoMode = z.enum(['auto', 'meal', 'label', 'scale', 'receipt', 'recipe']);
+export const PhotoMode = z.enum(['auto', 'meal', 'label', 'scale', 'receipt', 'recipe', 'package']);
 export type PhotoMode = z.infer<typeof PhotoMode>;
 export const Confidence = z.enum(['high', 'medium', 'low']);
 const PhotoNotes = z.string().max(2000).nullable();
@@ -433,7 +433,14 @@ export type MyFood = z.infer<typeof MyFood>;
  * `POST /api/foods/barcode`'s body (foods-barcode.md §1): the digits only. `.strict()`: another key is
  * 400 `invalid_barcode`, unlike per-user inputs, whose unknown keys are dropped (QA on #404).
  */
-export const BarcodeLookupInput = z.object({ code: Gtin }).strict();
+/**
+ * `myFoods` (package-photos.md §3a): the caller's own My foods are checked first. Sent only with
+ * app-config `packagePhoto`; an older server's strict input refuses it.
+ */
+export const BarcodeLookupInput = z.object({ code: Gtin, myFoods: z.literal(true).optional() }).strict();
+/** package-photos.md §3a: a hit among the caller's own My foods, by its id only. */
+export const BarcodeMyFoodResult = z.object({ found: z.literal(true), barcode: Gtin, myFood: z.object({ documentId: z.string().min(1).max(64) }) });
+export type BarcodeMyFoodResult = z.infer<typeof BarcodeMyFoodResult>;
 
 const per = (kcalMax: number, proteinMax: number) =>
   z.object({
@@ -1078,6 +1085,69 @@ export const RoutineName = z
   .refine((v) => !UNSAFE_TEXT.test(v), { message: 'No control characters' });
 
 /**
+ * supersets.md §3 (#956): the lifts done paired in a session, by each set's `exerciseId` (never a
+ * `swapId`, so a swap keeps the group). At most 11 groups (22 live exercises, paired); each 2–3
+ * distinct ids, each id in one group. Every id of a **sent** group needs a done working set in the
+ * session (`supersetLiftsNotDone`); stored groups a write doesn't send are pruned instead
+ * (`pruneSupersets`), never refused.
+ */
+export const SESSION_SUPERSETS_MAX = 11;
+export const SessionSuperset = z.object({
+  exerciseIds: z
+    .array(ExerciseId)
+    .min(2)
+    .max(3)
+    .refine((ids) => new Set(ids).size === ids.length, { message: 'Each lift once in a group' }),
+});
+export type SessionSuperset = z.infer<typeof SessionSuperset>;
+export const SessionSupersets = z
+  .array(SessionSuperset)
+  .max(SESSION_SUPERSETS_MAX)
+  .superRefine((groups, ctx) => {
+    const seen = new Set<string>();
+    groups.forEach((g, i) => {
+      for (const id of g.exerciseIds) {
+        if (seen.has(id)) ctx.addIssue({ code: 'custom', path: [i, 'exerciseIds'], message: 'A lift in one group only' });
+        seen.add(id);
+      }
+    });
+  });
+
+type SetLike = { exerciseId?: unknown; warmup?: unknown; done?: unknown } | null | undefined;
+/** The `exerciseId`s that have a done working set. */
+const doneLifts = (sets: readonly SetLike[]): Set<string> =>
+  new Set(sets.filter((x): x is NonNullable<SetLike> => !!x && x.done === true && x.warmup !== true && typeof x.exerciseId === 'string').map((x) => x.exerciseId as string));
+
+/** supersets.md §3: the index of each sent group with an id that has no done working set (400 `superset_lift_not_done`). */
+export function supersetLiftsNotDone(groups: readonly SessionSuperset[], sets: readonly SetLike[]): number[] {
+  const done = doneLifts(sets);
+  return groups.flatMap((g, i) => (g.exerciseIds.every((id) => done.has(id)) ? [] : [i]));
+}
+
+/**
+ * supersets.md §3: stored groups against the sets a write leaves: each id with no done working set
+ * is dropped, then each group under 2. Anything that isn't a valid group is dropped. Never refuses.
+ */
+export function pruneSupersets(groups: unknown, sets: readonly SetLike[]): SessionSuperset[] {
+  if (!Array.isArray(groups)) return [];
+  const done = doneLifts(sets);
+  const seen = new Set<string>();
+  const out: SessionSuperset[] = [];
+  for (const g of groups) {
+    const ids = g && typeof g === 'object' && Array.isArray((g as { exerciseIds?: unknown }).exerciseIds) ? ((g as { exerciseIds: unknown[] }).exerciseIds as unknown[]) : [];
+    const kept = ids.filter((id): id is string => typeof id === 'string' && ExerciseId.safeParse(id).success && done.has(id) && !seen.has(id)).slice(0, 3);
+    if (kept.length < 2 || out.length >= SESSION_SUPERSETS_MAX) continue;
+    kept.forEach((id) => seen.add(id));
+    out.push({ exerciseIds: kept });
+  }
+  return out;
+}
+
+/** supersets.md §5: each grouped `exerciseId`'s 1-based group number, from groups already pruned. */
+export const supersetGroupOf = (groups: readonly SessionSuperset[]): Map<string, number> =>
+  new Map(groups.slice(0, SESSION_SUPERSETS_MAX).flatMap((g, i) => g.exerciseIds.map((id) => [id, i + 1] as const)));
+
+/**
  * A gym session. `sequenceNo` is the Nth session (the plan follows the sequence, not the
  * calendar); `planWeek` is the app's week of the 12-week plan. A PUT replaces `sets` and `cardio`
  * as a whole.
@@ -1121,6 +1191,8 @@ export const WorkoutSessionInput = z.object({
    * only POST /api/workout-sessions/import sets it; a PUT that leaves it out keeps it.
    */
   importedFrom: Nullable(z.enum(['strong', 'hevy'])),
+  /** supersets.md §3 (#956), additive: the lifts done paired. A PUT that leaves it out keeps it (pruned); null clears it. */
+  supersets: Nullable(SessionSupersets),
 });
 
 /** gym.md "Imported sessions": the apps a session may be imported from. */
@@ -1416,6 +1488,75 @@ export const RecipePhotoEstimate = z.discriminatedUnion('kind', [
 ]);
 export type RecipePhotoEstimate = z.infer<typeof RecipePhotoEstimate>;
 
+/**
+ * package-photos.md §2 (#952): the fields a package read may flag for the user to check, the closed
+ * set of `unclear`: the name, brand, serving, kcal, protein and the `Nutrients` keys.
+ */
+export const PACKAGE_UNCLEAR = ['name', 'brand', 'servingSize', 'kcal', 'proteinG', ...NUTRIENT_KEYS] as const;
+export type PackageUnclear = (typeof PACKAGE_UNCLEAR)[number];
+/** package-photos.md §2: one printed column, per serving or per 100 g. */
+export const PackageColumn = z.object({
+  kcal: z.int().min(0).max(5000),
+  proteinG: z.number().min(0).max(500),
+  nutrients: Nutrients.optional(),
+});
+export type PackageColumn = z.infer<typeof PackageColumn>;
+/**
+ * `POST /api/estimate/photo` with `mode=package` (package-photos.md §2): a nutrition panel, and
+ * optionally the front of the pack, read into a draft My food for the user to review. Each column
+ * read as printed; `unclear` names what to check; `unknown` when the panel image shows no panel.
+ */
+export const PackagePhotoEstimate = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('package'),
+    name: z.string().min(1).max(200).nullable(),
+    brand: z.string().min(1).max(100).nullable(),
+    packageSize: z.string().min(1).max(100).nullable(),
+    servingSize: LabelValues.shape.servingSize,
+    servingGrams: z.number().positive().max(2000).nullable(),
+    perServing: PackageColumn,
+    per100g: PackageColumn.nullable(),
+    confidence: Confidence,
+    unclear: z
+      .array(z.enum(PACKAGE_UNCLEAR))
+      .max(PACKAGE_UNCLEAR.length)
+      .refine((u) => new Set(u).size === u.length, 'Each once'),
+    notes: PhotoNotes,
+  }),
+  z.object({ kind: z.literal('unknown'), wanted: z.literal('package'), reason: z.string().max(500).optional() }),
+]);
+export type PackagePhotoEstimate = z.infer<typeof PackagePhotoEstimate>;
+
+/**
+ * The app's read of a package answer (App 2 on #1064): the same shape, tolerant where a later server
+ * may add values, so an older app never fails to parse a good read. `unclear` is any short key, and
+ * a column's nutrients any short key with a number; the app ignores keys it doesn't know (and sends
+ * only known `Nutrients` keys when it saves the food). The server checks its own output with the
+ * strict {@link PackagePhotoEstimate}.
+ */
+const ReadColumn = z.object({
+  kcal: z.number().min(0),
+  proteinG: z.number().min(0),
+  nutrients: z.record(z.string().max(32), z.number().min(0)).optional(),
+});
+export const PackagePhotoRead = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('package'),
+    name: z.string().max(200).nullable(),
+    brand: z.string().max(100).nullable(),
+    packageSize: z.string().max(100).nullable(),
+    servingSize: z.string().max(100),
+    servingGrams: z.number().positive().nullable(),
+    perServing: ReadColumn,
+    per100g: ReadColumn.nullable(),
+    confidence: z.string().max(16),
+    unclear: z.array(z.string().max(32)).max(64),
+    notes: z.string().max(2000).nullable(),
+  }),
+  z.object({ kind: z.literal('unknown'), wanted: z.string().max(32).optional(), reason: z.string().max(500).optional() }),
+]);
+export type PackagePhotoRead = z.infer<typeof PackagePhotoRead>;
+
 /** `POST /api/recipes/import`'s body (recipe-import.md §5.1): the address only. */
 export const RecipeImportInput = z.object({ url: z.string().min(1).max(2_048) }).strict();
 
@@ -1549,6 +1690,8 @@ const PREFERENCE_VALUES = {
   tickVibrate: z.boolean(),
   musicButtons: z.boolean(),
   checkInLine: z.boolean(),
+  /** #950: "Rate each set", the optional effort per set and set tags (gym.md "Set effort and tags"). */
+  rateSets: z.boolean(),
 };
 export const PREFERENCE_KEYS = Object.keys(PREFERENCE_VALUES) as Array<keyof typeof PREFERENCE_VALUES>;
 /**
@@ -1562,6 +1705,7 @@ export const Preferences = z.strictObject({
   tickVibrate: PREFERENCE_VALUES.tickVibrate.optional(),
   musicButtons: PREFERENCE_VALUES.musicButtons.optional(),
   checkInLine: PREFERENCE_VALUES.checkInLine.optional(),
+  rateSets: PREFERENCE_VALUES.rateSets.optional(),
 });
 export type Preferences = z.infer<typeof Preferences>;
 /** A PATCH's `preferences`: the same keys, each also `null` (clears it back to not set). */
@@ -1572,6 +1716,7 @@ export const PreferencesPatch = z.strictObject({
   tickVibrate: PREFERENCE_VALUES.tickVibrate.nullable().optional(),
   musicButtons: PREFERENCE_VALUES.musicButtons.nullable().optional(),
   checkInLine: PREFERENCE_VALUES.checkInLine.nullable().optional(),
+  rateSets: PREFERENCE_VALUES.rateSets.nullable().optional(),
 });
 /** preferences.md §2: when the server last wrote each key (server-set, read-only). */
 export const PreferencesUpdatedAt = z.record(z.string(), IsoDateTime);
@@ -1589,6 +1734,7 @@ export const PreferencesAnswer = z.looseObject({
   tickVibrate: PREFERENCE_VALUES.tickVibrate.optional().catch(undefined),
   musicButtons: PREFERENCE_VALUES.musicButtons.optional().catch(undefined),
   checkInLine: PREFERENCE_VALUES.checkInLine.optional().catch(undefined),
+  rateSets: PREFERENCE_VALUES.rateSets.optional().catch(undefined),
 });
 /** The answer's per-key times, as leniently: any string under any key. */
 export const PreferencesUpdatedAtAnswer = z.record(z.string(), z.string());

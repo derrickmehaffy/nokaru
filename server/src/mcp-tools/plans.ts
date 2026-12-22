@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { PlanLift, isPlanLift, nextPlanDay, setsInWeek, type PlanDay, type PlanPosition } from '../shared/gym';
+import { PLAN_SUPERSETS_MAX, PlanLift, PlanSuperset, isPlanLift, nextPlanDay, planGroupOf, repsInWeek, setsInWeek, type PlanDay, type PlanPosition } from '../shared/gym';
 import { WorkoutSet } from '../shared/schemas';
 import { userText, type Ctx } from './common';
 
@@ -18,6 +18,8 @@ export interface ReadPlan {
   days: PlanDay[];
   lighterWeeks: number[];
   weekSets: Array<{ fromWeek: number; setsDelta: number }>;
+  /** plan-week-values.md §2: the plan's lighter-week load, or null. */
+  lighterLoadPct: number | null;
 }
 
 const ints = (v: unknown, min: number, max: number): number[] => (Array.isArray(v) ? v.filter((x): x is number => Number.isInteger(x) && x >= min && x <= max) : []);
@@ -39,20 +41,23 @@ function daysOf(raw: unknown): PlanDay[] {
       return lift.success && isPlanLift(lift.data.exerciseId) ? [lift.data] : [];
     });
     if (lifts.length === 0) return [];
-    return [{ key: day.key, name: userText(day.name, 40) ?? '', lifts, warmupMin: Number(day.warmupMin) || 0, finisherMin: Number(day.finisherMin) || 0 }];
+    // supersets.md §5: groups re-parsed too; planGroupOf keeps only those valid on the lifts kept
+    const groups = z.array(PlanSuperset).max(PLAN_SUPERSETS_MAX).safeParse(day.supersets ?? []);
+    return [{ key: day.key, name: userText(day.name, 40) ?? '', lifts, warmupMin: Number(day.warmupMin) || 0, finisherMin: Number(day.finisherMin) || 0, supersets: groups.success ? groups.data : [] }];
   });
 }
 
 /** The user's active plan (training-plans.md §3), owner-scoped by the reader; null with none or none readable. */
 export async function activePlanOf(ctx: Ctx): Promise<ReadPlan | null> {
-  const page = await ctx.read.list(PLAN, { fields: ['documentId', 'name', 'weeks', 'days', 'lighterWeeks', 'weekSets'], where: { active: true }, orderBy: 'updatedAt', direction: 'desc', limit: 1 });
+  const page = await ctx.read.list(PLAN, { fields: ['documentId', 'name', 'weeks', 'days', 'lighterWeeks', 'weekSets', 'lighterLoadPct'], where: { active: true }, orderBy: 'updatedAt', direction: 'desc', limit: 1 });
   const row = page.rows[0];
   if (!row || typeof row.documentId !== 'string') return null;
   const days = daysOf(row.days);
   const weeks = Number(row.weeks);
   if (days.length === 0 || !Number.isInteger(weeks) || weeks < 1 || weeks > 24) return null;
   const weekSets = WeekSetsRead.safeParse(row.weekSets);
-  return { documentId: row.documentId, userPlanName: userText(row.name, 60), weeks, days, lighterWeeks: ints(row.lighterWeeks, 1, weeks), weekSets: weekSets.success ? weekSets.data : [] };
+  const pct = Number(row.lighterLoadPct);
+  return { documentId: row.documentId, userPlanName: userText(row.name, 60), weeks, days, lighterWeeks: ints(row.lighterWeeks, 1, weeks), weekSets: weekSets.success ? weekSets.data : [], lighterLoadPct: Number.isInteger(pct) && pct >= 50 && pct <= 95 ? pct : null };
 }
 
 /**
@@ -72,8 +77,13 @@ export async function planPositionOf(ctx: Ctx, plan: ReadPlan): Promise<PlanPosi
 }
 
 /** A plan day's lifts for a week, as the connector shows them: library ids, sets and the rep range. */
-export const dayLifts = (plan: ReadPlan, day: PlanDay, week: number) =>
-  day.lifts.map((l) => {
+export const dayLifts = (plan: ReadPlan, day: PlanDay, week: number) => {
+  const groups = planGroupOf(day);
+  return day.lifts.map((l) => {
     const sets = setsInWeek(plan, l, week);
-    return { exercise: l.exerciseId, sets: sets.requiredSets, optionalSets: sets.optionalSets, repMin: l.repMin, repMax: l.repMax };
+    // supersets.md §5 (Security on #1056): a number the server builds, 1–7, or null
+    // plan-week-values.md §4: the week's reps
+    const reps = repsInWeek(plan, l, week);
+    return { exercise: l.exerciseId, sets: sets.requiredSets, optionalSets: sets.optionalSets, repMin: reps.repMin, repMax: reps.repMax, group: groups.get(l.key) ?? null };
   });
+};

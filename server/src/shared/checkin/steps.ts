@@ -45,6 +45,12 @@ export type StepRampInput = {
    * left out, it's off.
    */
   eatingDisorderSafe?: boolean;
+  /**
+   * pauses.md §3b (#981): either of the last 2 complete weeks overlaps a planned break. On, the ramp
+   * holds (`paused`): no raise and no step back. The caller leaves paused days out of `lastTwoWeeks`.
+   * Optional: left out, it's off.
+   */
+  paused?: boolean;
   /** The last 2 complete weeks, oldest first. */
   lastTwoWeeks: StepWeek[];
   /**
@@ -64,6 +70,7 @@ export const stepRampCapOf = (cap: number | null | undefined): number =>
 
 export type StepHoldReason =
   | 'baselineWeeks'
+  | 'paused'
   | 'tooSoon'
   | 'notEnoughData'
   | 'atMinimum'
@@ -74,7 +81,7 @@ export type StepHoldReason =
 
 export type StepRampResult =
   | { action: 'hold'; reason: 'baselineWeeks'; stepsTarget: number | null }
-  | { action: 'hold'; reason: 'tooSoon' | 'notEnoughData' | 'atMinimum'; stepsTarget: number }
+  | { action: 'hold'; reason: 'paused' | 'tooSoon' | 'notEnoughData' | 'atMinimum'; stepsTarget: number }
   | { action: 'hold'; reason: 'atCap' | 'medicationMode' | 'eatingDisorderSafe' | 'notMet'; stepsTarget: number; twoWeekAvg: number }
   | {
       action: 'raise';
@@ -106,6 +113,8 @@ export function stepRamp(input: StepRampInput): StepRampResult {
   if (target === null || input.completeWeeks < BASELINE_WEEKS) {
     return { action: 'hold', reason: 'baselineWeeks', stepsTarget: target };
   }
+  // pauses.md §3b: a planned break in the last 2 weeks holds the ramp, up or down
+  if (input.paused === true) return { action: 'hold', reason: 'paused', stepsTarget: target };
   if (input.weeksAtCurrentTarget < WEEKS_BETWEEN_RAISES) return { action: 'hold', reason: 'tooSoon', stepsTarget: target };
   if (weeks.some((w) => w.daysWithData < MIN_RAMP_DAYS_PER_WEEK)) {
     return { action: 'hold', reason: 'notEnoughData', stepsTarget: target };

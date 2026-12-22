@@ -17,6 +17,7 @@ import {
   logWeight,
   parseWeight,
   seedStartWeighIn,
+  savedWeighInLine,
   START_SEEDED_KEY,
   trendSummary,
 } from '@/features/progress/logic';
@@ -150,6 +151,42 @@ describe('Progress: weight', () => {
     expect(screen.getByLabelText('Weight in pounds')).toHaveDisplayValue('');
   });
 
+  it('a save says so; a second the same day says the first one counts, and the hero keeps it (#1136)', async () => {
+    await renderProgress();
+    await logTyped('120.4');
+    expect(await screen.findByTestId('weigh-in-saved')).toHaveTextContent(/Saved 120\.4 lb\.$/);
+    expect(screen.getByLabelText('Saved 120.4 pounds.')).toBeOnTheScreen();
+    // Typing again clears the line
+    await fireEvent.changeText(screen.getByLabelText('Weight in pounds'), '1');
+    expect(screen.queryByTestId('weigh-in-saved')).toBeNull();
+    clockMs = at('19:00');
+    await logTyped('119.8');
+    expect(await screen.findByTestId('weigh-in-saved')).toHaveTextContent(/Saved 119\.8 lb\. Today's weigh-in stays 120\.4 lb, the first one you logged\.$/);
+    expect(screen.getByLabelText("Saved 119.8 pounds. Today's weigh-in stays 120.4 pounds, the first one you logged.")).toBeOnTheScreen();
+    await waitFor(() => expect(screen.getByTestId('weight-hero')).toHaveTextContent('120.4'));
+    expect(screen.getByLabelText(/^Today's weigh-in 120\.4 pounds/)).toBeOnTheScreen();
+  });
+
+  it('a typed weigh-in after an imported one counts, and says so (#1136, A2 unchanged)', () => {
+    const prefs = { units: 'imperial' as const, showBoth: false };
+    const imported = { weightKg: lbToKg(121.0), measuredAt: '2026-11-28T14:00:00.000Z', manual: false };
+    const typed = { weightKg: lbToKg(120.4), measuredAt: '2026-11-28T16:00:00.000Z', manual: true };
+    expect(savedWeighInLine([typed], typed.measuredAt, prefs).text).toBe('Saved 120.4 lb.');
+    expect(savedWeighInLine([imported, typed], typed.measuredAt, prefs).text).toBe("Saved 120.4 lb. It counts as today's weigh-in.");
+    const later = { weightKg: lbToKg(119.8), measuredAt: '2026-11-28T20:00:00.000Z', manual: true };
+    expect(savedWeighInLine([imported, typed, later], later.measuredAt, prefs).text).toBe(
+      "Saved 119.8 lb. Today's weigh-in stays 120.4 lb, the first one you logged.",
+    );
+  });
+
+  it('an earlier day\'s weigh-in is labelled with its date, never "latest" or "today" (#1136)', async () => {
+    await weighIn(141.0, '2026-11-27');
+    await renderProgress();
+    expect(screen.getByText(/Weigh-in · Nov 27/)).toBeOnTheScreen();
+    expect(screen.getByLabelText(/^Weigh-in on Nov 27 141(\.0)? pounds/)).toBeOnTheScreen();
+    expect(screen.queryByText(/Today's weigh-in/)).toBeNull();
+  });
+
   it('every tenth of a lb from 90.0 to 600.0 round-trips exactly', () => {
     for (let tenths = 900; tenths <= 6000; tenths++) {
       const typed = (tenths / 10).toFixed(1);
@@ -167,7 +204,7 @@ describe('Progress: weight', () => {
     expect(screen.getByTestId('hero-label')).toHaveTextContent('Trend needs a few more weigh-ins');
     expect(screen.queryByText('Trend weight')).toBeNull();
     expect(screen.getByTestId('weight-hero')).toHaveTextContent('121.6');
-    expect(screen.getByLabelText(/^Latest weigh-in 121\.6 pounds/)).toBeOnTheScreen();
+    expect(screen.getByLabelText(/^Today's weigh-in 121\.6 pounds/)).toBeOnTheScreen();
     expect(screen.queryByLabelText(/^Trend weight/)).toBeNull();
   });
 
@@ -178,7 +215,7 @@ describe('Progress: weight', () => {
     expect(screen.getByTestId('hero-label')).toHaveTextContent('Trend needs a few more weigh-ins');
     expect(screen.queryByText('Trend weight')).toBeNull();
     expect(screen.getByTestId('weight-hero')).toHaveTextContent('139.2');
-    expect(screen.getByText(/Scale today/)).toBeOnTheScreen();
+    expect(screen.getByText(/Today's weigh-in/)).toBeOnTheScreen();
   });
 
   it('two weigh-ins today: the hero (no trend yet) shows the shared pick, the earlier, as the chart (#1036)', async () => {
@@ -189,15 +226,15 @@ describe('Progress: weight', () => {
     expect(screen.getByTestId('weight-hero')).toHaveTextContent('139.2');
   });
 
-  it('two weigh-ins today, with a trend: "Scale today" shows the shared pick, the earlier (#1036)', async () => {
+  it('two weigh-ins today, with a trend: "Today\'s weigh-in" shows the shared pick, the earlier (#1036)', async () => {
     await weighIn(141.0, '2026-11-25');
     await weighIn(140.6, '2026-11-26');
     await weighIn(140.2, '2026-11-27');
     await logWeight(db, { weightKg: lbToKg(139.2), tz: TZ, at: at('07:00') });
     await logWeight(db, { weightKg: lbToKg(138.4), tz: TZ, at: at('19:00') });
     await renderProgress();
-    expect(screen.getByText(/Scale today 139\.2/)).toBeOnTheScreen();
-    expect(screen.queryByText(/Scale today 138\.4/)).toBeNull();
+    expect(screen.getByText(/Today's weigh-in 139\.2/)).toBeOnTheScreen();
+    expect(screen.queryByText(/Today's weigh-in 138\.4/)).toBeNull();
   });
 
   it('maintain mode: the steady range and where the trend is, no "since" line and no milestones (#958)', async () => {
@@ -232,7 +269,7 @@ describe('Progress: weight', () => {
     // Mean of the first three: 139.0.
     expect(screen.getByTestId('weight-hero')).toHaveTextContent('139.0');
     expect(screen.getByText(/Down 1\.4 lb since Nov 21/)).toBeOnTheScreen();
-    expect(screen.getByText(/Scale today 138\.0/)).toBeOnTheScreen();
+    expect(screen.getByText(/Today's weigh-in 138\.0/)).toBeOnTheScreen();
   });
 
   it('started today: "since this morning", not "since Nov 28" on Nov 28 (UX deep dive, QA 2 C3)', async () => {

@@ -20,6 +20,7 @@ import { usePendingDelete } from '@/features/today/pendingDelete';
 import { readStash } from '@/features/meal/logic';
 import { useAppConfig } from '@/features/appConfig/appConfig';
 import { MAX_ITEMS } from '@/data/inputValidators';
+import { collapsedLine, collapsesItems } from '@/features/meal/MealDetailScreen';
 import { useLogDraft } from '@/state/draft';
 import { useNetwork } from '@/state/network';
 import { useProfile } from '@/state/profile';
@@ -506,6 +507,26 @@ describe('meal detail', () => {
     });
   });
 
+  it('a meal of many items opens as one line; tapping it shows the rows (#973)', async () => {
+    const five = Array.from({ length: 5 }, (_, i) => ({ name: `Bite ${i + 1}`, portion: '', calories: 100, proteinG: 4 }));
+    const id = await seedMeal({ items: five, calories: 500, proteinG: 20 });
+    await openMeal(id);
+    expect(screen.getByTestId('items-collapsed')).toHaveTextContent('5 items · 500 kcal · 20 g protein', { exact: false });
+    expect(screen.queryByLabelText('Item 1 name')).toBeNull();
+    await fireEvent.press(screen.getByTestId('items-collapsed'));
+    expect(screen.getByLabelText('Item 1 name')).toBeOnTheScreen();
+    expect(screen.queryByTestId('items-collapsed')).toBeNull();
+  });
+
+  it('a hand-built meal, or one of three items or fewer, stays open (#973)', async () => {
+    expect(collapsesItems({ items: Array.from({ length: 5 }, () => ({ name: 'x', portion: '', calories: 1, proteinG: 0 })), source: 'manual' })).toBe(false);
+    expect(collapsesItems({ items: Array.from({ length: 3 }, () => ({ name: 'x', portion: '', calories: 1, proteinG: 0 })), source: 'photo' })).toBe(false);
+    expect(collapsesItems({ items: Array.from({ length: 4 }, () => ({ name: 'x', portion: '', calories: 1, proteinG: 0 })), source: 'recipe' })).toBe(true);
+    expect(collapsedLine(4, { calories: null, proteinG: 12.5 })).toBe('4 items · 12.5 g protein');
+    // Spoken with commas, as other labels (QA 2 on #1095)
+    expect(collapsedLine(5, { calories: 500, proteinG: 20 }, true)).toBe('5 items, 500 kcal, 20 g protein');
+  });
+
   it(`"Add item" stops at ${MAX_ITEMS} items with a calm note`, async () => {
     const many = Array.from({ length: MAX_ITEMS - 1 }, (_, i) => ({ name: `Bite ${i + 1}`, portion: '', calories: 10, proteinG: 1 }));
     const id = await seedMeal({ items: many, calories: 10 * (MAX_ITEMS - 1), proteinG: MAX_ITEMS - 1 });
@@ -513,6 +534,17 @@ describe('meal detail', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Add item' }));
     expect(screen.queryByRole('button', { name: 'Add item' })).toBeNull();
     expect(screen.getByText(`That's the most one meal can hold (${MAX_ITEMS} items).`)).toBeOnTheScreen();
+  });
+
+  it('the move sheet draws outside the scrolled content (QA 2 on #1092)', async () => {
+    const id = await seedMeal({ items: SANDWICH, calories: 620, proteinG: 32 });
+    await openMeal(id);
+    await fireEvent.press(screen.getByTestId('move-item-button'));
+    let node = (await screen.findByTestId('move-item-sheet-panel')).parent;
+    while (node) {
+      expect(node.type).not.toBe('RCTScrollView');
+      node = node.parent;
+    }
   });
 
   it('clearing every item row saves items [] and keeps the totals as hand totals', async () => {

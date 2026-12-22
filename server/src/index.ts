@@ -15,6 +15,8 @@ import { ownedReaders } from './lib/owned';
 import { ownedWriters } from './lib/mcp-write';
 import { LIVE_TOOL_WRITERS, liveWriters } from './lib/mcp-live';
 import { PAST_SET_TOOL_WRITERS, pastSetWriters } from './lib/mcp-past-sets';
+import { FOOD_PROFILE_TOOL_WRITERS, foodProfileWriters } from './lib/mcp-food-profile';
+import { GOAL_TOOL_WRITERS, goalWriters } from './lib/mcp-goal';
 import { nokaruTools } from './mcp-tools';
 import { needsLine, toolAreaOff, toolListed } from './lib/mcp-tool-areas';
 import { ONE_CONNECTOR_WORDING, startingLevels } from './lib/mcp-areas';
@@ -34,6 +36,7 @@ import { liveKeyUniqueMiddleware } from './middlewares/document/live-key-unique'
 import { savedMealCapMiddleware } from './middlewares/document/saved-meal-cap';
 import { keptLiftRulesMiddleware } from './middlewares/document/kept-lift-rules';
 import { trainingPlanRulesMiddleware } from './middlewares/document/training-plan-rules';
+import { pauseRulesMiddleware } from './middlewares/document/pause-rules';
 import { myFoodsMiddleware } from './middlewares/document/my-foods';
 import { mealPhotoCleanupMiddleware } from './middlewares/document/meal-photo-cleanup';
 import { mcpChangeCleanupMiddleware } from './middlewares/document/mcp-change-cleanup';
@@ -50,6 +53,7 @@ import {
   createAnthropicEstimator,
   createAnthropicPhotoEstimator,
   createAnthropicRecipePhotoEstimator,
+  createAnthropicPackagePhotoEstimator,
 } from './services/estimator/anthropic';
 
 export default {
@@ -87,6 +91,8 @@ export default {
     strapi.documents.use(keptLiftRulesMiddleware(strapi) as never);
     // training-plans.md §3: the cap, one active plan, tombstones inactive, the server's revision
     strapi.documents.use(trainingPlanRulesMiddleware(strapi) as never);
+    // pauses.md §1: a pause's dates, overlap and caps, under the owner's lock
+    strapi.documents.use(pauseRulesMiddleware(strapi) as never);
     // My foods: the 300 cap, and a meal item's food reference (own and live only) and its use count
     strapi.documents.use(myFoodsMiddleware(strapi) as never);
     // "You're in": once, when an account goes from Pending to Member, whoever approves it
@@ -117,11 +123,29 @@ export default {
     const live = liveWriters(strapi);
     // mcp-past-sets.md: a finished session's set edits, each its own writer too
     const pastSets = pastSetWriters(strapi);
+    // mcp-food-profile.md §4: Claude's one-question food-profile writes
+    const foodProfile = foodProfileWriters(strapi);
+    // mcp-set-goal.md §3: Claude's weight-goal switch
+    const goal = goalWriters(strapi);
     const has = (map: object, tool: string) => Object.prototype.hasOwnProperty.call(map, tool);
-    registry.setWriters((grant: never, tool: string) => (has(LIVE_TOOL_WRITERS, tool) ? live(grant, tool) : has(PAST_SET_TOOL_WRITERS, tool) ? pastSets(grant, tool) : owned(grant, tool)));
+    registry.setWriters((grant: never, tool: string) =>
+      has(LIVE_TOOL_WRITERS, tool) ? live(grant, tool) : has(PAST_SET_TOOL_WRITERS, tool) ? pastSets(grant, tool) : has(FOOD_PROFILE_TOOL_WRITERS, tool) ? foodProfile(grant, tool) : has(GOAL_TOOL_WRITERS, tool) ? goal(grant, tool) : owned(grant, tool)
+    );
     // mcp-one-connector.md §4: every tool is listed; a call to an area that's off is refused
     registry.setAreaCheck(toolAreaOff);
     registry.setListCheck(toolListed);
+    // mcp-food-profile.md §2 (Security on #1067) and mcp-set-goal.md §2 (Security on #1090): with the
+    // user's eating-disorder setting on, the food-profile and weight-goal areas are dropped from the
+    // grant on every token check, before anything else sees it. So their tools act exactly as at none
+    // (left out of the list, the one area-off answer), at a confirm too, and nothing says why. Read
+    // every time, never cached
+    const HIDDEN_WHILE_SAFE = ['food_profile', 'goal'];
+    registry.setAreasFilter(async (userId: number, areas: Record<string, string> | null) => {
+      if (!areas || !HIDDEN_WHILE_SAFE.some((a) => areas[a] && areas[a] !== 'none')) return areas;
+      const row = (await strapi.db.query('plugin::end-users.profile').findOne({ where: { user: { id: userId } }, select: ['eatingDisorderSafe'] })) as { eatingDisorderSafe?: boolean } | null;
+      if (row?.eatingDisorderSafe !== true) return areas;
+      return Object.fromEntries(Object.entries(areas).filter(([a]) => !HIDDEN_WHILE_SAFE.includes(a)));
+    });
     // §2: a plain connect with no choices, at the starting levels, logged as draft-G
     registry.setPlainConsent(() => ({ areas: startingLevels(), wording: ONE_CONNECTOR_WORDING, healthConnect: false }));
     // §1, §7: the gym connector takes no new grants, and its grants stop at the cutoff
@@ -188,6 +212,16 @@ export default {
             model: process.env.AI_MODEL_PHOTO || DEFAULT_PHOTO_MODEL,
             effort: process.env.AI_EFFORT_PHOTO ? effortFrom(process.env.AI_EFFORT_PHOTO) : DEFAULT_PHOTO_EFFORT,
             onError: ({ name, status }) => strapi.log.warn(`[estimator] recipe photo call failed: ${name}${status ? ` (HTTP ${status})` : ''}`),
+          })
+        );
+      strapi
+        .service('api::estimator.estimator')
+        .usePackage(
+          createAnthropicPackagePhotoEstimator({
+            apiKey,
+            model: process.env.AI_MODEL_PHOTO || DEFAULT_PHOTO_MODEL,
+            effort: process.env.AI_EFFORT_PHOTO ? effortFrom(process.env.AI_EFFORT_PHOTO) : DEFAULT_PHOTO_EFFORT,
+            onError: ({ name, status }) => strapi.log.warn(`[estimator] package photo call failed: ${name}${status ? ` (HTTP ${status})` : ''}`),
           })
         );
     } else if (process.env.NODE_ENV !== 'test') {

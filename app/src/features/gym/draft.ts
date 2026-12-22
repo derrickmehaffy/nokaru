@@ -21,10 +21,13 @@ import {
   type SlotOutcome,
   type WeightUnit,
   canDo,
+  hasFamily,
+  pruneSupersets,
 } from '@nokaru/shared';
 
 import type { EquipmentProfileValue, GymRow } from '@/features/gyms/schema';
 import { doneWorkingSets } from './setCount';
+import { groupOf, groupStep, lastTickedInGroup, storedGroups, type DraftGroup } from './supersets';
 import type { LastWeight, SessionDraftInput } from './data';
 import { copy } from './copy';
 import { candidatesFor, exerciseInfo, FINISHER_MINUTES, liftInfo, liftName, swapInfo, WARMUP_MINUTES, type SlotId } from './library';
@@ -35,6 +38,8 @@ import type { PlateSetup } from './plates';
 import { suggestedWarmupWeight, WARMUP_1_REPS } from './warmup';
 import { startWeightText, type HintOpts } from './progress';
 import type { WorkoutCardio, WorkoutSessionRow, WorkoutSet } from './schema';
+import type { SetEffort, SetTag } from './setEffort';
+import { serverHasSetEffort } from '@/features/appConfig/appConfig';
 
 export const DRAFT_KEY = 'gym.draft';
 /**
@@ -91,6 +96,13 @@ export interface DraftSet {
    * its own). Device-only: toSessionInput never sends it.
    */
   liveKey?: number;
+  /**
+   * #950: how the set felt, one optional tap after ticking it (setEffort.ts), only with the
+   * feature on. Absent: not rated (today's rule). Cleared when the set is unticked.
+   */
+  effort?: SetEffort;
+  /** #950: a drop set or a set to failure, from the set's own sheet. Never on a warm-up. */
+  tag?: SetTag;
 }
 
 /**
@@ -231,7 +243,8 @@ export function toggleSetDone(sets: DraftSet[], index: number, at: number): Draf
   return sets.map((s, i) => {
     if (i !== index) return s;
     if (!s.done) return { ...s, done: true, doneAt: at };
-    const { doneAt: _dropped, ...rest } = s;
+    // Unticked: no longer done, so no longer rated (#950: effort is only on a done set)
+    const { doneAt: _dropped, effort: _effort, ...rest } = s;
     return { ...rest, done: false };
   });
 }
@@ -369,8 +382,22 @@ export interface GymDraft {
    * advances the plan (PM).
    */
   repeatOf?: string;
+  /**
+   * Supersets (supersets.md, #956): the lifts done in alternating rounds this session, by their keys.
+   * From a grouped plan day at Start, a repeat's source, or "Pair with next lift"; saved pruned to
+   * done lifts (toSessionInput). Absent: none.
+   */
+  groups?: DraftGroup[];
   /** How the repeat was built (set with repeatOf): the header, and the re-picks after a gym change. */
   repeat?: RepeatPlan;
+  /**
+   * #1004: a repeat's library swaps offered behind the rack question (the gym's rack isn't known to
+   * catch the bar). The slot starts as its own lift, so nothing is done as the swap without an
+   * explicit Yes (QA 2 on #1110: a voice log_set could tick it while the question was up). Yes marks
+   * the rack and swaps the slot while it has no done set; No or Not sure keeps its own lift
+   * (repeatRack.ts). Device-only: never saved on the session.
+   */
+  rackAsk?: { slot: SlotId; lift: string }[];
   /**
    * A custom training plan's day (training-plans.md §5, §7; planDraft.ts): copied from the active
    * plan at Start and never re-read, so an edit or a switch applies from the next Start. With it,
@@ -574,6 +601,9 @@ export function nextSlotAfter(d: GymDraft, afterSlot: SlotId, afterIndex?: numbe
   }
   const chosen = startedNow(d);
   if (chosen && chosen !== afterSlot) return chosen;
+  // A superset (supersets.md §2): the group's rounds decide while it has work left
+  const step = groupStep(d, afterSlot);
+  if (step?.next) return step.next as SlotId;
   if (stillHere) return afterSlot;
   const from = at + 1;
   const later = order.slice(from).find(toDo);
@@ -604,7 +634,12 @@ export function requiredWorkingLeft(sets: readonly Pick<DraftSet, 'done' | 'warm
  */
 export function currentSlot(d: GymDraft): SlotId | null {
   const open = possibleSlots(d);
-  return slotOrder(d).find((s) => open.includes(s) && requiredSetLeft(d, s)) ?? null;
+  const first = slotOrder(d).find((s) => open.includes(s) && requiredSetLeft(d, s)) ?? null;
+  // Mid-superset: the group's next lift is current, so the rounds alternate (supersets.md §2)
+  const g = first ? groupOf(d, first) : null;
+  const last = g ? lastTickedInGroup(d, g) : null;
+  const next = last ? groupStep(d, last)?.next : null;
+  return next && open.includes(next as SlotId) && requiredSetLeft(d, next as SlotId) ? (next as SlotId) : first;
 }
 
 /**
@@ -1174,14 +1209,17 @@ export function createRepeatDraft(args: {
   const { plan, order } = repeatPlanOf(args.source, args.fill);
   const equipment = clone(args.gym ? args.gym.equipment : PRESETS[NO_GYM_EQUIPMENT]);
   const ex = {} as Record<SlotId, SlotDraft>;
+  const rackAsk: { slot: SlotId; lift: string }[] = [];
   for (const slot of SLOTS as readonly SlotId[]) {
     const pick = plan.picks[slot];
     if (pick === undefined) {
       ex[slot] = { exercise: null, status: 'allBusy', weightText: '', unit: 'lb', sets: [], skippedForSession: true };
       continue;
     }
-    // A lift-library swap (barbell bench for chest press; QA 2 on 1.9.2) comes back while today's gym can do it
-    const sel = pickFor(equipment, slot, [], pick);
+    // A lift-library swap (barbell bench for chest press; QA 2 on 1.9.2) comes back while today's gym
+    // can do it; behind the rack question, the slot's own lift until the question says Yes (#1004)
+    const { offer, ...sel } = pickFor(equipment, slot, [], pick, { askRack: true });
+    if (offer) rackAsk.push({ slot, lift: offer });
     ex[slot] = slotFor(slot, sel, planWeek, args.last, hold, plan);
   }
   // The slots it did, in program order relative to each other: no order of its own (as a plan
@@ -1206,6 +1244,7 @@ export function createRepeatDraft(args: {
     ...(hold ? { holdIncrease: true as const } : {}),
     repeatOf: args.source.clientId,
     repeat: plan,
+    ...(rackAsk.length > 0 ? { rackAsk } : {}),
   };
   const mixed = withRepeatVariants(draft, plan, args.last, hold);
   if (!args.withAdded) return mixed;
@@ -1281,15 +1320,26 @@ function withRepeatVariants(d: GymDraft, plan: RepeatPlan, last: Record<string, 
  * needs the rack marked as catching the bar (the rack question's Yes is kept on the gym). Anything
  * else: selectExercise, as before.
  */
-function pickFor(equipment: EquipmentProfileValue, slot: SlotId, busy: readonly string[], lastUsed: string | null): Selection {
+function pickFor(equipment: EquipmentProfileValue, slot: SlotId, busy: readonly string[], lastUsed: string | null, opts: { askRack?: boolean } = {}): Selection & { offer?: string } {
   const library =
     lastUsed !== null &&
     lastUsed !== slot &&
     isCatalogLift(lastUsed) &&
     !candidatesFor(slot).some((c) => c.id === lastUsed) &&
-    !busy.includes(lastUsed) &&
-    canDo(equipment, lastUsed);
-  return library ? { exercise: lastUsed, status: 'swap' } : selectExercise({ equipment, slot, busy: [...busy], lastUsed });
+    !busy.includes(lastUsed);
+  if (library && canDo(equipment, lastUsed)) return { exercise: lastUsed, status: 'swap' };
+  // #1004: a repeat keeps a swap whose only gap is safeties on a rack this gym has (the rack question
+  // at the repeat's start decides, as the swap sheet asks); no rack or no barbell still falls back.
+  const own = selectExercise({ equipment, slot, busy: [...busy], lastUsed });
+  return library && opts.askRack && rackSafetiesOnly(equipment, lastUsed) ? { ...own, offer: lastUsed } : own;
+}
+
+/** `id` needs only the rack's safeties at this gym: it has a rack, and with safeties on it could do `id`. */
+export function rackSafetiesOnly(equipment: EquipmentProfileValue, id: string): boolean {
+  if (canDo(equipment, id) || !hasFamily(equipment, 'rack', {})) return false;
+  const rack = (equipment as Record<string, unknown>).rack;
+  const withSafeties = { ...equipment, rack: { ...(typeof rack === 'object' && rack !== null ? rack : {}), safeties: true } } as EquipmentProfileValue;
+  return canDo(withSafeties, id);
 }
 
 /** Whether a slot has a set ticked done: it then never changes exercise, loses sets or re-picks. */
@@ -1395,17 +1445,24 @@ export function slotOrder(d: GymDraft): SlotId[] {
 
 /**
  * Do later (brief §3.3, D12): a busy slot moves after the last slot that still has a set
- * to do (to the end when none has), keeping its pick and its sets.
+ * to do (to the end when none has), keeping its pick and its sets. A grouped lift moves with its
+ * group's lifts that still have a set to do, in the day's order (supersets.md §4): a finished
+ * partner stays where it is.
  */
 export function doLater(d: GymDraft, slot: SlotId, now: number = Date.now()): GymDraft {
-  const open = new Set(possibleSlots(d).filter((s) => s !== slot && d.exercises[s].sets.some((x) => !x.done)));
-  const rest = slotOrder(d).filter((s) => s !== slot);
+  const possible = possibleSlots(d);
+  const hasLeft = (s: SlotId) => d.exercises[s].sets.some((x) => !x.done);
+  const group = d.groups?.find((g) => g.lifts.includes(slot));
+  const moving = new Set<SlotId>([slot, ...possible.filter((s) => s !== slot && group?.lifts.includes(s) === true && hasLeft(s))]);
+  const open = new Set(possible.filter((s) => !moving.has(s) && hasLeft(s)));
+  const order = slotOrder(d);
+  const rest = order.filter((s) => !moving.has(s));
   let at = rest.length;
   while (at > 0 && !open.has(rest[at - 1])) at--;
   if (at === 0) at = rest.length;
-  const moved: GymDraft = { ...d, order: [...rest.slice(0, at), slot, ...rest.slice(at)], putOff: { slot, at: now } };
+  const moved: GymDraft = { ...d, order: [...rest.slice(0, at), ...order.filter((s) => moving.has(s)), ...rest.slice(at)], putOff: { slot, at: now } };
   // A slot chosen with Start now that is put off is no longer the one to do now.
-  if (d.startNow?.slot === slot) delete moved.startNow;
+  if (d.startNow && moving.has(d.startNow.slot)) delete moved.startNow;
   return moved;
 }
 
@@ -1638,6 +1695,7 @@ export function toSessionInput(
   platesOf?: (slot: SlotId) => PlateSetup | null,
 ): SessionDraftInput {
   const sets: WorkoutSet[] = [];
+  const rated = serverHasSetEffort();
   const push = (exerciseId: string, swapId: string | null, d: DraftExercise, plates: PlateSetup | null, perSet = false) => {
     const weight = parseWeight(d.weightText);
     // Two warm-ups take positions 0 and 1, so the working sets move up one: every set of an
@@ -1660,6 +1718,10 @@ export function toSessionInput(
         reps: s.done ? Math.max(0, Math.min(50, Math.round(s.reps))) : null,
         done: s.done,
         ...(s.done && Number.isFinite(s.doneAt) ? { doneAt: isoWithOffset(s.doneAt!) } : {}),
+        // #950: how it felt and its tag, a done working set's only, and only to a server that stores
+        // them (app-config setEffort): an older server's set schema would refuse the keys
+        ...(rated && s.done && !s.warmup && s.effort ? { effort: s.effort } : {}),
+        ...(rated && !s.warmup && s.tag ? { tag: s.tag } : {}),
       });
     }
   };
@@ -1682,13 +1744,17 @@ export function toSessionInput(
       ...(Number.isFinite(t.startedAt) ? { startedAt: isoWithOffset(t.startedAt!) } : {}),
     });
   }
+  const saved = capSets(sets);
+  // Each group pruned to lifts with a done working set (supersets.md §3); sync sends it only with `supersets`
+  const supersets = pruneSupersets((draft.groups ?? []).map((g) => ({ exerciseIds: g.lifts })), saved);
   return {
     clientId: draft.clientId,
     localDate: draft.localDate,
     startedAt: draft.startedAt,
     endedAt: new Date(now).toISOString(),
     sequenceNo: draft.sequenceNo,
-    sets: capSets(sets),
+    sets: saved,
+    ...(supersets.length > 0 ? { supersets } : {}),
     cardio,
     gymId: draft.gymClientId,
     // A repeat names its source (gym-repeats.md §1); sync sends it only with `gymRepeats`
@@ -1906,8 +1972,9 @@ export function upgradeDraft(raw: unknown): GymDraft | null {
       if (!e) return null;
       exercises[slot] = e;
     }
-    const { startNow: storedChoice, putOff, repeatOf, repeat, lighter, live, notif, added: storedAdded, tierNoted: _tierNoted, plan: _plan, ...v2 } = raw;
+    const { startNow: storedChoice, putOff, repeatOf, repeat, lighter, live, notif, added: storedAdded, tierNoted: _tierNoted, plan: _plan, rackAsk: storedRackAsk, groups: storedGroupsRaw, ...v2 } = raw;
     const added = addedOf(storedAdded);
+    const groups = storedGroups(storedGroupsRaw, new Set([...keys, ...added.map((a) => a.id)]));
     const liveState = liveDraftOf(live);
     const notifState = notifDraftOf(notif, keys);
     return {
@@ -1921,9 +1988,20 @@ export function upgradeDraft(raw: unknown): GymDraft | null {
       ...(isPutOff(putOff, keys) ? { putOff: { slot: putOff.slot, at: putOff.at } } : {}),
       // Both or neither: a repeat without its plan (or the reverse) resumes as the plain session it is.
       ...(typeof repeatOf === 'string' && repeatOf && isRepeatPlan(repeat) ? { repeatOf, repeat } : {}),
+      // #1004: only on a repeat, only slots it has
+      ...(() => {
+        const ask =
+          Array.isArray(storedRackAsk) && typeof repeatOf === 'string'
+            ? (storedRackAsk as unknown[]).filter(
+                (a): a is { slot: SlotId; lift: string } => isObj(a) && typeof a.slot === 'string' && keys.includes(a.slot) && typeof a.lift === 'string' && isCatalogLift(a.lift),
+              ).map((a) => ({ slot: a.slot, lift: a.lift }))
+            : [];
+        return ask.length > 0 ? { rackAsk: ask } : {};
+      })(),
       busy: Array.isArray(raw.busy) ? raw.busy.filter((b): b is string => typeof b === 'string') : [],
       exercises,
       ...(added.length > 0 ? { added } : {}),
+      ...(groups.length > 0 ? { groups } : {}),
       ...(Array.isArray(raw.tierNoted) ? { tierNoted: raw.tierNoted.filter((x): x is string => typeof x === 'string').slice(0, MAX_ADDED_LIFTS * 4) } : {}),
       order: isOrder(raw.order, keys) ? raw.order : undefined,
       warmup: isTimer(raw.warmup) ? raw.warmup : idleTimer(),

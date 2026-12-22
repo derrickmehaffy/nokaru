@@ -1,6 +1,7 @@
 import type { McpPluginConfig } from '../../../plugins/end-users-mcp/server/config';
 import { connectorUrl } from '../../../lib/connector-url';
 import { foodProfileOn } from '../../../lib/food-profile';
+import { breakWritesOn, foodProfileConnectorOn, goalConnectorOn } from '../../../lib/mcp-areas';
 import { offFakeOn } from '../../../lib/off-fake';
 import { offContact } from '../../../services/off';
 
@@ -52,7 +53,7 @@ import { offContact } from '../../../services/off';
  * - `eatingDisorderSafe`: the profile stores the eating-disorder setting with omit-keeps on PUT
  *   (profile.md), so the app may offer it;
  * - `foodProfile`: this server keeps the food profile (food-profile.md §4), so the app may show the
- *   food questions. Only while NOKARU_FOOD_PROFILE is set (on once the privacy line is live); absent
+ *   food questions. Only while FOOD_PROFILE_LIVE is on (on once the privacy line is live); absent
  *   otherwise, and the endpoints answer 404;
  * - `mcpRecipesArea`: this server has the connector's `recipes` area (mcp-recipes.md §1), so the app
  *   may show its row and send `recipes` in a grant's levels (a server without it refuses the key);
@@ -130,8 +131,24 @@ export default {
       setEffort: true,
       // gym.md "Setup notes": a gym's per-lift setup notes, on get_gym and set_setup_note
       setupNotes: true,
+      // plan-week-values.md (#1003): repsByWeek and lighterLoadPct on plans
+      planWeekReps: true,
+      // supersets.md (#956): plan and session groups, and the live snapshot's exercises[].group
+      supersets: true,
+      // package-photos.md (#952): mode=package and the barcode lookup's myFoods check
+      packagePhoto: true,
+      // export.md §1 (#1039): GET /api/me/export, for the app's native file download
+      exportStream: true,
+      // pauses.md §1 (#981): the synced pauses type, and the check-in and ramp holds
+      pauses: true,
       ...(offContact() || offFakeOn() ? { barcodeLookup: true as const } : {}),
       ...(foodProfileOn() ? { foodProfile: true as const } : {}),
+      // mcp-food-profile.md §1: the Settings row for Claude's food-profile area, only with both switches on
+      ...(foodProfileConnectorOn() ? { foodProfileConnector: true as const } : {}),
+      // mcp-set-goal.md §1: the Claude access row for the weight goal, only with GOAL_CONNECTOR on
+      ...(goalConnectorOn() ? { goalConnector: true as const } : {}),
+      // mcp-plan-break.md §1: Claude's break writes, only with BREAK_WRITES_LIVE on
+      ...(breakWritesOn() ? { breakWrites: true as const } : {}),
       connectorUrl: connectorUrl(strapi.config.get('plugin::end-users-mcp') as Partial<McpPluginConfig> | undefined),
     };
   },
