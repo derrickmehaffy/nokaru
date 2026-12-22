@@ -95,7 +95,8 @@ describe('bests and the chart skip eased sets', () => {
     );
     expect(leg.points.map((p) => p.localDate)).toEqual(['2026-11-11', '2026-11-13']);
     expect(leg.points[1].weight).toBe(100);
-    expect(leg.points[1].e1rm).toBeCloseTo(100 * (1 + 8 / 30));
+    // 100 × 8 (the eased 140 × 10 would be 186.7), to one decimal as the chart keeps it
+    expect(leg.points[1].e1rm).toBeCloseTo(126.7, 1);
     const assisted = liftSeries([row('2026-11-14', [set('assisted-pullup', 1, { weight: 40 }), set('assisted-pullup', 2, { weight: 10, eased: true })])], 'lb');
     expect(assisted[0].points[0].weight).toBe(40);
   });
