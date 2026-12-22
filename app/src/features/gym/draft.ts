@@ -34,7 +34,7 @@ import { candidatesFor, exerciseInfo, FINISHER_MINUTES, liftInfo, liftName, swap
 import { draftSlots, planCandidates, planHintOpts, planLiftOf, planSets, selectPlanLift, storedDraftPlan, type DraftPlan, type DraftPlanLift } from './planDraft';
 import { defaultReps, formatWeight, MAX_WEIGHT } from './plan';
 import { holdOf, holdsFor, parseHurtHold, type HurtHold, type IncreaseHold } from './hurtHold';
-import { emptyBarWeight } from './weightBasis';
+import { emptyBarWeight, sledsOf, type Sleds } from './weightBasis';
 import type { PlateSetup } from './plates';
 import { suggestedWarmupWeight, WARMUP_1_REPS } from './warmup';
 import { lighterFor, startWeightText, type HintOpts } from './progress';
@@ -935,11 +935,11 @@ export function takePlanLift(d: GymDraft, slot: SlotId, exercise: string, last: 
   const lift = d.plan?.lifts.find((l) => l.exerciseId === slot);
   const cur = d.exercises[slot];
   if (!lift || !cur || hasDoneSet(cur)) return d;
-  const next = planSlotFor(lift, { exercise, status: exercise === slot ? 'main' : 'swap' }, last, holdOf(d), d.lighter === true);
+  const next = planSlotFor(lift, { exercise, status: exercise === slot ? 'main' : 'swap' }, last, holdOf(d), d.lighter === true, d.plan?.sleds);
   return { ...d, exercises: { ...d.exercises, [slot]: next } };
 }
 
-function planSlotFor(lift: DraftPlanLift, sel: { exercise: string | null; status: SlotDraft['status'] }, last: Record<string, LastWeight>, holdIncrease: IncreaseHold = false, lighter = false): SlotDraft {
+function planSlotFor(lift: DraftPlanLift, sel: { exercise: string | null; status: SlotDraft['status'] }, last: Record<string, LastWeight>, holdIncrease: IncreaseHold = false, lighter = false, sleds?: Sleds): SlotDraft {
   if (sel.exercise === null) return { exercise: null, status: sel.status, weightText: '', unit: 'lb', sets: [] };
   const { requiredSets } = lighter ? lift.lighter : lift.full;
   const sets: DraftSet[] = [];
@@ -953,6 +953,7 @@ function planSlotFor(lift: DraftPlanLift, sel: { exercise: string | null; status
     progression: lift.progression,
     ...(lift.lighterPct !== undefined ? { lighterPct: lift.lighterPct } : {}),
     ...(lift.previousRange ? { previousRange: lift.previousRange } : {}),
+    ...(lift.lighterPct !== undefined && sleds ? { sleds } : {}),
   };
   const w = start ? { weightText: formatWeight(start.weight), unit: start.unit } : prefill(last, sel.exercise, holdIncrease, 'lb', opts);
   return { exercise: sel.exercise, status: sel.status, weightText: w.weightText, unit: w.unit ?? 'lb', sets };
@@ -986,14 +987,17 @@ export function createPlanDraft(args: {
   const held: IncreaseHold = hold ? true : (args.hurtHold ?? false);
   const lighter = args.lighter === true;
   const equipment = clone(args.gym ? args.gym.equipment : PRESETS[NO_GYM_EQUIPMENT]);
-  const base = { plan: args.plan };
+  // #1164: the gym's known sleds go with the day, so a lighter week stops at a machine's sled all session
+  const sleds = sledsOf(args.gym?.plates);
+  const dayPlan: DraftPlan = sleds ? { ...args.plan, sleds } : args.plan;
+  const base = { plan: dayPlan };
   const ex = {} as Record<SlotId, SlotDraft>;
   const rackAsk: { slot: SlotId; lift: string }[] = [];
   const lighterW: Record<string, { weight: number; unit: WeightUnit }> = {};
-  for (const lift of args.plan.lifts) {
+  for (const lift of dayPlan.lifts) {
     const key = lift.exerciseId as SlotId;
     const sel = selectPlanLift({ d: base, key, equipment, busy: [], lastUsed: args.lastUsed?.[key] ?? null });
-    ex[key] = planSlotFor(lift, sel, args.last, held, lighter);
+    ex[key] = planSlotFor(lift, sel, args.last, held, lighter, dayPlan.sleds);
     // #1151: the plan's own lift needs only the rack's safeties here (back squat at a gym whose rack
     // isn't known to have them): the slot starts on what it can do, and Start asks the rack question,
     // as a repeat does (#1004). Only an explicit Yes takes the lift (answerRackAsk).
@@ -1017,7 +1021,7 @@ export function createPlanDraft(args: {
     equipment,
     busy: [],
     exercises: ex,
-    plan: args.plan,
+    plan: dayPlan,
     warmup: idleTimer(),
     finisher: idleTimer(),
     rest: null,
@@ -1439,7 +1443,7 @@ export function reselect(d: GymDraft, opts: { last?: Record<string, LastWeight> 
     if (sel.exercise !== null && sel.exercise === cur.exercise) continue;
     if (sel.exercise === null && cur.exercise === null && sel.status === cur.status) continue;
     const lift = planLiftOf(d, slot);
-    ex[slot] = lift ? planSlotFor(lift, sel, opts.last ?? {}, holdOf(d), d.lighter === true) : slotFor(slot, sel as Selection, planWeek, opts.last ?? {}, holdOf(d), d.repeat, d.lighter === true);
+    ex[slot] = lift ? planSlotFor(lift, sel, opts.last ?? {}, holdOf(d), d.lighter === true, d.plan?.sleds) : slotFor(slot, sel as Selection, planWeek, opts.last ?? {}, holdOf(d), d.repeat, d.lighter === true);
     changed = true;
   }
   return changed ? { ...d, exercises: ex } : d;
@@ -1496,7 +1500,7 @@ export function changeGym(
         ? pickFor(equipment, slot, [], lastUsed)
         : selectExercise({ equipment, slot, busy: [], lastUsed });
     if (sel.exercise === null || sel.exercise !== cur.exercise) {
-      ex[slot] = lift ? planSlotFor(lift, sel, a.last, holdOf(d), d.lighter === true) : slotFor(slot, sel as Selection, planWeek, a.last, holdOf(d), d.repeat, d.lighter === true);
+      ex[slot] = lift ? planSlotFor(lift, sel, a.last, holdOf(d), d.lighter === true, d.plan?.sleds) : slotFor(slot, sel as Selection, planWeek, a.last, holdOf(d), d.repeat, d.lighter === true);
       continue;
     }
     const fill = (from: Record<string, LastWeight>) =>

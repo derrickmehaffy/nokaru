@@ -11,7 +11,7 @@ import { fitsWhole } from './lineFit';
 import { formatWeight, MAX_WEIGHT, stepWeight, weightStep } from './plan';
 import { holdsFor, type IncreaseHold } from './hurtHold';
 import { isProgressSet } from './setCount';
-import { emptyBarWeight } from './weightBasis';
+import { emptyBarWeight, sledWeight, type Sleds } from './weightBasis';
 import { liftSpoken, liftText } from '@/units/lift';
 
 const EPS = 1e-9;
@@ -28,6 +28,8 @@ export interface HintOpts {
   lighterPct?: number;
   /** At a block change (§2a; planDraft previousRange): the range last time was done under. */
   previousRange?: RepRange;
+  /** The gym's known sled weights, from Start (#1164): a lighter week's drop stops at the lift's sled. */
+  sleds?: Sleds;
 }
 
 /**
@@ -38,15 +40,16 @@ export interface HintOpts {
  */
 export function lighterFor(last: LastWeight | undefined, variantId: string, opts: HintOpts = {}): { weight: number; unit: WeightUnit; W: number } | null {
   if (!last || opts.lighterPct === undefined || exerciseLoad(variantId) !== 'external') return null;
-  const { lighterPct, ...plain } = opts;
+  const { lighterPct, sleds, ...plain } = opts;
   const hint = hintFor(last, variantId, plain);
   if (!('nextWeight' in hint)) return null;
-  // A barbell lift never goes below its empty bar (QA 2 on #1155): at or under the bar, no drop at
-  // all (sets only, nothing eased, as the §2 floor); above it, the drop stops at the bar
-  const bar = emptyBarWeight(variantId, hint.unit);
-  if (bar > 0 && hint.nextWeight <= bar) return null;
+  // A barbell lift never goes below its empty bar (QA 2 on #1155), nor a plate-loaded machine below
+  // its known sled (#1164): at or under it, no drop at all (sets only, nothing eased, as the §2
+  // floor); above it, the drop stops there
+  const floor = Math.max(emptyBarWeight(variantId, hint.unit), sledWeight(variantId, sleds, hint.unit));
+  if (floor > 0 && hint.nextWeight <= floor) return null;
   const weight = lighterWeight(hint.nextWeight, lighterPct, weightStep(hint.unit));
-  return weight === null ? null : { weight: Math.max(weight, bar), unit: hint.unit, W: hint.nextWeight };
+  return weight === null ? null : { weight: Math.max(weight, floor), unit: hint.unit, W: hint.nextWeight };
 }
 const to2 = (n: number) => Math.round(n * 100) / 100;
 
