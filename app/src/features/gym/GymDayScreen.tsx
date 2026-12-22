@@ -4644,8 +4644,8 @@ function MachineCard({
         )}
         <Stepper
           compact
-          minusLabel={`${name} weight down ${spokenWeight(weightStep(draft.unit), draft.unit)}`}
-          plusLabel={`${name} weight up ${spokenWeight(weightStep(draft.unit), draft.unit)}`}
+          minusLabel={`${name} ${load === 'assisted' ? 'help' : 'weight'} down ${spokenWeight(weightStep(draft.unit), draft.unit)}`}
+          plusLabel={`${name} ${load === 'assisted' ? 'help' : 'weight'} up ${spokenWeight(weightStep(draft.unit), draft.unit)}`}
           minusText={`−${weightStepText(draft.unit)}`}
           plusText={`+${weightStepText(draft.unit)}`}
           onMinus={() => onStepWeight(-1)}
@@ -4678,7 +4678,7 @@ function MachineCard({
                   setEditingWeight(false);
                   onWeightFocus?.(null);
                 }}
-                accessibilityLabel={`${name} weight in ${spokenUnit(draft.unit)}`}
+                accessibilityLabel={`${name} ${load === 'assisted' ? 'help' : 'weight'} in ${spokenUnit(draft.unit)}`}
                 value={draft.weightText}
                 onChangeText={(raw) => {
                   const { text, capped } = sanitizeWeightText(raw);
