@@ -16,7 +16,7 @@ import { DRAFT_KEY, loadDraft } from '../draft';
 import { GymDayScreen } from '../GymDayScreen';
 import { NUMBER_PAD_KEY, resetNumberPadCache } from '../numberPad';
 import { NumberPadRow } from '../NumberPadRow';
-import { PAD_KEY, padKey } from '../NumberPadSheet';
+import { PAD_KEY, padKey, padSpoken } from '../NumberPadSheet';
 import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readiness';
 import { SETUP_SEEN_KEY } from '../setupSeen';
 import { GYM_TARGET } from '../ui';
@@ -100,6 +100,16 @@ const legs = () => loadDraft()!.exercises['leg-press'];
 const working = () => legs().sets.flatMap((s, i) => (s.warmup ? [] : [i]));
 const key = (k: string) => fireEvent.press(within(screen.getByTestId('number-pad-panel')).getByTestId(`pad-key-${k}`));
 
+describe('padSpoken (QA 2 on #1159)', () => {
+  it('a trailing point is said "point", never "85." as a sentence end; empty is 0', () => {
+    expect(padSpoken('85.', 'pounds')).toBe('85 point pounds');
+    expect(padSpoken('.', 'pounds')).toBe('0 point pounds');
+    expect(padSpoken('85.5', 'pounds')).toBe('85.5 pounds');
+    expect(padSpoken('', 'pounds')).toBe('0 pounds');
+    expect(padSpoken('12', 'Reps')).toBe('12 Reps');
+  });
+});
+
 describe('padKey', () => {
   it('the first key replaces the value; then keys append; Delete takes one off', () => {
     expect(padKey('weight', '100', '9', true)).toBe('9');
@@ -142,6 +152,7 @@ describe('on the cover', () => {
     await key('del');
     expect(legs().weightText).toBe('12');
     await key('point');
+    expect(screen.getByTestId('number-pad-value').props.accessibilityLabel).toBe('12 point pounds');
     await key('5');
     expect(legs().weightText).toBe('12.5');
     await fireEvent.press(screen.getByTestId('pad-done'));
