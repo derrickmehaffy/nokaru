@@ -70,13 +70,13 @@ class RestCountdownModule : Module() {
     Function("showCard") { endAtMs: Double, title: String, body: String, publicTitle: String, tag: String? ->
       appContext.reactContext?.let { ctx ->
         val spec = SessionCardSpecs.counting(endAtMs.toLong(), System.currentTimeMillis(), title, body, publicTitle, tag)
-        if (spec == null) clearCard(ctx, tag) else post(ctx, spec, RestCountdownSpecs.CHANNEL_NAME)
+        if (spec == null) clearCard(ctx, tag) else post(ctx, spec, SessionCardSpecs.CHANNEL_NAME)
       }
       Unit
     }
 
     Function("showUpNext") { title: String, body: String, publicTitle: String ->
-      appContext.reactContext?.let { post(it, SessionCardSpecs.upNext(title, body, publicTitle), RestCountdownSpecs.CHANNEL_NAME) }
+      appContext.reactContext?.let { post(it, SessionCardSpecs.upNext(title, body, publicTitle), SessionCardSpecs.CHANNEL_NAME) }
       Unit
     }
 
@@ -125,7 +125,12 @@ class RestCountdownModule : Module() {
     // POST_NOTIFICATIONS is asked by the rest-alert flow (notify.ts); never asked here.
     if (!manager.areNotificationsEnabled()) return
     try {
-      NotificationChannels.ensure(context, spec.channelId, channelName)
+      NotificationChannels.ensure(
+        context,
+        spec.channelId,
+        channelName,
+        if (spec.channelDefault) NotificationManagerCompat.IMPORTANCE_DEFAULT else NotificationManagerCompat.IMPORTANCE_LOW,
+      )
       manager.notify(spec.tag, spec.notificationId, NotificationChannels.builder(context, spec).build())
     } catch (_: SecurityException) {
       // Notifications revoked between the check and the post.

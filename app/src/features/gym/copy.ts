@@ -204,6 +204,17 @@ export const copy = {
   'card.upNext': 'Up next',
   'card.public.rest': 'Gym session · resting',
   'card.public': 'Gym session',
+  // A lift's setup at this gym (gym.md "Setup notes", Research 38 item 3)
+  'setupNote.add': 'Add setup note',
+  'setupNote.add.a11y': 'Add a setup note for {machine} at this gym',
+  'setupNote.line.a11y': 'Setup at this gym: {note}. Tap to change.',
+  'setupNote.sheet.title': '{machine} setup',
+  'setupNote.sheet.intro': 'One line for this gym: seat, pins, handles.',
+  'setupNote.sheet.field': 'Setup note for {machine}',
+  'setupNote.sheet.placeholder': 'Seat 4 · pin 7',
+  'setupNote.save': 'Save',
+  'setupNote.clear': 'Clear',
+  'setupNote.error': 'Couldn’t save the note. Try again.',
   'lift.row.later': '{machine} · later',
   'lift.row.a11y': '{machine}, {status}. Tap to open.',
   // added (not in the deck): done or partial with no weight to show (bodyweight, band, or none typed).

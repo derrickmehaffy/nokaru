@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "f7805678-67e3-4374-84f5-26de006b2278",
+  "id": "1808ffa8-8d3d-43eb-abe5-71f82fdf5aaf",
   "prevId": "fadb7805-c3ef-4306-9b89-b092c5c7dd79",
   "tables": {
     "day_offs": {
@@ -853,13 +853,6 @@
         "planWeekNo": {
           "name": "planWeekNo",
           "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "supersets": {
-          "name": "supersets",
-          "type": "text",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
@@ -2349,6 +2342,75 @@
             "documentId"
           ],
           "isUnique": true
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "day_tags": {
+      "name": "day_tags",
+      "columns": {
+        "clientId": {
+          "name": "clientId",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "documentId": {
+          "name": "documentId",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "updatedAt": {
+          "name": "updatedAt",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "deletedAt": {
+          "name": "deletedAt",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "localDate": {
+          "name": "localDate",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "tag": {
+          "name": "tag",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "day_tags_documentId_unique": {
+          "name": "day_tags_documentId_unique",
+          "columns": [
+            "documentId"
+          ],
+          "isUnique": true
+        },
+        "day_tags_localDate_tag_live_unique": {
+          "name": "day_tags_localDate_tag_live_unique",
+          "columns": [
+            "localDate",
+            "tag"
+          ],
+          "isUnique": true,
+          "where": "\"day_tags\".\"deletedAt\" IS NULL"
         }
       },
       "foreignKeys": {},

@@ -523,6 +523,8 @@ describe('meal detail', () => {
     expect(collapsesItems({ items: Array.from({ length: 3 }, () => ({ name: 'x', portion: '', calories: 1, proteinG: 0 })), source: 'photo' })).toBe(false);
     expect(collapsesItems({ items: Array.from({ length: 4 }, () => ({ name: 'x', portion: '', calories: 1, proteinG: 0 })), source: 'recipe' })).toBe(true);
     expect(collapsedLine(4, { calories: null, proteinG: 12.5 })).toBe('4 items · 12.5 g protein');
+    // Spoken with commas, as other labels (QA 2 on #1095)
+    expect(collapsedLine(5, { calories: 500, proteinG: 20 }, true)).toBe('5 items, 500 kcal, 20 g protein');
   });
 
   it(`"Add item" stops at ${MAX_ITEMS} items with a calm note`, async () => {
@@ -532,6 +534,17 @@ describe('meal detail', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Add item' }));
     expect(screen.queryByRole('button', { name: 'Add item' })).toBeNull();
     expect(screen.getByText(`That's the most one meal can hold (${MAX_ITEMS} items).`)).toBeOnTheScreen();
+  });
+
+  it('the move sheet draws outside the scrolled content (QA 2 on #1092)', async () => {
+    const id = await seedMeal({ items: SANDWICH, calories: 620, proteinG: 32 });
+    await openMeal(id);
+    await fireEvent.press(screen.getByTestId('move-item-button'));
+    let node = (await screen.findByTestId('move-item-sheet-panel')).parent;
+    while (node) {
+      expect(node.type).not.toBe('RCTScrollView');
+      node = node.parent;
+    }
   });
 
   it('clearing every item row saves items [] and keeps the totals as hand totals', async () => {

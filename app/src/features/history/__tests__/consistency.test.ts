@@ -11,6 +11,20 @@ const marks = (over: Partial<Record<keyof DayMarks, string[]>> = {}): DayMarks =
   food: new Set(over.food ?? []),
   checkIns: new Set(over.checkIns ?? []),
   dayOffs: new Set(over.dayOffs ?? []),
+  breaks: new Set(over.breaks ?? []),
+});
+
+describe('planned breaks (pauses.md §3c)', () => {
+  it('a break day is a soft "planned break" mark, spoken last, never "missed"', () => {
+    const m = marks({ breaks: ['2026-12-08'], food: ['2026-12-08'] });
+    expect(marksOn('2026-12-08', m)).toEqual(['food', 'break']);
+    expect(dayLabel('2026-12-08', marksOn('2026-12-08', m))).toBe('Tuesday, December 8: food logged, planned break');
+  });
+
+  it("the month's fact line leaves break days out of its counts", () => {
+    const m = marks({ food: ['2026-12-01', '2026-12-02', '2026-12-08'], workouts: ['2026-12-08'], breaks: ['2026-12-08'] });
+    expect(factLine('2026-12', m, () => true)).toBe('December: food logged on 2 days');
+  });
 });
 
 describe('the grid', () => {

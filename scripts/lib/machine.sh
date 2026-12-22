@@ -33,7 +33,8 @@ nokaru_in_ram() {
 nokaru_lock_holders() {
   local ino
   ino="$(stat -L -c %i "$1")" || return 0
-  awk -v ino="$ino" '$2 == "FLOCK" { n = split($6, f, ":"); if (f[n] == ino) print $5 }' /proc/locks 2>/dev/null
+  # NOKARU_PROC_LOCKS: tests only, a stand-in for /proc/locks (an empty one is a pid namespace's view, #1131)
+  awk -v ino="$ino" '$2 == "FLOCK" { n = split($6, f, ":"); if (f[n] == ino) print $5 }' "${NOKARU_PROC_LOCKS:-/proc/locks}" 2>/dev/null
 }
 
 # True when process <pid> has <file> open (same device and inode, by the same stat).
@@ -44,6 +45,21 @@ nokaru_holds_file() {
     [ "$(stat -L -c %d:%i "$fd" 2>/dev/null)" = "$want" ] && return 0
   done
   return 1
+}
+
+# The pids of this user's processes with <file> open (but this one), from /proc/*/fd. A fallback for
+# naming a holder when /proc/locks can't (#1131): in a pid namespace (WSL 2's distros, containers)
+# the kernel leaves out of /proc/locks a flock whose owner has exited, though a descriptor left open
+# still holds it. An open descriptor isn't proof of a lock, so it's only ever a hint.
+nokaru_fd_holders() {
+  local path pattern
+  path="$(readlink -f "$1")" || return 0
+  # One find over every process's descriptors (a stat per descriptor is far too slow on a busy
+  # machine); -lname is a pattern, so the path's own pattern characters are escaped
+  pattern="$(printf '%s' "$path" | sed 's/[][*?\\]/\\&/g')"
+  find /proc/[0-9]*/fd -mindepth 1 -maxdepth 1 -user "$(id -u)" -lname "$pattern" -printf '%h\n' 2>/dev/null |
+    cut -d/ -f3 | sort -un | while read -r pid; do [ "$pid" = "$$" ] || echo "$pid"; done
+  return 0
 }
 
 # nokaru_heavy_lock_path <main checkout> <who>: prints the lock to use, NOKARU_HEAVY_LOCK or
@@ -57,6 +73,19 @@ nokaru_heavy_lock_path() {
     return 1
   fi
   printf '%s\n' "$lock"
+}
+
+# True when <pid> is a child (or later descendant) of this shell: a process it started, such as the
+# find below, inherits its descriptors and so holds the lock file open too.
+nokaru_is_descendant() {
+  local p=$1 stat
+  while [ -n "$p" ] && [ "$p" -gt 1 ]; do
+    stat="$(cat "/proc/$p/stat" 2>/dev/null)" || return 1
+    stat="${stat##*) }"
+    p="$(echo "$stat" | cut -d' ' -f2)"
+    [ "$p" = "$$" ] && return 0
+  done
+  return 1
 }
 
 # True when <pid> is this shell or one of its ancestors.
@@ -111,6 +140,25 @@ nokaru_heavy_lock() {
       for h in "${gone[@]+"${gone[@]}"}"; do
         echo "$who:   held through pid $h, which has exited: a descriptor it left open holds the lock, maybe in your own shell (exec N>lock; flock N), and then this waits on its own caller" >&2
       done
+      # #1131: /proc/locks named no holder (a pid namespace hides one that has exited): name the
+      # processes with the lock open instead, the caller's own shell first among them
+      if [ "${#gone[@]}" -eq 0 ]; then
+        # This script inherited the descriptor itself (a shell's last command is exec'd in its place)
+        if nokaru_holds_file "$$" "$lock"; then
+          echo "$who:   held through a descriptor this script (pid $$) inherited from its caller: whoever took the lock has exited and left it open, maybe in your own shell (exec N>lock; flock N), and then this waits on itself" >&2
+        fi
+        for h in $(nokaru_fd_holders "$lock"); do
+          # This script's own children (the find above, a subshell) inherit the descriptor: not holders.
+          # Most have exited by now (gone, they hold nothing); one still running is skipped by parentage
+          [ -d "/proc/$h" ] || continue
+          nokaru_is_descendant "$h" && continue
+          if nokaru_is_ancestor "$h"; then
+            echo "$who:   held through a descriptor open in pid $h, which ran this: whoever took the lock has exited and left it open, maybe in your own shell (exec N>lock; flock N), and then this waits on its own caller" >&2
+          else
+            echo "$who:   maybe held through a descriptor open in pid $h: $(ps -o args= -p "$h" 2>/dev/null | cut -c1-120 || true)" >&2
+          fi
+        done
+      fi
     fi
   fi
   local wait=()

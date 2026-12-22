@@ -233,5 +233,6 @@ it('S2: BodyImage is the only way a photo is drawn; nothing in body/photos uses 
   // Outside body/photos, nobody else builds a body photo URI
   const users = (d: string): string[] =>
     fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? (e.name === '__tests__' ? [] : users(path.join(d, e.name))) : /\.tsx?$/.test(e.name) && /photoUri\(/.test(fs.readFileSync(path.join(d, e.name), 'utf8')) ? [path.join(d, e.name)] : []));
-  expect(users(path.join(__dirname, '../../..')).map((p) => path.relative(dir, p)).sort()).toEqual(['BodyImage.tsx', 'data.ts']);
+  // + the user's own export, only with "Include progress photos" on (#1028): it copies the kept files into the export zip
+  expect(users(path.join(__dirname, '../../..')).map((p) => path.relative(dir, p)).sort()).toEqual(['../../../export/phoneOnly/sources.ts', 'BodyImage.tsx', 'data.ts']);
 });

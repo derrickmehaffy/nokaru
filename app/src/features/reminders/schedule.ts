@@ -46,6 +46,11 @@ export interface TodayFacts {
   weighed: boolean;
   /** A gym session is in today. */
   trained: boolean;
+  /**
+   * Planned breaks (pauses.md §3c): the phone days inside a live break, within the planning
+   * horizon. Nothing is due on them, so a break is quiet from its first day. Optional: none.
+   */
+  pausedDates?: readonly string[];
 }
 
 export interface PlannedWindow {
@@ -60,6 +65,8 @@ export const KIND_ORDER: readonly PushKind[] = ['checkin', 'evening', 'weighIn',
 
 /** The kinds due in window `w` at `fire` (`offset` 0 is today). */
 function dueAt(prefs: ReminderPrefs, w: WindowKey, fire: number, offset: number, facts: TodayFacts, checkinEnabled: boolean): PushKind[] {
+  // A planned break: nothing asks on its days (pauses.md §3c)
+  if (facts.pausedDates?.includes(phoneDate(fire))) return [];
   const weekday = new Date(fire).getDay();
   const due: PushKind[] = [];
   if (prefs.checkin.on && checkinEnabled && prefs.checkin.window === w && weekday === 1) due.push('checkin');
