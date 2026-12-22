@@ -2,11 +2,12 @@
  * Supersets in a session (supersets.md, #956): pairing adjacent lifts, unpairing, the saved groups
  * pruned to done lifts, a stored draft's groups checked, plan-day groups and a repeat's. Synthetic data.
  */
-import { currentSlot, loadDraft, nextSlotAfter, saveDraft, toSessionInput, toggleSetDone, type GymDraft } from '../draft';
+import { currentSlot, doLater, loadDraft, nextSlotAfter, slotOrder, saveDraft, toSessionInput, toggleSetDone, type GymDraft } from '../draft';
 import { liveQueue } from '../live/snapshot';
 import { liveDraft, T0 } from '../live/testing';
 import { REST_SECONDS } from '../plan';
-import { groupOf, groupRestSec, groupStep, groupsForRepeat, groupsFromPlanDay, liftOrder, pairPartner, pairWithNext, storedGroups, unpair } from '../supersets';
+import { skipForSession } from '../swap';
+import { groupOf, groupRestSec, liftRestSec, groupStep, groupsForRepeat, groupsFromPlanDay, liftOrder, pairPartner, pairWithNext, storedGroups, unpair } from '../supersets';
 
 const rest = () => REST_SECONDS;
 const tickWorking = (d: GymDraft, key: string): GymDraft => {
@@ -160,5 +161,54 @@ describe('the day follows the rounds: Next, the open card, the live queue', () =
     expect(currentSlot(d)).toBe(b);
     const q = liveQueue(d).map((x) => x.slot);
     expect(q.slice(0, 3)).toEqual([b, a, b]);
+  });
+});
+
+describe('Do later and Skip on a grouped lift (supersets.md §4)', () => {
+  const finish = (d: GymDraft, key: string): GymDraft => {
+    const sets = d.exercises[key as never].sets.map((x) => ({ ...x, done: true, doneAt: T0 }));
+    return { ...d, exercises: { ...d.exercises, [key]: { ...d.exercises[key as never], sets } } };
+  };
+
+  it('Do later on either lift moves the pair together, in its order, after the lifts still to do', () => {
+    const d0 = liveDraft();
+    const [a, b, c] = liftOrder(d0);
+    const d = pairWithNext(d0, a!, rest);
+    for (const key of [a!, b!]) {
+      const order = slotOrder(doLater(d, key as never, T0));
+      expect(order.slice(-2)).toEqual([a, b]);
+      expect(order.indexOf(c as never)).toBeLessThan(order.indexOf(a as never));
+    }
+  });
+
+  it('a finished partner stays where it is: only the lift with sets left moves', () => {
+    const d0 = liveDraft();
+    const [a, b] = liftOrder(d0);
+    const d = finish(pairWithNext(d0, a!, rest), a!);
+    const before = slotOrder(d);
+    const order = slotOrder(doLater(d, b as never, T0));
+    expect(order.indexOf(a as never)).toBe(before.indexOf(a as never));
+    expect(order.at(-1)).toBe(b);
+  });
+
+  it('an ungrouped lift moves alone, as before', () => {
+    const d0 = liveDraft();
+    const [a, b, c] = liftOrder(d0);
+    const d = pairWithNext(d0, a!, rest);
+    const order = slotOrder(doLater(d, c as never, T0));
+    expect(order.at(-1)).toBe(c);
+    expect(order.indexOf(a as never) + 1).toBe(order.indexOf(b as never));
+  });
+
+  it('Skip one lift of a pair: its partner runs alone at its own rest', () => {
+    const d0 = liveDraft();
+    const [a, b] = liftOrder(d0);
+    let d = skipForSession(pairWithNext(d0, a!, rest), b as never);
+    const sets = d.exercises[a as never].sets.map((x) => (x.warmup ? { ...x, done: true, doneAt: T0 } : x));
+    d = { ...d, exercises: { ...d.exercises, [a!]: { ...d.exercises[a as never], sets } } };
+    d = tickWorking(d, a!);
+    expect(groupStep(d, a!)).toEqual({ next: a, rest: 'own' });
+    expect(groupRestSec(d, a!)).toBe(liftRestSec(d, a!));
+    expect(nextSlotAfter(d, a as never)).toBe(a);
   });
 });

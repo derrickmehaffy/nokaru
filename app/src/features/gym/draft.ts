@@ -1435,17 +1435,24 @@ export function slotOrder(d: GymDraft): SlotId[] {
 
 /**
  * Do later (brief §3.3, D12): a busy slot moves after the last slot that still has a set
- * to do (to the end when none has), keeping its pick and its sets.
+ * to do (to the end when none has), keeping its pick and its sets. A grouped lift moves with its
+ * group's lifts that still have a set to do, in the day's order (supersets.md §4): a finished
+ * partner stays where it is.
  */
 export function doLater(d: GymDraft, slot: SlotId, now: number = Date.now()): GymDraft {
-  const open = new Set(possibleSlots(d).filter((s) => s !== slot && d.exercises[s].sets.some((x) => !x.done)));
-  const rest = slotOrder(d).filter((s) => s !== slot);
+  const possible = possibleSlots(d);
+  const hasLeft = (s: SlotId) => d.exercises[s].sets.some((x) => !x.done);
+  const group = d.groups?.find((g) => g.lifts.includes(slot));
+  const moving = new Set<SlotId>([slot, ...possible.filter((s) => s !== slot && group?.lifts.includes(s) === true && hasLeft(s))]);
+  const open = new Set(possible.filter((s) => !moving.has(s) && hasLeft(s)));
+  const order = slotOrder(d);
+  const rest = order.filter((s) => !moving.has(s));
   let at = rest.length;
   while (at > 0 && !open.has(rest[at - 1])) at--;
   if (at === 0) at = rest.length;
-  const moved: GymDraft = { ...d, order: [...rest.slice(0, at), slot, ...rest.slice(at)], putOff: { slot, at: now } };
+  const moved: GymDraft = { ...d, order: [...rest.slice(0, at), ...order.filter((s) => moving.has(s)), ...rest.slice(at)], putOff: { slot, at: now } };
   // A slot chosen with Start now that is put off is no longer the one to do now.
-  if (d.startNow?.slot === slot) delete moved.startNow;
+  if (d.startNow && moving.has(d.startNow.slot)) delete moved.startNow;
   return moved;
 }
 
