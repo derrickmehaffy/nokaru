@@ -162,7 +162,7 @@ describe('Progress: weight', () => {
     await logTyped('119.8');
     expect(await screen.findByTestId('weigh-in-saved')).toHaveTextContent(/Saved 119\.8 lb\. Today's weigh-in stays 120\.4 lb, the first one you logged\.$/);
     expect(screen.getByLabelText("Saved 119.8 pounds. Today's weigh-in stays 120.4 pounds, the first one you logged.")).toBeOnTheScreen();
-    expect(screen.getByTestId('weight-hero')).toHaveTextContent('120.4');
+    await waitFor(() => expect(screen.getByTestId('weight-hero')).toHaveTextContent('120.4'));
     expect(screen.getByLabelText(/^Today's weigh-in 120\.4 pounds/)).toBeOnTheScreen();
   });
 
