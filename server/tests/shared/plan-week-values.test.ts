@@ -141,6 +141,12 @@ describe('the empty bar (§2, #1155)', () => {
     }
   });
 
+  it('emptyBarWeight: an id naming an Object.prototype member is an unknown lift, not a throw', () => {
+    for (const id of ['constructor', 'toString', '__proto__', 'hasOwnProperty', 'valueOf']) {
+      expect([emptyBarWeight(id, 'lb'), emptyBarWeight(id, 'kg')]).toEqual([0, 0]);
+    }
+  });
+
   // lb, inc 5, pct 70: W is today's hint without lighterPct, so a session held at W gives W
   const lb = { value: 5, unit: 'lb' as const };
   const at = (W: number) => [set(W, 6, { unit: 'lb' }), set(W, 6, { unit: 'lb' })];

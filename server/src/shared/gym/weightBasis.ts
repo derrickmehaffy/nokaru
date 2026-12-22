@@ -64,9 +64,10 @@ const BAR_NEEDS = EQUIPMENT_DATA.requirements as unknown as Record<string, Reado
 /**
  * The lowest total a lift's weight can be in `unit` (plan-week-values.md §2): the empty bar for a
  * lift that needs a `barbell` and isn't plates-only (a `landmine` lift: the anchor carries part of
- * the bar), else 0. EZ, Smith and trap bars vary by gym: no floor. Unknown ids: 0.
+ * the bar), else 0. EZ, Smith and trap bars vary by gym: no floor. Unknown ids: 0, prototype
+ * names ("constructor", "toString", "__proto__") included: only the table's own keys count.
  */
 export function emptyBarWeight(exerciseId: string | null | undefined, unit: WeightUnit): number {
-  const families = (exerciseId ? BAR_NEEDS[exerciseId] ?? [] : []).map(([family]) => family);
+  const families = (exerciseId && Object.hasOwn(BAR_NEEDS, exerciseId) ? BAR_NEEDS[exerciseId] ?? [] : []).map(([family]) => family);
   return families.includes('barbell') && !families.includes('landmine') ? EMPTY_BAR[unit] : 0;
 }
