@@ -346,6 +346,11 @@ export interface SnapshotInput {
    */
   liftUnit?: boolean;
   /**
+   * The server takes `rate_set` (app-config `liveRateSet`, mcp-voice-control.md §13): `accepts` lists it,
+   * and voice can rate a done working set. Off: not listed, as an older server's strict schema expects.
+   */
+  rateSet?: boolean;
+  /**
    * The server takes `exercises[].group` (app-config `supersets`, supersets.md §4): each grouped
    * lift says its group's number (1-based, in the draft's group order). Off, no `group`, as an older
    * server's strict schema expects.
@@ -504,7 +509,8 @@ export function buildSnapshot(draft: GymDraft, input: SnapshotInput): LiveSnapsh
     restEndsAt: rest,
     queue,
     exercises,
-    ...(voice ? { accepts: APP_ACCEPTS, added: Math.min(LIVE_MAX_ADDED, d.added?.length ?? 0) } : {}),
+    // `rate_set` (mcp-voice-control.md §13) only to a server that takes it: an older one's strict schema refuses it
+    ...(voice ? { accepts: input.rateSet ? [...APP_ACCEPTS!, 'rate_set' as const] : APP_ACCEPTS, added: Math.min(LIVE_MAX_ADDED, d.added?.length ?? 0) } : {}),
     // A custom plan's day (training-plans.md §8, mcp-voice-control.md §2): its lifts are the day's
     // (every entry without `added`), not the built-in slots. Only a plan draft has one, and only an
     // app that saw `trainingPlans` makes plan drafts.

@@ -189,6 +189,24 @@ interface Step {
   finished?: true;
 }
 
+/**
+ * mcp-voice-control.md §13: a rating for the done working set `expectedSet` names. Effort and tag each
+ * replace the set's own value when sent (null clears it; absent keeps it). A stale set is `changed`; a
+ * warm-up or an undone set is `invalid`. Nothing else on the set changes.
+ */
+function applyRateSet(d: GymDraft, c: LiveCommand, ctx: ApplyContext): Step {
+  const at = findLiveSet(d, c.expectedSet!, heldOf(d, ctx));
+  if (!at) return { draft: d, result: refused('changed') };
+  const x = liftOf(d, at.slot);
+  const s = x?.sets[at.row];
+  if (!x || !s || s.warmup || !s.done) return { draft: d, result: refused('invalid') };
+  const { effort: _e, tag: _t, ...base } = s;
+  const effort = c.effort === undefined ? s.effort : (c.effort ?? undefined);
+  const tag = c.tag === undefined ? s.tag : (c.tag ?? undefined);
+  const after: DraftSet = { ...base, ...(effort ? { effort } : {}), ...(tag ? { tag } : {}) };
+  return { draft: withLiftSets(d, at.slot, x.sets.map((p, i) => (i === at.row ? after : p))), result: applied };
+}
+
 function applySetDone(d: GymDraft, c: LiveCommand, ctx: ApplyContext): Step {
   // A set that took its weight from a `set_weight` the phone refused: refused too (§6), so the phone
   // never logs a weight that was never on the card.
@@ -392,6 +410,8 @@ function applyOne(d: GymDraft, raw: unknown, ctx: ApplyContext): Step {
     switch (c.kind) {
       case 'set_done':
         return applySetDone(d, c, ctx);
+      case 'rate_set':
+        return applyRateSet(d, c, ctx);
       case 'undo':
         return applyUndo(d, c);
       case 'skip_lift':

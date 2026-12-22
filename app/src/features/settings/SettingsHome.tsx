@@ -65,6 +65,7 @@ import { Row, Section, SettingsScreen, Sheet } from './ui';
 import { StepsTargetSheet, stepsTargetCopy } from './StepsTargetSheet';
 import { TimeZoneSheet, timeZoneCopy } from './TimeZoneSheet';
 import { deviceTimeZone } from '@/setup/profile';
+import { NumberPadRow } from '@/features/gym/NumberPadRow';
 import { RateSetsRow } from '@/features/gym/RateSetsRow';
 
 const THEMES: { value: ThemePreference; label: string; icon: string }[] = [
@@ -550,6 +551,7 @@ export function SettingsHome({ section }: { section?: SettingsSection } = {}) {
         {exactAlarmSupported() ? <RestAlertsRow /> : null}
         <WorkoutLayoutRow />
         <OnePageRow />
+        <NumberPadRow />
         <WarmupSetsRow />
         <BodyFigureRow />
         <MusicButtonsRow />

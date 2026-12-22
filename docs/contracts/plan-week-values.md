@@ -60,6 +60,23 @@ PlanLift.lighterLoadPct?:     int 50–95 | null   // a lift's own, overriding t
     | 37.5 | 5 | 90 | 32.5 | 3.75 needs 1 step |
     | 4 | 2 | 90 | 2 | 0.4 still needs 1 step |
     | 2 | 2 | 90 | 2 | `W ≤ inc`: no drop |
+  - **The empty bar (#1155):** a barbell lift never drops below the empty Olympic bar, 45 lb or
+    20 kg in the lift's unit. That's a lift whose equipment needs a `barbell` and isn't
+    plates-only (a `landmine` lift has no bar floor); EZ, Smith and trap bars vary by gym, so they
+    have none. Shared: `emptyBarWeight(exerciseId, unit)` gives the bar, or 0 for any other lift.
+    - The drop is `max(lighterWeight(W, pct, inc), bar)`.
+    - When `W ≤ bar` there's no weight drop: the week is sets-only and its sets aren't `eased`,
+      as for the floor above.
+    - `progressionHintFor` takes it as `floor` (the bar, or absent); the app and
+      `get_next_session` both pass it.
+    - **Vectors** (lb, `inc` 5, pct 70; the build PR pins them):
+
+      | lift | `W` | result | why |
+      |---|---|---|---|
+      | barbell | 45 | no drop | `W ≤ bar` |
+      | barbell | 55 | 45 | 35 by the steps, raised to the bar |
+      | barbell | 100 | 70 | above the bar, unchanged |
+      | dumbbell | 55 | 35 | no bar |
   - The sets are reduced as `setsInWeek` §2a step 3 does.
 - **Assisted lifts are left out** (QA 3): their weight is the help, so a smaller number would make
   the week harder. An assisted lift's lighter week is sets-only, as today, and its sets aren't
@@ -151,6 +168,8 @@ PlanLift.lighterLoadPct?:     int 50–95 | null   // a lift's own, overriding t
 - **`progressionHint`:**
   - the existing gym-logic vectors pass unchanged without `lighterPct`;
   - `lighterWeight` against §2's vectors, the floor included;
+  - the empty bar against §2's bar vectors, with `emptyBarWeight` for a barbell, a landmine, an EZ-bar
+    and a dumbbell lift, in lb and kg;
   - on a lighter week, `type: 'lighter'`, never `addWeight`;
   - an assisted lift's lighter week has no weight drop, and `dropsOnLighterWeek` is false for
     assisted, `reps` and `none`;

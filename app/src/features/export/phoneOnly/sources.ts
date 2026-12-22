@@ -39,6 +39,7 @@ export const SETTINGS_KEYS = [
   'checkin.sleepBedtime',
   'checkin.stepsAuto',
   'gym.musicButtons',
+  'gym.numberPad',
   'gym.onePage',
   'gym.tickVibrate',
   'gym.warmupSets',
