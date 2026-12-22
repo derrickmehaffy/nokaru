@@ -3,7 +3,8 @@
  * groups, the empty state, "Add it to {gym}?" and the spoken rows. Rendered on its own.
  */
 import React from 'react';
-import { fireEvent, render, screen, within } from '@testing-library/react-native';
+import { DeviceEventEmitter } from 'react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { PRESETS, type EquipmentProfileValue } from '@nokaru/shared';
 
@@ -232,5 +233,27 @@ describe('planning mode (the plan editor, training-plans.md §7a)', () => {
     await fireEvent.changeText(screen.getByTestId('picker-search'), 'deadlift barbell');
     await fireEvent.press(screen.getByTestId('picker-lift-barbell-deadlift'));
     expect(onPick).toHaveBeenCalledWith('barbell-deadlift');
+  });
+});
+
+describe('the search keyboard (#1178)', () => {
+  const keyboard = async (height: number | null) =>
+    act(() => {
+      if (height === null) DeviceEventEmitter.emit('keyboardDidHide', {});
+      else DeviceEventEmitter.emit('keyboardDidShow', { endCoordinates: { height, screenX: 0, screenY: 840 - height, width: 360 } });
+    });
+
+  it('while it is up, the filters fold to the chosen ones and the list keeps room to scroll above it', async () => {
+    await open();
+    await fireEvent.press(screen.getByTestId('picker-area-legs'));
+    await keyboard(300);
+    expect(screen.queryByTestId('picker-area-all')).toBeNull();
+    expect(screen.getByTestId('picker-area-legs')).toBeTruthy();
+    expect(screen.queryByTestId('picker-equip')).toBeNull();
+    expect(screen.getByTestId('picker-keyboard-room')).toBeTruthy();
+    await keyboard(null);
+    expect(screen.getByTestId('picker-area-all')).toBeTruthy();
+    expect(screen.getByTestId('picker-equip')).toBeTruthy();
+    expect(screen.queryByTestId('picker-keyboard-room')).toBeNull();
   });
 });
