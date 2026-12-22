@@ -66,9 +66,13 @@ Shared schemas: `WarmupSet`, `WarmupTemplateInput`, `WarmupTemplate`.
 - **Per user, not per gym or per plan.** One template per lift, wherever the lift is done.
 - **The web session** may use the route like every per-user type (owner-scoped, under its origin
   and header rules); `warmup-templates` is in its family list.
-- **Weights stay on the phone.** The server stores percentages and reps only. It never turns a `pct`
-  into a weight: rounding to the gym's plates, and the empty bar ([`plan-week-values.md`](plan-week-values.md)
-  §2), are the app's, as for today's warm-ups.
+- **Weights stay on the phone.** The server stores percentages and reps only and never computes a
+  weight. The app applies each set's `pct` to the working weight with today's warm-up snapping
+  (`snapWarmup` in `app/src/features/gym/warmup.ts`): down to the grid (5 lb / 2.5 kg) or to what the
+  gym's plates load, and never below the empty bar or a known sled. There's no new rounding rule.
+- **"Warm-up sets: Off" wins.** With `preferences.warmupSets` `off` ([`preferences.md`](preferences.md)),
+  no warm-up is shown, template or not. Any other client that shows templates (the web, later) follows
+  the same rule. The templates are kept, and apply again once warm-ups are back on.
 - **Account export and deletion:** included through the per-user registry (`per-user.ts`, in
   `PER_USER_UIDS`), like every per-user type ([`export.md`](export.md)).
 - **Logs:** the type is never logged beyond the usual request line; `sets` and `exerciseId` never
