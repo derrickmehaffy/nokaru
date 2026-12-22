@@ -4,6 +4,7 @@ import { userRecipes } from '@/features/recipes/mine/schema';
 import { sleepNights } from '@/features/health/sleep/schema';
 import { bodyMeasurements } from '@/features/progress/body/schema';
 import { keptLifts } from '@/features/gym/keptLiftsSchema';
+import { warmupTemplates } from '@/features/gym/warmupTemplatesSchema';
 import { trainingPlans } from '@/features/gym/trainingPlansSchema';
 import { dayTags } from '@/features/daytags/schema';
 import { pauses } from '@/features/pauses/schema';
@@ -635,6 +636,7 @@ describe('pull', () => {
       training_plans: trainingPlans,
       day_tags: dayTags,
       pauses,
+      warmup_templates: warmupTemplates,
     };
     expect(Object.keys(ENTITY_FIELDS).sort()).toEqual(Object.keys(tables).sort());
     for (const [entity, table] of Object.entries(tables)) {

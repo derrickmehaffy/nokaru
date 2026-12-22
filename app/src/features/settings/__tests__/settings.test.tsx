@@ -209,6 +209,7 @@ function seedEverything(db: Db) {
   db.run(sql`insert into training_plans (clientId, updatedAt, name, source, weeks, days, lighterWeeks, weekSets, active, revision) values ('t1', ${NOW}, 'Example plan', 'scratch', 4, '[]', '[]', '[]', 1, 1)`);
   // Day tags (P15) are this account's too
   db.run(sql`insert into day_tags (clientId, updatedAt, localDate, tag) values ('dt1', ${NOW}, '2026-11-28', 'travel')`);
+  db.run(sql`insert into warmup_templates (clientId, updatedAt, exerciseId, sets) values ('wt1', ${NOW}, 'leg-press', '[{"pct":50,"reps":8}]')`);
   db.run(sql`insert into pauses (clientId, updatedAt, fromDate, toDate) values ('p1', ${NOW}, '2026-03-10', '2026-03-16')`);
   // P10 PR B: a progress photo's row (local only); its file goes with the wipe too
   db.run(sql`insert into body_photos (localDate, pose, file) values ('2026-11-28', 'front', ${'a'.repeat(32) + '.jpg'})`);
