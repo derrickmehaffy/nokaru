@@ -5,7 +5,7 @@
  * planning mode. Plan and day names here are made up.
  */
 import { Stack } from 'expo-router';
-import { fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
+import { fireEvent, renderRouter, screen, waitFor, within } from 'expo-router/testing-library';
 import { PLAN_TEMPLATES, type PlanDay } from '@nokaru/shared';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -21,7 +21,7 @@ import { resetAppConfig, useAppConfig } from '@/features/appConfig/appConfig';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { SheetRoot } from '@/ui/AdaptiveSheet';
 
-import { blankDraft, editableDraft, templateDraft } from '../planEditor';
+import { addLift, blankDraft, editableDraft, setName, templateDraft } from '../planEditor';
 import { usePlanEditor } from '../planEditorStore';
 import { trainingPlans } from '../trainingPlansSchema';
 
@@ -219,5 +219,87 @@ describe('the inner screen', () => {
     await fireEvent.press(screen.getByTestId('plan-edit-day-1-edit'));
     expect(screen.queryByTestId('plan-day-editor')).toBeNull();
     expect(screen.getByTestId('plan-day-name').props.value).toBe(T.plan.days[1]!.name);
+  });
+});
+
+describe('the lift sheet', () => {
+  const withLift = () => setName(addLift(blankDraft('Day A'), 'day-1', 'barbell-deadlift'), 'Example plan');
+  const lift = () => usePlanEditor.getState().draft!.days[0]!.lifts[0]!;
+  const openSheet = async () => {
+    usePlanEditor.getState().open(withLift());
+    await renderRouter(routes, { initialUrl: '/settings/plan-edit-day?key=day-1' });
+    await fireEvent.press(await screen.findByTestId(`plan-day-lift-${lift().key}-edit`));
+    return screen.findByTestId('plan-lift-panel');
+  };
+
+  it('sets, reps, rest, warm-up and progression go into the draft, within the schema', async () => {
+    await openSheet();
+    const before = lift();
+    await fireEvent.press(screen.getByLabelText('More sets'));
+    await fireEvent.press(screen.getByLabelText('Longer rest'));
+    await fireEvent.press(screen.getByTestId('plan-lift-warmup'));
+    await fireEvent.press(screen.getByTestId('plan-lift-progression-none'));
+    expect(lift()).toMatchObject({ sets: before.sets + 1, restSec: before.restSec + 15, warmup: !before.warmup, progression: 'none' });
+    expect(screen.getByTestId('plan-lift-progression-none').props.accessibilityState).toMatchObject({ checked: true });
+    // The low end passing the high end takes the high end with it
+    for (let i = before.repMin; i <= before.repMax; i += 1) await fireEvent.press(screen.getByLabelText('More reps at the low end'));
+    expect(lift().repMin).toBe(lift().repMax);
+    await fireEvent.press(screen.getByTestId('plan-lift-done'));
+    expect(screen.queryByTestId('plan-lift-panel')).toBeNull();
+  });
+
+  it('a start weight on the big number pad, in the user’s unit; cleared again', async () => {
+    await openSheet();
+    expect(screen.getByTestId('plan-lift-unit')).toHaveTextContent('In lb');
+    await fireEvent.press(screen.getByTestId('plan-lift-start'));
+    const pad = await screen.findByTestId('number-pad-panel');
+    await fireEvent.press(within(pad).getByTestId('pad-key-9'));
+    await fireEvent.press(within(pad).getByTestId('pad-key-5'));
+    expect(lift().startWeight).toEqual({ weight: 95, unit: 'lb' });
+    await fireEvent.press(screen.getByTestId('pad-done'));
+    expect(await screen.findByTestId('plan-lift-start')).toHaveTextContent('95 lb');
+    expect(screen.getByTestId('plan-lift-start').props.accessibilityLabel).toBe('Start weight, 95 pounds. Change it');
+    await fireEvent.press(screen.getByTestId('plan-lift-start-clear'));
+    expect(lift().startWeight).toBeNull();
+  });
+
+  it('the note is the user’s text, and an empty one is none', async () => {
+    await openSheet();
+    await fireEvent.changeText(screen.getByTestId('plan-lift-note'), 'Seat on 4');
+    expect(lift().note).toBe('Seat on 4');
+    await fireEvent.changeText(screen.getByTestId('plan-lift-note'), '');
+    expect(lift().note).toBeNull();
+  });
+
+  it('a lift with week-by-week values says these may not apply every week', async () => {
+    const days = structuredClone(T.plan.days) as PlanDay[];
+    usePlanEditor.getState().open(insertPlan({ days }));
+    const first = days[0]!.lifts[0]!;
+    await renderRouter(routes, { initialUrl: `/settings/plan-edit-day?key=${days[0]!.key}` });
+    await fireEvent.press(await screen.findByTestId(`plan-day-lift-${first.key}-edit`));
+    expect(await screen.findByTestId('plan-lift-weekly')).toHaveTextContent(/may not apply every week/);
+  });
+});
+
+describe('QA 2’s #1002 checklist items', () => {
+  it('a save message goes once the draft is edited again', async () => {
+    usePlanEditor.getState().open(insertPlan());
+    await openEditor();
+    await fireEvent.changeText(await screen.findByTestId('plan-edit-name'), 'Renamed plan');
+    db.update(trainingPlans).set({ revision: 3 }).run();
+    await fireEvent.press(screen.getByTestId('plan-edit-save'));
+    expect(screen.getByTestId('plan-edit-problem')).toBeTruthy();
+    await fireEvent.changeText(screen.getByTestId('plan-edit-name'), 'Renamed again');
+    await waitFor(() => expect(screen.queryByTestId('plan-edit-problem')).toBeNull());
+  });
+
+  it('inner screen: removing the day shown beside the days shows the first one', async () => {
+    mockDims.value = { width: 840, height: 840, scale: 2, fontScale: 1 };
+    usePlanEditor.getState().open(templateDraft(T.id)!);
+    await openEditor();
+    await fireEvent.press(await screen.findByTestId('plan-edit-day-1-edit'));
+    await fireEvent.press(screen.getByTestId('plan-edit-day-1-remove'));
+    expect(screen.queryByTestId('plan-day-gone')).toBeNull();
+    expect(screen.getAllByTestId('plan-day-name')[0]!.props.value).toBe(T.plan.days[0]!.name);
   });
 });

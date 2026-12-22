@@ -99,7 +99,13 @@ function EditorBody({ draft }: { draft: EditorDraft }) {
   const close = usePlanEditor((s) => s.close);
   const weekReps = useAppConfig((c) => c.planWeekReps);
   const [selected, setSelected] = useState<string | null>(draft.days[0]?.key ?? null);
-  const [problem, setProblem] = useState<'tooMany' | 'changed' | 'failed' | null>(null);
+  // A save's message is about the draft it tried: shown only while that draft is the open one, so any
+  // later edit (or a reload) clears it (QA 2's #1002 checklist)
+  const [tried, setTried] = useState<{ kind: 'tooMany' | 'changed' | 'failed'; draft: EditorDraft } | null>(null);
+  const problem = tried && tried.draft === draft ? tried.kind : null;
+  const setProblem = (kind: 'tooMany' | 'changed' | 'failed' | null) => setTried(kind ? { kind, draft } : null);
+  // The day shown beside the days (inner screen): the first one when the chosen day was removed
+  const shown = selected !== null && draft.days.some((d) => d.key === selected) ? selected : (draft.days[0]?.key ?? null);
 
   const floor = minWeeks(draft);
   const blocked = issueLine(draft);
@@ -200,7 +206,7 @@ function EditorBody({ draft }: { draft: EditorDraft }) {
       {draft.days.map((day, i) => {
         const most = dayMostSets(draft, day);
         return (
-          <View key={day.key} testID={`plan-edit-day-${i}`} style={[styles.card, { backgroundColor: wide && selected === day.key ? t.surfaceHi : t.surface }]}>
+          <View key={day.key} testID={`plan-edit-day-${i}`} style={[styles.card, { backgroundColor: wide && shown === day.key ? t.surfaceHi : t.surface }]}>
             <Text style={[caption, { color: t.muted }]}>{fmt('plans.day', { n: i + 1 })}</Text>
             <Text accessibilityRole="header" style={[body, { color: t.text, fontFamily: fonts.body600 }]}>
               {day.name}
@@ -234,7 +240,7 @@ function EditorBody({ draft }: { draft: EditorDraft }) {
   return (
     <View style={{ flex: 1 }}>
       <View style={{ flex: 1 }}>
-        <SplitPane listWidth={360} list={list} detail={selected ? <DayEditorBody dayKey={selected} /> : null} />
+        <SplitPane listWidth={360} list={list} detail={shown ? <DayEditorBody dayKey={shown} /> : null} />
       </View>
       <View testID="plan-edit-footer" style={[styles.footer, { backgroundColor: t.surface, borderTopColor: t.border }]}>
         {ownPlanNotice(draft) ? (
