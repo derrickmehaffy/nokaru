@@ -31,6 +31,7 @@ import { Icon } from '@/ui/Icon';
 import { copy, fmt, type CopyKey } from './copy';
 import type { LiftInfo } from './library';
 import { alternativesFor, missingFamilies, PICKER_FAMILIES, pickerList, safetiesGated, withRackSafeties } from './liftPicker';
+import { useSheetKeyboardRoom } from './SetWeightSheet';
 import { GYM_TARGET, GymButton } from './ui';
 
 export interface LiftPickerSheetProps {
@@ -78,6 +79,10 @@ export function LiftPickerSheet({ equipment, hide, gymName, onClose, onPick, ret
   const [asking, setAsking] = useState<{ lift: LiftInfo; rackSafeties: boolean } | null>(null);
   const [safety, setSafety] = useState<{ lift: LiftInfo; step: 'ask' | 'no' } | null>(null);
   const gym = gymName ?? copy['picker.gym.none'];
+  // While the search keyboard is up (#1178): the filters fold to the chosen ones, so the results start
+  // under the search field, and the list keeps room at its end to scroll every result above the keyboard
+  const keyboard = useSheetKeyboardRoom();
+  const typing = keyboard > 0;
 
   const { here, notSetUp } = useMemo(() => pickerList({ equipment, query, area, family, hide }), [equipment, query, area, family, hide]);
   const empty = here.length === 0 && notSetUp.length === 0;
@@ -189,18 +194,22 @@ export function LiftPickerSheet({ equipment, hide, gymName, onClose, onPick, ret
             style={[body, { color: t.text, minHeight: GYM_TARGET, paddingHorizontal: 12, borderRadius: radii.md, backgroundColor: t.surface2 }]}
           />
           <View testID="picker-areas" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-            {(['all', ...BODY_AREAS] as const).map((a) => (
-              <Chip key={a} testID={`picker-area-${a}`} text={copy[areaKey(a)]} on={area === a} onPress={() => setArea(a)} />
-            ))}
+            {(['all', ...BODY_AREAS] as const)
+              .filter((a) => !typing || (a === area && a !== 'all'))
+              .map((a) => (
+                <Chip key={a} testID={`picker-area-${a}`} text={copy[areaKey(a)]} on={area === a} onPress={() => setArea(a)} />
+              ))}
           </View>
-          <Chip
-            testID="picker-equip"
-            text={`${copy['picker.equip']}: ${family === 'any' ? copy['picker.equip.any'] : familyName(family)}`}
-            on={family !== 'any'}
-            expanded={equipOpen}
-            onPress={() => setEquipOpen((o) => !o)}
-          />
-          {equipOpen ? (
+          {typing && family === 'any' ? null : (
+            <Chip
+              testID="picker-equip"
+              text={`${copy['picker.equip']}: ${family === 'any' ? copy['picker.equip.any'] : familyName(family)}`}
+              on={family !== 'any'}
+              expanded={equipOpen}
+              onPress={() => setEquipOpen((o) => !o)}
+            />
+          )}
+          {equipOpen && !typing ? (
             <View testID="picker-families" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
               {(['any', ...PICKER_FAMILIES] as const).map((f) => (
                 <Chip
@@ -241,6 +250,7 @@ export function LiftPickerSheet({ equipment, hide, gymName, onClose, onPick, ret
               {notSetUp.map((l) => row(l, false))}
             </View>
           ) : null}
+          {typing ? <View testID="picker-keyboard-room" style={{ height: keyboard }} /> : null}
         </View>
       )}
     </AdaptiveSheet>
