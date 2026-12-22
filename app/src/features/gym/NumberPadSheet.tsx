@@ -36,7 +36,9 @@ export function padSpoken(value: string, unitWords: string): string {
 export function padKey(kind: PadKind, text: string, key: string, fresh: boolean): string {
   if (key === 'del') return fresh ? '' : text.slice(0, -1);
   if (key === '.' && kind === 'reps') return text;
-  const next = fresh ? (key === '.' ? '0.' : key) : text + key;
+  const base = fresh ? '' : text;
+  // A point on an empty value starts "0." (after Delete as well as on a fresh pad).
+  const next = base === '' && key === '.' ? '0.' : base + key;
   if (kind === 'reps') {
     const n = Number(next);
     return n > MAX_REPS ? text : String(n);
