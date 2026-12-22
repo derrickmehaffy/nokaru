@@ -54,6 +54,7 @@ const PLAN: RunnablePlan = {
   lighterWeeks: [4],
   weekSets: [{ fromWeek: 2, setsDelta: 1 }],
   weekdays: null,
+  lighterLoadPct: null,
   updatedAt: new Date(T0).toISOString(),
 };
 const dayA = (week = 1, beyondPlan = false): DraftPlan => draftPlanOf(PLAN, { day: PLAN.days[0], week, beyondPlan });

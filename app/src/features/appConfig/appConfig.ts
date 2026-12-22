@@ -109,6 +109,8 @@ export const FLAGS = [
   'pastSetChanges',
   /** Planned breaks (pauses.md §1: `pauses`, a literal true): only then the type syncs and the app offers breaks. */
   'pauses',
+  /** Plans carry per-week reps and lighter-week loads (plan-week-values.md §3: `planWeekReps`, a literal true): only then the gym day follows the week's reps. */
+  'planWeekReps',
   /** The profile keeps synced preferences (preferences.md §7: `preferences`, a literal true): only then the app sends and reads them. */
   'preferences',
   /** The server stores the push-up ladder's rung (profile.md `pushupRung`): only then the app syncs it. */
@@ -277,6 +279,8 @@ export const serverHasExportStream = (): boolean => useAppConfig.getState().expo
 export const serverHasBreakWrites = (): boolean => useAppConfig.getState().breakWrites;
 /** Whether the server offers planned breaks (app-config `pauses: true`, #981), as last read. */
 export const serverHasPauses = (): boolean => useAppConfig.getState().pauses;
+/** Whether plans carry per-week reps (app-config `planWeekReps: true`, plan-week-values.md §3), as last read. */
+export const serverHasPlanWeekReps = (): boolean => useAppConfig.getState().planWeekReps;
 /** Whether the server keeps day tags (app-config `dayTags: true`), as last read. */
 export const serverHasDayTags = (): boolean => useAppConfig.getState().dayTags;
 /** Whether the server stores a gym's setup notes (app-config `setupNotes: true`), as last read. */

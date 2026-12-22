@@ -81,6 +81,7 @@ describe('on a plan day', () => {
     lighterWeeks: [],
     weekSets: [],
     weekdays: null,
+    lighterLoadPct: null,
     updatedAt: '2026-12-17T15:00:00.000Z',
   };
   const make = (lasts: Record<string, LastWeight>) =>
