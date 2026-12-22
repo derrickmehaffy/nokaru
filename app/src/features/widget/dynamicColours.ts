@@ -39,8 +39,13 @@ export function meetsAA(r: PaletteRoles): boolean {
   return contrast(r.text, r.surface2) >= AA_TEXT && contrast(r.text, r.surface) >= AA_TEXT && contrast(r.accent, r.surface2) >= AA_NON_TEXT;
 }
 
-/** One theme: the system's roles over the app palette when they pass, else the app palette. */
-const themed = (app: Palette, sys: PaletteRoles | undefined): Palette => (sys && meetsAA(sys) ? { ...app, surface: sys.surface, surface2: sys.surface2, accent: sys.accent, text: sys.text } : app);
+/**
+ * One theme: the system's roles over the app palette when they pass, else the app palette. With the
+ * system's, `muted` (the left-today widget's small label, on the frame) is the system's text too:
+ * the app's muted grey was never checked against a wallpaper's frame (#1022).
+ */
+const themed = (app: Palette, sys: PaletteRoles | undefined): Palette =>
+  sys && meetsAA(sys) ? { ...app, surface: sys.surface, surface2: sys.surface2, accent: sys.accent, text: sys.text, muted: sys.text } : app;
 
 /** The widgets' light and dark palettes from `sys` (the system's, or null), each checked on its own. */
 export function widgetPalettesFrom(sys: SystemPalette | null | undefined): { light: Palette; dark: Palette } {

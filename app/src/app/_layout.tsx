@@ -27,6 +27,7 @@ import { installGymHeartRate } from '@/features/gym/hrRereads';
 import { useAppConfig } from '@/features/appConfig/appConfig';
 import { catchUpGymRekeys } from '@/features/gym/gymToday';
 import { clearStaleRestCountdown } from '@/features/gym/restAlerts';
+import { installLeftTodaySync } from '@/features/widget/leftTodaySync';
 import { installWidgetSync } from '@/features/widget/store';
 import { sweepShareDir } from '@/features/share/shareCard';
 import { sweepPickedCopy } from '@/features/gym/import/pickFile';
@@ -121,6 +122,11 @@ export default function RootLayout() {
   useEffect(() => sweepShareDir(), []);
   // #955: a picked export's cache copy a crash left behind (Security: never kept)
   useEffect(() => sweepPickedCopy(), []);
+  // The "left today" widget's numbers follow meals and the profile from any screen (#951)
+  useEffect(() => {
+    if (!dbReady) return undefined;
+    return installLeftTodaySync(getAppDb());
+  }, [dbReady]);
   // Workouts saved before the band synced get their Health Connect numbers on a later foreground.
   useEffect(() => {
     if (!dbReady) return undefined;
