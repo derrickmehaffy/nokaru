@@ -13,11 +13,11 @@ import { and, isNull, sql } from 'drizzle-orm';
 import Storage from 'expo-sqlite/kv-store';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { emaTrend, type Units } from '@nokaru/shared';
+import { emaTrend, REVIEW_TREND_LEAD_DAYS, type Units } from '@nokaru/shared';
 
 import type { Db } from '@/data/db';
 import { useLive } from '@/data/live';
-import { weighInsSince } from '@/data/queries';
+import { weighInsRaw } from '@/data/queries';
 import { liftName } from '@/features/gym/library';
 import { personalBests } from '@/features/gym/personalBest';
 import { workoutSessions } from '@/features/gym/schema';
@@ -61,9 +61,6 @@ export function clearMonthReviewDismissed(): void {
   }
 }
 
-/** The trend's warm-up before the month: the same 90 days Progress's trend reads. */
-const TREND_LEAD_DAYS = 90;
-
 /** One month's review from the local tables. */
 export function monthReviewOf(db: Db, month: string, today: string, startDate: string | null): MonthReview {
   const { from, to } = monthSpan(month);
@@ -76,7 +73,8 @@ export function monthReviewOf(db: Db, month: string, today: string, startDate: s
   const pbs = personalBests(sessions);
   const dateOf = new Map(sessions.map((s) => [s.clientId, s.localDate]));
   const bests = [...pbs].map(([clientId, ids]) => ({ localDate: dateOf.get(clientId) ?? '', exerciseIds: ids }));
-  const trend = emaTrend(weighInsSince(db, addDays(from, -TREND_LEAD_DAYS), to));
+  // Raw weigh-ins: the shared trend picks each day's (A2), as get_month_review does (#961)
+  const trend = emaTrend(weighInsRaw(db, addDays(from, -REVIEW_TREND_LEAD_DAYS), to));
   return monthReview({
     month,
     moveDays: [...marks.workouts, ...marks.activities],

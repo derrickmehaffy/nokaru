@@ -46,6 +46,12 @@ const VERIFY_ROUTES = new Set(['/api/auth/two-factor/verify-totp', '/api/auth/tw
  * `WEB_NOT_ALLOWED`. `ME_ROUTES_REFUSED` lists the refused ones the guard test knows about: a route
  * that's in neither list fails that test.
  */
+/**
+ * App-only routes outside /api/me, in families otherwise open to the web: refused for a web session by
+ * this middleware (and again by their own controller). gym.md "Imported sessions" (Security on #1042).
+ */
+export const WEB_ROUTES_REFUSED: ReadonlyArray<readonly [string, RegExp]> = [['POST', /^\/api\/workout-sessions\/import\/?$/]];
+
 export const ME_ROUTES_ALLOWED: ReadonlyArray<readonly [string, RegExp]> = [
   ['GET', /^\/api\/me$/],
   ['PATCH', /^\/api\/me\/profile$/],
@@ -419,7 +425,7 @@ export default (_config: unknown, { strapi }: { strapi: Core.Strapi }) => {
     const allowed =
       path.startsWith('/api/me/') || path === '/api/me'
         ? ME_ROUTES_ALLOWED.some(([m, re]) => m === method && re.test(path))
-        : webFamilies().has(familyOf(path));
+        : webFamilies().has(familyOf(path)) && !WEB_ROUTES_REFUSED.some(([m, re]) => m === method && re.test(path));
     if (!allowed) return refuse(ctx, 403, 'WEB_NOT_ALLOWED', 'This is done in the Nokaru app.', false);
     // Handed on as a Bearer: the strategy, two-factor-required and every controller see one session
     ctx.request.headers.authorization = `Bearer ${signed}`;

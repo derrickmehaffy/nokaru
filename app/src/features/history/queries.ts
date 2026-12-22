@@ -3,15 +3,17 @@
  * over a page's meals, plus range reads of days off, weigh-ins, sessions and steps. Never a
  * whole table; every read uses its table's `localDate` index.
  */
-import { and, asc, between, eq, isNull, sql } from 'drizzle-orm';
+import { pauseAddDays, pausedOn } from '@nokaru/shared';
+import { and, asc, between, isNull, sql } from 'drizzle-orm';
 
 import type { Db } from '@/data/db';
-import { dayOffsBetween } from '@/data/queries';
-import { mealEntries, weightEntries } from '@/data/schema';
+import { dayOffsBetween, weighInsSince } from '@/data/queries';
+import { mealEntries } from '@/data/schema';
 import { activitySessions } from '@/features/activity/schema';
 import { checkIns } from '@/features/checkin/schema';
 import { workoutSessions } from '@/features/gym/schema';
 import { dailySteps } from '@/features/health/schema';
+import { livePauses } from '@/features/pauses/data';
 import { waterEntries } from '@/features/water/schema';
 
 export interface MealDayAggregate {
@@ -69,15 +71,9 @@ export function mealDays(db: Db, from: string, to: string): MealDayAggregate[] {
   }));
 }
 
-/** The last live weigh-in of each date in the range (the later `measuredAt` wins, A1). */
+/** Each date's weigh-in in the range, by the shared pick (A2: manual first, then the earliest; #1036). */
 export function weighInsBetween(db: Db, from: string, to: string): Map<string, number> {
-  const rows = db
-    .select({ localDate: weightEntries.localDate, weightKg: weightEntries.weightKg })
-    .from(weightEntries)
-    .where(and(isNull(weightEntries.deletedAt), between(weightEntries.localDate, from, to)))
-    .orderBy(asc(weightEntries.localDate), asc(weightEntries.measuredAt))
-    .all();
-  return new Map(rows.map((r) => [r.localDate, r.weightKg]));
+  return new Map(weighInsSince(db, from, to).map((r) => [r.localDate, r.weightKg]));
 }
 
 /** Dates in the range with a live workout: a gym session or an ad-hoc workout (1.4.0). */
@@ -138,16 +134,9 @@ export function historyRange(db: Db, from: string, to: string): HistoryRange {
   };
 }
 
-/** The live weigh-in rows of one date, newest first (the past day's weigh-in chip). */
+/** The past day's weigh-in chip: that date's weigh-in by the shared pick (A2, #1036), or null. */
 export function weighInOn(db: Db, localDate: string): number | null {
-  const row = db
-    .select({ weightKg: weightEntries.weightKg })
-    .from(weightEntries)
-    .where(and(isNull(weightEntries.deletedAt), eq(weightEntries.localDate, localDate)))
-    .orderBy(sql`${weightEntries.measuredAt} desc`)
-    .limit(1)
-    .get();
-  return row?.weightKg ?? null;
+  return weighInsSince(db, localDate, localDate)[0]?.weightKg ?? null;
 }
 
 /** The marks of a span of days for the consistency calendar (design 2026-12-02): live rows only. */
@@ -161,6 +150,8 @@ export interface DayMarks {
   /** Weekly check-ins, by their Monday (`weekOf`). */
   checkIns: Set<string>;
   dayOffs: Set<string>;
+  /** Days inside a live planned break (pauses.md §3c). Absent: none. */
+  breaks?: Set<string>;
 }
 
 /** Five bounded reads over `from`..`to` (a month), each a distinct list of dates. */
@@ -196,5 +187,14 @@ export function monthMarks(db: Db, from: string, to: string): DayMarks {
         .all(),
     ),
     dayOffs: new Set(dayOffsBetween(db, from, to)),
+    breaks: breakDaysBetween(db, from, to),
   };
+}
+
+/** The days from `from` to `to` inside a live planned break (pauses.md §3c). */
+export function breakDaysBetween(db: Db, from: string, to: string): Set<string> {
+  const breaks = livePauses(db).filter((p) => p.toDate >= from && p.fromDate <= to);
+  const out = new Set<string>();
+  for (let d = from; d <= to; d = pauseAddDays(d, 1)) if (pausedOn(breaks, d)) out.add(d);
+  return out;
 }

@@ -69,6 +69,7 @@ export type EntityName =
   | 'body_measurements'
   | 'kept_lifts'
   | 'training_plans'
+  | 'pauses'
   | 'day_tags';
 
 export interface MealItem {

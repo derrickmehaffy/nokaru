@@ -16,7 +16,7 @@
  * in-flight request (AbortSignal), waits for every running pass to settle, and holds
  * new passes off until the tables have been touched.
  */
-import { serverHasAmountQuestions, serverHasBarcodeLookup, serverHasGpsDistance, serverHasGymPlates, serverHasMyFoods, serverHasReceiptPhoto, serverHasBodyMeasurements, serverHasLiftLibrary, serverHasGymRepeats, serverHasMcpRecipes, serverHasRecipeSource, serverHasSessionEffort, serverHasSetsPrecondition, serverHasSleepNights, serverHasTrainingPlans, serverHasUserRecipes, serverHasDayTags } from '@/features/appConfig/appConfig';
+import { serverHasAmountQuestions, serverHasBarcodeLookup, serverHasGpsDistance, serverHasGymPlates, serverHasMyFoods, serverHasReceiptPhoto, serverHasBodyMeasurements, serverHasLiftLibrary, serverHasGymRepeats, serverHasMcpRecipes, serverHasRecipeSource, serverHasSessionEffort, serverHasSetsPrecondition, serverHasSleepNights, serverHasTrainingPlans, serverHasUserRecipes, serverHasPauses, serverHasDayTags } from '@/features/appConfig/appConfig';
 import { AHEAD_OF_SERVER, NOT_ON_SERVER_STATUSES } from './ahead';
 import { and, eq, getTableColumns, isNull, ne } from 'drizzle-orm';
 
@@ -75,6 +75,7 @@ export const ENTITY_PATHS: Record<EntityName, string> = {
   body_measurements: 'body-measurements',
   kept_lifts: 'kept-lifts',
   training_plans: 'training-plans',
+  pauses: 'pauses',
   day_tags: 'day-tags',
 };
 /**
@@ -97,6 +98,7 @@ export const PULL_ENTITIES: readonly EntityName[] = [
   'body_measurements',
   'kept_lifts',
   'training_plans',
+  'pauses',
   'day_tags',
   'check_ins',
 ];
@@ -119,6 +121,7 @@ export { AHEAD_OF_SERVER } from './ahead';
  *  - `body_measurements`: app-config `bodyMeasurements` (body-measurements.md, P10).
  *  - `kept_lifts`: app-config `liftLibrary` (gym.md "Kept lifts").
  *  - `training_plans`: app-config `trainingPlans` (training-plans.md §7).
+ *  - `pauses`: app-config `pauses` (pauses.md §1, #981).
  *  - `day_tags`: app-config `dayTags` (day-tags.md, P15).
  */
 const ENTITY_FLAGS: Partial<Record<EntityName, () => boolean>> = {
@@ -127,6 +130,7 @@ const ENTITY_FLAGS: Partial<Record<EntityName, () => boolean>> = {
   body_measurements: serverHasBodyMeasurements,
   kept_lifts: serverHasLiftLibrary,
   training_plans: serverHasTrainingPlans,
+  pauses: serverHasPauses,
   day_tags: serverHasDayTags,
 };
 /** The server doesn't announce this entity: no request for it now. */

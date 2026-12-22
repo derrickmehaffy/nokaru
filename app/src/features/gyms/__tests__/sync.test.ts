@@ -85,9 +85,13 @@ describe('gyms sync wiring', () => {
     expect(ENTITY_TABLES.gyms).toBe(gyms);
   });
 
+  // gym.md "Setup notes" (#1007): on the server first; App 1's app PR adds it to ENTITY_FIELDS behind
+  // app-config `setupNotes` and removes it from this list
+  const SERVER_ONLY_GYM_KEYS = ['setupNotes'];
+
   it('ENTITY_FIELDS.gyms is exactly the GymInput keys plus documentId, updatedAt and deletedAt', () => {
     expect([...ENTITY_FIELDS.gyms].sort()).toEqual(
-      [...Object.keys(GymInput.shape), 'documentId', 'updatedAt', 'deletedAt'].sort(),
+      [...Object.keys(GymInput.shape).filter((k) => !SERVER_ONLY_GYM_KEYS.includes(k)), 'documentId', 'updatedAt', 'deletedAt'].sort(),
     );
   });
 
@@ -164,7 +168,7 @@ describe('gyms pull', () => {
     expect(localGyms()).toEqual([]);
     // Every entity gets it the same way, on a server that has them all (user_recipes is pulled only
     // where the server announces userRecipes: #437; sleep_nights where it announces sleepNights: P7)
-    useAppConfig.setState({ userRecipes: true, sleepNights: true, bodyMeasurements: true, liftLibrary: true, trainingPlans: true, dayTags: true });
+    useAppConfig.setState({ userRecipes: true, sleepNights: true, bodyMeasurements: true, liftLibrary: true, trainingPlans: true, pauses: true, dayTags: true });
     await syncAll(db, server.api);
     for (const e of PULL_ENTITIES) expect([e, hasPulled(db, e)]).toEqual([e, true]);
   });

@@ -1,0 +1,519 @@
+{
+  "version": "1.0",
+  "date": "2026-12-20",
+  "source": "docs/contracts/gym.md \"Set effort and tags\" (#950)",
+  "progression": [
+    {
+      "name": "no effort anywhere: today's rule (all at the top: add weight)",
+      "input": {
+        "lastSessionSets": [
+          {
+            "weight": 100,
+            "unit": "lb",
+            "reps": 12,
+            "done": true,
+            "warmup": false
+          },
+          {
+            "weight": 100,
+            "unit": "lb",
+            "reps": 12,
+            "done": true,
+            "warmup": false
+          },
+          {
+            "weight": 100,
+            "unit": "lb",
+            "reps": 12,
+            "done": true,
+            "warmup": false
+          }
+        ],
+        "increment": {
+          "value": 5,
+          "unit": "lb"
+        },
+        "previousTopWeight": null
+      },
+      "expected": {
+        "type": "addWeight",
+        "nextWeight": 105,
+        "unit": "lb",
+        "copyKey": "hint.addWeight"
+      }
+    },
+    {
+      "name": "the last working set hard: same weight",
+      "input": {
+        "lastSessionSets": [
+          {
+            "weight": 100,
+            "unit": "lb",
+            "reps": 12,
+            "done": true,
+            "warmup": false
+          },
+          {
+            "weight": 100,
+            "unit": "lb",
+            "reps": 12,
+            "done": true,
+            "warmup": false
+          },
+          {
+            "weight": 100,
+            "unit": "lb",
+            "reps": 12,
+            "done": true,
+            "warmup": false,
+            "effort": "hard"
+          }
+        ],
+        "increment": {
+          "value": 5,
+          "unit": "lb"
+        },
+        "previousTopWeight": null
+      },
+      "expected": {
+        "type": "hold",
+        "nextWeight": 100,
+        "unit": "lb",
+        "targetReps": 12,
+        "copyKey": "hint.holdHard"
+      }
+    },
+    {
+      "name": "the last working set to failure: same weight",
+      "input": {
+        "lastSessionSets": [
+          {
+            "weight": 100,
+            "unit": "lb",
+            "reps": 12,
+            "done": true,
+            "warmup": false
+          },
+          {
+            "weight": 100,
+            "unit": "lb",
+            "reps": 12,
+            "done": true,
+            "warmup": false
+          },
+          {
+            "weight": 100,
+            "unit": "lb",
+            "reps": 12,
+            "done": true,
+            "warmup": false,
+            "tag": "failure"
+          }
+        ],
+        "increment": {
+          "value": 5,
+          "unit": "lb"
+        },
+        "previousTopWeight": null
+      },
+      "expected": {
+        "type": "hold",
+        "nextWeight": 100,
+        "unit": "lb",
+        "targetReps": 12,
+        "copyKey": "hint.holdHard"
+      }
+    },
+    {
+      "name": "hard earlier, ok last: only the last counts",
+      "input": {
+        "lastSessionSets": [
+          {
+            "weight": 100,
+            "unit": "lb",
+            "reps": 12,
+            "done": true,
+            "warmup": false,
+            "effort": "hard"
+          },
+          {
+            "weight": 100,
+            "unit": "lb",
+            "reps": 12,
+            "done": true,
+            "warmup": false
+          },
+          {
+            "weight": 100,
+            "unit": "lb",
+            "reps": 12,
+            "done": true,
+            "warmup": false,
+            "effort": "ok"
+          }
+        ],
+        "increment": {
+          "value": 5,
+          "unit": "lb"
+        },
+        "previousTopWeight": null
+      },
+      "expected": {
+        "type": "addWeight",
+        "nextWeight": 105,
+        "unit": "lb",
+        "copyKey": "hint.addWeight"
+      }
+    },
+    {
+      "name": "every set easy but under the top: same weight, aim for the top (effort never raises it)",
+      "input": {
+        "lastSessionSets": [
+          {
+            "weight": 100,
+            "unit": "lb",
+            "reps": 12,
+            "done": true,
+            "warmup": false,
+            "effort": "easy"
+          },
+          {
+            "weight": 100,
+            "unit": "lb",
+            "reps": 11,
+            "done": true,
+            "warmup": false,
+            "effort": "easy"
+          },
+          {
+            "weight": 100,
+            "unit": "lb",
+            "reps": 10,
+            "done": true,
+            "warmup": false,
+            "effort": "easy"
+          }
+        ],
+        "increment": {
+          "value": 5,
+          "unit": "lb"
+        },
+        "previousTopWeight": null
+      },
+      "expected": {
+        "type": "hold",
+        "nextWeight": 100,
+        "unit": "lb",
+        "targetReps": 12,
+        "copyKey": "hint.holdWeight"
+      }
+    },
+    {
+      "name": "every set easy at the top: add weight, as today (never faster)",
+      "input": {
+        "lastSessionSets": [
+          {
+            "weight": 100,
+            "unit": "lb",
+            "reps": 12,
+            "done": true,
+            "warmup": false,
+            "effort": "easy"
+          },
+          {
+            "weight": 100,
+            "unit": "lb",
+            "reps": 12,
+            "done": true,
+            "warmup": false,
+            "effort": "easy"
+          },
+          {
+            "weight": 100,
+            "unit": "lb",
+            "reps": 12,
+            "done": true,
+            "warmup": false,
+            "effort": "easy"
+          }
+        ],
+        "increment": {
+          "value": 5,
+          "unit": "lb"
+        },
+        "previousTopWeight": null
+      },
+      "expected": {
+        "type": "addWeight",
+        "nextWeight": 105,
+        "unit": "lb",
+        "copyKey": "hint.addWeight"
+      }
+    },
+    {
+      "name": "a drop set after the last working set is ignored, hard or not",
+      "input": {
+        "lastSessionSets": [
+          {
+            "weight": 100,
+            "unit": "lb",
+            "reps": 12,
+            "done": true,
+            "warmup": false
+          },
+          {
+            "weight": 100,
+            "unit": "lb",
+            "reps": 12,
+            "done": true,
+            "warmup": false
+          },
+          {
+            "weight": 100,
+            "unit": "lb",
+            "reps": 12,
+            "done": true,
+            "warmup": false,
+            "effort": "ok"
+          },
+          {
+            "weight": 60,
+            "unit": "lb",
+            "reps": 8,
+            "done": true,
+            "warmup": false,
+            "tag": "drop",
+            "effort": "hard"
+          }
+        ],
+        "increment": {
+          "value": 5,
+          "unit": "lb"
+        },
+        "previousTopWeight": null
+      },
+      "expected": {
+        "type": "addWeight",
+        "nextWeight": 105,
+        "unit": "lb",
+        "copyKey": "hint.addWeight"
+      }
+    },
+    {
+      "name": "a drop set below the top never makes the move look unfinished",
+      "input": {
+        "lastSessionSets": [
+          {
+            "weight": 100,
+            "unit": "lb",
+            "reps": 12,
+            "done": true,
+            "warmup": false
+          },
+          {
+            "weight": 100,
+            "unit": "lb",
+            "reps": 12,
+            "done": true,
+            "warmup": false
+          },
+          {
+            "weight": 100,
+            "unit": "lb",
+            "reps": 12,
+            "done": true,
+            "warmup": false
+          },
+          {
+            "weight": 60,
+            "unit": "lb",
+            "reps": 6,
+            "done": true,
+            "warmup": false,
+            "tag": "drop"
+          }
+        ],
+        "increment": {
+          "value": 5,
+          "unit": "lb"
+        },
+        "previousTopWeight": null
+      },
+      "expected": {
+        "type": "addWeight",
+        "nextWeight": 105,
+        "unit": "lb",
+        "copyKey": "hint.addWeight"
+      }
+    },
+    {
+      "name": "the last set hard but under the top: same weight as today",
+      "input": {
+        "lastSessionSets": [
+          {
+            "weight": 100,
+            "unit": "lb",
+            "reps": 12,
+            "done": true,
+            "warmup": false
+          },
+          {
+            "weight": 100,
+            "unit": "lb",
+            "reps": 12,
+            "done": true,
+            "warmup": false
+          },
+          {
+            "weight": 100,
+            "unit": "lb",
+            "reps": 10,
+            "done": true,
+            "warmup": false,
+            "effort": "hard"
+          }
+        ],
+        "increment": {
+          "value": 5,
+          "unit": "lb"
+        },
+        "previousTopWeight": null
+      },
+      "expected": {
+        "type": "hold",
+        "nextWeight": 100,
+        "unit": "lb",
+        "targetReps": 12,
+        "copyKey": "hint.holdWeight"
+      }
+    },
+    {
+      "name": "a hard warm-up is ignored",
+      "input": {
+        "lastSessionSets": [
+          {
+            "weight": 45,
+            "unit": "lb",
+            "reps": 10,
+            "done": true,
+            "warmup": true,
+            "effort": "hard"
+          },
+          {
+            "weight": 100,
+            "unit": "lb",
+            "reps": 12,
+            "done": true,
+            "warmup": false
+          },
+          {
+            "weight": 100,
+            "unit": "lb",
+            "reps": 12,
+            "done": true,
+            "warmup": false
+          },
+          {
+            "weight": 100,
+            "unit": "lb",
+            "reps": 12,
+            "done": true,
+            "warmup": false
+          }
+        ],
+        "increment": {
+          "value": 5,
+          "unit": "lb"
+        },
+        "previousTopWeight": null
+      },
+      "expected": {
+        "type": "addWeight",
+        "nextWeight": 105,
+        "unit": "lb",
+        "copyKey": "hint.addWeight"
+      }
+    },
+    {
+      "name": "assisted, all at the top, last hard: the same help",
+      "input": {
+        "lastSessionSets": [
+          {
+            "weight": 100,
+            "unit": "lb",
+            "reps": 12,
+            "done": true,
+            "warmup": false
+          },
+          {
+            "weight": 100,
+            "unit": "lb",
+            "reps": 12,
+            "done": true,
+            "warmup": false
+          },
+          {
+            "weight": 100,
+            "unit": "lb",
+            "reps": 12,
+            "done": true,
+            "warmup": false,
+            "effort": "hard"
+          }
+        ],
+        "increment": {
+          "value": 5,
+          "unit": "lb"
+        },
+        "previousTopWeight": null,
+        "load": "assisted"
+      },
+      "expected": {
+        "type": "hold",
+        "nextWeight": 100,
+        "unit": "lb",
+        "targetReps": 12,
+        "copyKey": "hint.holdHard"
+      }
+    },
+    {
+      "name": "bodyweight, all at 12, last hard: no weight hint changes (harder, as today)",
+      "input": {
+        "lastSessionSets": [
+          {
+            "weight": 100,
+            "unit": "lb",
+            "reps": 12,
+            "done": true,
+            "warmup": false
+          },
+          {
+            "weight": 100,
+            "unit": "lb",
+            "reps": 12,
+            "done": true,
+            "warmup": false
+          },
+          {
+            "weight": 100,
+            "unit": "lb",
+            "reps": 12,
+            "done": true,
+            "warmup": false,
+            "effort": "hard"
+          }
+        ],
+        "increment": {
+          "value": 5,
+          "unit": "lb"
+        },
+        "previousTopWeight": null,
+        "load": "bodyweight"
+      },
+      "expected": {
+        "type": "harder",
+        "copyKey": "hint.harder"
+      }
+    }
+  ]
+}

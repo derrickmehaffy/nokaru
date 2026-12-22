@@ -8,16 +8,19 @@ import { isRefusal, reserve, settle } from '../services/ledger';
 import { applyEstimate } from '../middlewares/meal-estimate';
 import { totalsOf } from '../middlewares/validate-input';
 import { defaultSlot, localDateOf } from '../shared/dates';
-import { DayOffInput, DayTagInput, IsoDateTime, LocalDate, MAX_WATER_ENTRIES_PER_DAY, MealEntryInput, PUSHUP_RUNGS, PushupRungSchema, WaterEntryInput, WeightEntryInput, type MealItem, type PushupRung } from '../shared/schemas';
+import { DayOffInput, DayTagInput, IsoDateTime, LocalDate, MAX_WATER_ENTRIES_PER_DAY, MealEntryInput, PUSHUP_RUNGS, PushupRungSchema, SETUP_NOTE_MAX, SETUP_NOTES_MAX, SetupNote, SetupNotes, WaterEntryInput, WeightEntryInput, type MealItem, type PushupRung } from '../shared/schemas';
 import { allows, connectorOf, effectiveAreas, type Area, type Areas } from './mcp-areas';
 import { MARKED_UIDS, type MarkedUid } from './mcp-marker';
 import { NEUTRAL_DAY_TAGS, type NeutralDayTag } from '../shared/day-tags';
-import { getOwnProfile, getOwned, listOwned, type DayTagAnswer, type MealAnswer, type OwnedWriters, type PushupRungAnswer, type WaterAnswer, type WriteAnswer } from './owned';
-import { acquireLocalLock, sharedLockInTransaction } from './owner-lock';
+import { getOwnProfile, getOwned, listOwned, type DayTagAnswer, type MealAnswer, type OwnedWriters, type PushupRungAnswer, type SetupNoteAnswer, type WaterAnswer, type WriteAnswer } from './owned';
+import { GYM_ROW_LOCK, acquireLocalLock, rowLockKey, sharedLockInTransaction } from './owner-lock';
+import { isLiftId } from '../shared/gym/lift-ids';
 import { withFoodMemory } from './food-memory';
 import type { MemoryFrom } from '../shared/food-memory';
 import { recipeWriters } from './mcp-recipe-write';
+import { breakWriters } from './mcp-breaks';
 import { foodWriters } from './mcp-food-write';
+import { setRecipeListed } from './mcp-recipe-lists';
 
 /**
  * The Claude connector's writes (M7b, docs/contracts/mcp-write.md §4–§6). A write tool gets only
@@ -39,6 +42,7 @@ import { foodWriters } from './mcp-food-write';
 const WEIGHT = 'api::weight-entry.weight-entry';
 const DAY_OFF = 'api::day-off.day-off';
 const DAY_TAG = 'api::day-tag.day-tag';
+const GYM = 'api::gym.gym';
 const MEAL = 'api::meal-entry.meal-entry';
 const WATER = 'api::water-entry.water-entry';
 const CHANGE = 'api::mcp-change.mcp-change';
@@ -67,7 +71,7 @@ const NO_SUCH_MEAL = 'No such meal.';
 export const MAX_DAYS_BACK = 30;
 
 /** The type of each marked uid, as the change log and the app's history name it. */
-export type ChangeType = 'meal' | 'weight' | 'day_off' | 'water' | 'recipe' | 'saved_meal' | 'my_food' | 'day_tag';
+export type ChangeType = 'meal' | 'weight' | 'day_off' | 'water' | 'recipe' | 'saved_meal' | 'my_food' | 'day_tag' | 'pause';
 export const CHANGE_TYPE: Record<MarkedUid, ChangeType> = {
   'api::meal-entry.meal-entry': 'meal',
   'api::weight-entry.weight-entry': 'weight',
@@ -81,6 +85,7 @@ export const CHANGE_TYPE: Record<MarkedUid, ChangeType> = {
   'api::my-food.my-food': 'my_food',
   // day-tags.md §4: listed only with `include=day_tags`
   'api::day-tag.day-tag': 'day_tag',
+  'api::pause.pause': 'pause',
 };
 
 /**
@@ -92,6 +97,13 @@ export const PUSHUP_RUNG_CHANGE = 'pushup_rung' as const;
 /** Writes of the rung and their undo take this lock, per user. */
 export const pushupRungLock = (userId: number) => `mcp-write:pushup_rung:${userId}`;
 
+/**
+ * The change type of a `set_setup_note` row (gym.md "Setup notes"): its `entryDocumentId` is the
+ * gym's, and its snapshot is `{ exerciseId, before, written }` (notes, null for none); undo is
+ * lib/mcp-changes.ts's, under the gym's row lock.
+ */
+export const SETUP_NOTE_CHANGE = 'setup_note' as const;
+
 /** The rung's answer: its step on the ladder (null reads as the wall, step 1). */
 export const rungAnswer = (rung: unknown): { rung: PushupRung | null; step: number; of: number } => {
   const known = PushupRungSchema.safeParse(rung);
@@ -102,6 +114,8 @@ export const rungAnswer = (rung: unknown): { rung: PushupRung | null; step: numb
 export const TOOL_WRITERS = {
   log_weight: { method: 'logWeight', area: 'weights' },
   mark_day_off: { method: 'markDayOff', area: 'days_off' },
+  // mcp-plan-break.md §3: add, end or cancel a planned break (behind BREAK_WRITES_LIVE)
+  plan_break: { method: 'planBreak', area: 'days_off' },
   log_meal: { method: 'logMeal', area: 'meals' },
   update_meal: { method: 'updateMeal', area: 'meals' },
   delete_meal: { method: 'deleteMeal', area: 'meals' },
@@ -112,6 +126,11 @@ export const TOOL_WRITERS = {
   delete_recipe: { method: 'deleteRecipe', area: 'recipes' },
   // profile.md `pushupRung`: the one gym write on the main connector
   set_pushup_rung: { method: 'setPushupRung', area: 'gym' },
+  // #960: the favourites and "Not for me" lists, one recipe at a time
+  set_recipe_favorite: { method: 'setRecipeFavorite', area: 'recipes' },
+  set_recipe_hidden: { method: 'setRecipeHidden', area: 'recipes' },
+  // gym.md "Setup notes": one lift's note on the default gym
+  set_setup_note: { method: 'setSetupNote', area: 'gym' },
   // mcp-food-tools.md §2–§3: usuals (meals) and My foods (foods); log_food needs both (lib/mcp-tool-areas.ts)
   save_usual: { method: 'saveUsual', area: 'meals' },
   update_usual: { method: 'updateUsual', area: 'meals' },
@@ -251,7 +270,7 @@ const notAllowed = () => new ToolError('Not allowed: this connection can’t mak
 const invalid = (what: string) => new ToolError(`That ${what} isn't valid. Nothing was saved.`);
 
 /** The M7b writers (the live gym commands are lib/mcp-live.ts's). */
-type M7Writers = Required<Omit<OwnedWriters, 'logSet' | 'doLater' | 'undoLast' | 'startWorkout' | 'endWorkout' | 'skipLift' | 'setNextWeight' | 'addLift' | 'addPastSet' | 'updatePastSet' | 'removePastSet'>>;
+type M7Writers = Required<Omit<OwnedWriters, 'logSet' | 'doLater' | 'undoLast' | 'startWorkout' | 'endWorkout' | 'skipLift' | 'setNextWeight' | 'addLift' | 'rateSet' | 'addPastSet' | 'updatePastSet' | 'removePastSet' | 'updateFoodProfile' | 'setGoal'>>;
 
 function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: () => Date): M7Writers {
   const must = (area: Area) => {
@@ -263,6 +282,8 @@ function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: (
   return {
     ...recipeWriters(strapi, grant, areas, now),
     ...foodWriters(strapi, grant, areas, now),
+    // mcp-plan-break.md §3
+    ...breakWriters(strapi, grant, areas, now),
     async logWeight(input): Promise<WriteAnswer> {
       must('weights');
       const timezone = await timezoneOf(strapi, grant);
@@ -516,6 +537,11 @@ function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: (
      * user's rung lock. Only the one field; `null` isn't accepted (clearing is the app's). The same
      * rung again writes nothing.
      */
+    setSetupNote,
+
+    setRecipeFavorite: (input) => setRecipeListed(strapi, grant, areas, 'favorite', input?.recipeId, input?.favorite),
+    setRecipeHidden: (input) => setRecipeListed(strapi, grant, areas, 'hidden', input?.recipeId, input?.hidden),
+
     async setPushupRung(input): Promise<PushupRungAnswer> {
       must('gym');
       const parsed = PushupRungSchema.safeParse(input?.rung);
@@ -557,6 +583,61 @@ function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: (
       }
     },
   };
+
+  /**
+   * gym.md "Setup notes": sets (or clears, with null) one lift's note on the default gym, under the
+   * gym's row lock (the app's PUT takes it too), with a change row holding the note before. The
+   * same note again writes nothing.
+   */
+  async function setSetupNote(input: { exerciseId: string; note: string | null }): Promise<SetupNoteAnswer> {
+    if (!allows(areas, 'gym', 'write')) throw notAllowed();
+    const id = typeof input?.exerciseId === 'string' ? input.exerciseId : '';
+    if (!isLiftId(id)) throw new ToolError('That isn’t a lift from the library. Nothing was saved.');
+    let note: string | null = null;
+    if (input.note !== null && input.note !== undefined) {
+      const parsed = SetupNote.safeParse(input.note);
+      if (!parsed.success) throw new ToolError(`A setup note is one plain line of 1 to ${SETUP_NOTE_MAX} characters. Nothing was saved.`);
+      note = parsed.data;
+    }
+    const gym = (await listOwned(strapi, GYM, { userId: grant.userId, areas }, { fields: ['documentId'], where: { isDefault: true }, limit: 1 })).rows[0] as { documentId: string } | undefined;
+    if (!gym) throw new ToolError('The user has no default gym in Nokaru yet. Nothing was saved.', 'not_found');
+    const key = rowLockKey(GYM, GYM_ROW_LOCK, gym.documentId);
+    const release = await acquireLocalLock(key);
+    try {
+      return await strapi.db.transaction(async ({ trx, onCommit, onRollback }: { trx: never; onCommit(cb: () => void): void; onRollback(cb: () => void): void }) => {
+        await sharedLockInTransaction(strapi, trx, key);
+        onCommit(release);
+        onRollback(release);
+        const row = (await getOwned(strapi, GYM, { userId: grant.userId, areas }, gym.documentId, ['documentId', 'setupNotes'])) as { documentId: string; setupNotes?: unknown } | null;
+        if (!row) throw new ToolError('The user has no default gym in Nokaru yet. Nothing was saved.', 'not_found');
+        const stored = SetupNotes.safeParse(row.setupNotes ?? {});
+        const notes: Record<string, string> = stored.success ? { ...stored.data } : {};
+        const before = notes[id] ?? null;
+        if (before === note) return { exerciseId: id, note, status: 'unchanged' as const };
+        if (note === null) delete notes[id];
+        else notes[id] = note;
+        if (Object.keys(notes).length > SETUP_NOTES_MAX) throw new ToolError(`This gym already has ${SETUP_NOTES_MAX} setup notes. Clear one in the app first. Nothing was saved.`);
+        const entry = (await strapi.documents(GYM as never).update({ documentId: gym.documentId, data: { setupNotes: Object.keys(notes).length > 0 ? notes : null } as never })) as unknown as Entry;
+        await strapi.db.query(CHANGE).create({
+          data: {
+            owner: grant.userId,
+            grantId: grant.grantId,
+            tool: 'set_setup_note',
+            type: SETUP_NOTE_CHANGE,
+            entryDocumentId: entry.documentId,
+            entryClientId: null,
+            byClient: grant.clientHost || null,
+            snapshot: { exerciseId: id, before, written: note },
+            entryUpdatedAt: entry.updatedAt,
+          },
+        });
+        return { exerciseId: id, note, status: 'updated' as const };
+      });
+    } catch (error) {
+      release();
+      throw error;
+    }
+  }
 
   /**
    * One of the caller's own live meals, read as the grant reads (owner, tombstones, areas), or the

@@ -16,6 +16,8 @@ import { and, desc, gte, isNull, lte, sql, type SQL } from 'drizzle-orm';
 import type { SQLiteColumn, SQLiteTable } from 'drizzle-orm/sqlite-core';
 import Storage from 'expo-sqlite/kv-store';
 
+import { overlapsPause, pausedOn, type PauseLike } from '@nokaru/shared';
+
 import type { Db } from '@/data/db';
 import { dayOffs, mealEntries, weightEntries } from '@/data/schema';
 import { activitySessions } from '@/features/activity/schema';
@@ -77,6 +79,16 @@ const LOGGED: Logged[] = [
 ];
 
 const live = (l: Logged, ...more: SQL[]) => and(isNull(l.deletedAt), ...(l.extra ? [l.extra] : []), ...more);
+
+/**
+ * Planned breaks (pauses.md §3c): what a break means for the welcome-back card. `during`: today is
+ * inside a break, so no card at all (nothing asks during a break). `after`: a break ended in the gap,
+ * so the card is the calm "Welcome back from your break" one. Null: no break in the gap.
+ */
+export function breakInGap(breaks: readonly PauseLike[], lastLogged: string, today: string): 'during' | 'after' | null {
+  if (pausedOn(breaks, today)) return 'during';
+  return overlapsPause(breaks, minusDays(lastLogged, -1), minusDays(today, 1)) ? 'after' : null;
+}
 
 /** The latest logged day on or before `today`, or null. */
 export function lastLoggedDay(db: Db, today: string): string | null {

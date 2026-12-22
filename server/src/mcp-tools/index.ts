@@ -4,11 +4,15 @@ import { gymTools } from './gym';
 import { gymEditTools } from './gym-edit';
 import { liveGymTools } from './live-gym';
 import { mealWriteTools } from './meals-write';
+import { monthReviewTools } from './month-review';
 import { nutritionTools } from './nutrition';
 import { recipeTools } from './recipes';
 import { waterTools } from './water';
 import { recipeWriteTools } from './recipes-write';
 import { foodTools } from './food-tools';
+import { foodProfileTools } from './food-profile';
+import { goalTools } from './goal';
+import { breakTools } from './breaks';
 import { weightTools } from './weights';
 import { workoutTools } from './workouts';
 
@@ -21,5 +25,5 @@ import { workoutTools } from './workouts';
 export function nokaruTools() {
   // The main connector serves every tool; the live ones carry `connector: 'gym'`, so the gym connector
   // serves them too until its cutoff (mcp-one-connector.md §1, §7)
-  return [...nutritionTools(), ...weightTools(), ...workoutTools(), ...gymTools(), ...dayOffTools(), ...dayTagTools(), ...mealWriteTools(), ...waterTools(), ...recipeTools(), ...recipeWriteTools(), ...foodTools(), ...liveGymTools(), ...gymEditTools()];
+  return [...nutritionTools(), ...weightTools(), ...workoutTools(), ...gymTools(), ...dayOffTools(), ...dayTagTools(), ...mealWriteTools(), ...waterTools(), ...recipeTools(), ...recipeWriteTools(), ...foodTools(), ...foodProfileTools(), ...goalTools(), ...breakTools(), ...liveGymTools(), ...gymEditTools(), ...monthReviewTools()];
 }

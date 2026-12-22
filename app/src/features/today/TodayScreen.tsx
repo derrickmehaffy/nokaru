@@ -391,7 +391,7 @@ export function TodayScreen() {
   const checkInEl = (
     <>
       <CheckInBanner state={checkIn} onOpen={() => router.push('/checkin' as Href)} />
-      {welcomeBack ? <WelcomeBackCard onWeigh={() => setWeighing(true)} onGym={() => router.push('/move' as Href)} onDismiss={welcomeBack.dismiss} /> : null}
+      {welcomeBack ? <WelcomeBackCard onWeigh={() => setWeighing(true)} onGym={() => router.push('/move' as Href)} onDismiss={welcomeBack.dismiss} afterBreak={welcomeBack.afterBreak} /> : null}
       {targetsUpdate && targetsDue ? <TargetsUpdateBanner openRef={targetsBannerRef} onOpen={() => setTargetsSheet(true)} /> : null}
       {/* The server needs a newer app (app-config minVersionCode): calm, never forced */}
       <UpdatePrompt />

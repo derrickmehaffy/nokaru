@@ -116,9 +116,9 @@ the offer would be made.
   nudge.
 
 ### Vectors
-`server/tests/fixtures/checkin/context-tag-vectors.json` (v1.0): 20 `contextTagFor` cases (every
+`server/tests/fixtures/checkin/context-tag-vectors.json` (v1.1): 22 `contextTagFor` cases (every
 boundary: day 0, 27 and 28 after; the window's last day; the check-in day; 3 and 4 complete
-weeks; ties; non-water-shift keys) and 11 `checkInDecision` cases (the hold, and each reason and
+weeks; ties, with the winner listed first and second; non-water-shift keys) and 13 `checkInDecision` cases (the hold, and each reason and
 safety message that wins over it). The server runs them in `tests/shared/context-tag.test.ts`; the
 app runs the same file. `checkin-vectors.json` is unchanged (v1.6).
 
@@ -163,7 +163,8 @@ screen grants no areas, mcp-one-connector.md §2).
 4. **Stored keys only:** answers carry the stored keys, never an inferred label; no tag value in
    logs, crash reports, audit rows (ids only) or change snapshots (`deletedAt` and markers only).
 5. **Writes stay off until Site's reworded privacy line is live.** A code switch, not an env
-   flag: `DAY_TAG_WRITES_LIVE` in `lib/mcp-areas.ts`, `false` in the server PR. While off,
+   flag: `DAY_TAG_WRITES_LIVE` in `lib/mcp-areas.ts`, `false` in the server PR (#941) and `true`
+   since Site's line went live (#938, 2026-12-19). While off,
    `day_tags`' highest level is `read` (a stored `write` reads as `read`, the app shows no write
    option, and `tag_day`/`untag_day` answer `area_off`). A one-line follow-up PR turns it on once
    Site's line is live; tests switch it on in both module copies, as `inProcessLocks` does.

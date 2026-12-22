@@ -244,8 +244,8 @@ call.
 ## 6. App-config and older apps
 
 - `GET /api/app-config` answers **`foodProfile: true`** (literal `true`) on a server with the
-  type **and the feature switched on** (`NOKARU_FOOD_PROFILE`, `server/.env.example`). It stays
-  off until Site's privacy line is live (§8.5); while it's off, the flag is absent and the three
+  type **and the feature switched on** (`FOOD_PROFILE_LIVE`, a code constant in `server/src/lib/food-profile.ts`, never an env flag: owner rule, 2026-12-06). It's
+  **on since 2026-12-20**, when Site's privacy line (#674) went live (§8.5). While it's off, the flag is absent and the three
   endpoints answer 404, as on a server without the type. Without the flag, the app shows no entry
   point and never calls the endpoints. On a self-hosted or
   older server, nothing changes. The pinned app-config tests (notices, admin notices) are updated
@@ -256,6 +256,9 @@ call.
 ## 7. The Claude connector
 
 - **v1: not on the connector at all.** No area includes the type, and no tool reads or writes it.
+- **The connector area is specified in [`mcp-food-profile.md`](mcp-food-profile.md)** (#984):
+  `food_profile`, a health area, with Security's conditions (a)–(f). It stays off until Site's line
+  below is live.
 - **Later (§9):** a new `food_profile` area, outside every preset, ticked on its own.
   - `get_food_profile` at read;
   - `update_food_profile` at write: a partial patch with the same rules as §4 and the mcp-write
@@ -294,15 +297,15 @@ call.
      only), never cached outside the user's own phone, never sent to the model provider in v1.
    - **Deletion:** the type joins `OWNED_UIDS` in `server/src/lib/account-data.ts` and is
      hard-deleted with the account.
-   - **Export: a later item, not part of this build.** There's no server export, and the app has
-     no export yet either (my-foods.md §4). Security ruled that `foodProfile: true` may turn on
-     before it exists, on three conditions:
-     1. no privacy text says the food profile is exported until it is (the line below doesn't);
+   - **Export:** the server-built export ([export.md](export.md), #953) has `json/food-profile.json`,
+     exactly what `GET /api/me/food-profile` answers (null when there's none). That meets the third
+     of Security's three conditions for turning `foodProfile: true` on before an export existed:
+     1. no privacy text says the food profile is exported until it is (Site's export line, live
+        before the app row, is the first that does);
      2. the form shows the user every stored answer, including avoided items, their scope, notes
-        and values the app doesn't know: that's the user's view of what's kept until there's an
-        export;
-     3. the export item, when built, includes the food profile from `GET`, and the export test
-        from §8a moves there.
+        and values the app doesn't know;
+     3. the export includes the food profile from `GET`, and §8a's export test lives in the export
+        tests (export.md §5).
    - **Site privacy page:** this line, under what's stored, **live before the app release that
      shows the form** (as #595 is for #601). Site words it; the facts it must keep are:
 
@@ -317,8 +320,8 @@ call.
 
 ## 8a. Build conditions (Security, on #669)
 
-- **Owner-scoped** and on the account-deletion list (`OWNED_UIDS`), with tests for both. The app's
-  export, and its test, are the later export item (§8.5).
+- **Owner-scoped** and on the account-deletion list (`OWNED_UIDS`), with tests for both. The
+  export, and its test, are the server-built export's (export.md, §8.5).
 - **Every stored answer is shown** on the form's summary (§8.5, condition 2).
 - **Ranking matches on tokens, or escapes any RegExp it builds from an `avoid` item**, so a user's
   text is never a pattern.

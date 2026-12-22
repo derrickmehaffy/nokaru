@@ -5,6 +5,8 @@ export * from './food-memory';
 export * from './food-profile';
 export * from './gym';
 export * from './label';
+export * from './month-review';
+export * from './pauses';
 export * from './portion';
 export * from './recipe-filter';
 export * from './schemas';

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { EquipmentProfile, catalogEntry } from '../shared/gym';
-import { MAX_KEPT_LIFTS } from '../shared/schemas';
+import { MAX_KEPT_LIFTS, SETUP_NOTE_MAX, SetupNotes } from '../shared/schemas';
 import { WeeklyHours } from '../shared/schemas';
 import { PUSHUP_RUNGS } from '../shared/schemas';
 import { READ_SCOPE, TEXT_NOTE, ToolError, WRITE_SCOPE, num, userText, type Ctx } from './common';
@@ -16,7 +16,7 @@ const ActivePlan = z
     beyondPlan: z.boolean(),
     nextDay: z.object({
       userDayName: z.string().nullable(),
-      lifts: z.array(z.object({ exercise: z.string(), sets: z.number(), optionalSets: z.number(), repMin: z.number(), repMax: z.number() })),
+      lifts: z.array(z.object({ exercise: z.string(), sets: z.number(), optionalSets: z.number(), repMin: z.number(), repMax: z.number(), group: z.int().min(1).max(7).nullable().describe('Lifts with the same number are done as a superset (alternating rounds); null when not grouped.') })),
     }),
   })
   .nullable();
@@ -38,6 +38,15 @@ const rungOf = (value: unknown) => {
 };
 const LADDER = PUSHUP_RUNGS.join(' → ');
 
+/** gym.md "Setup notes": re-parsed on read (anything invalid drops the map), each note labelled as user text. */
+const setupNotesOut = (value: unknown): Record<string, string> => {
+  const notes = parsed(SetupNotes, value) as Record<string, string> | null;
+  return Object.fromEntries(Object.entries(notes ?? {}).flatMap(([id, note]) => {
+    const text = userText(note, SETUP_NOTE_MAX);
+    return text === null ? [] : [[id, text]];
+  }));
+};
+
 export const gymTools = () => [
   {
     name: 'get_gym',
@@ -55,6 +64,7 @@ export const gymTools = () => [
           equipment: z.unknown(),
           userNote: z.string().nullable(),
           holidayNote: z.string().nullable(),
+          setupNotes: z.record(z.string(), z.string()).describe('gym.md "Setup notes": per lift id, how the user sets up that machine here. User text.'),
           details: z
             .object({ location: z.string().nullable(), planName: z.string().nullable(), monthlyCost: z.number().nullable(), currency: z.string().nullable(), renewalDate: z.string().nullable() })
             .optional(),
@@ -79,7 +89,7 @@ export const gymTools = () => [
         const at = await planPositionOf(ctx, plan);
         activePlan = { userPlanName: plan.userPlanName, week: at.week, weeks: plan.weeks, beyondPlan: at.beyondPlan, nextDay: { userDayName: userText(at.day.name, 40), lifts: dayLifts(plan, at.day, at.week) } };
       }
-      const fields = ['name', 'hours', 'checkIn', 'equipment', 'notes', 'holidayNotes', ...(args.includeDetails ? ['location', 'planName', 'monthlyCost', 'currency', 'renewalDate'] : [])];
+      const fields = ['name', 'hours', 'checkIn', 'equipment', 'notes', 'holidayNotes', 'setupNotes', ...(args.includeDetails ? ['location', 'planName', 'monthlyCost', 'currency', 'renewalDate'] : [])];
       const page = await ctx.read.list(GYM, { fields, where: { isDefault: true }, limit: 1 });
       const g = page.rows[0];
       if (!g) return { gym: null, keptLifts, activePlan };
@@ -92,6 +102,7 @@ export const gymTools = () => [
           equipment: parsed(EquipmentProfile, g.equipment),
           userNote: userText(g.notes),
           holidayNote: userText(g.holidayNotes),
+          setupNotes: setupNotesOut(g.setupNotes),
           ...(args.includeDetails
             ? { details: { location: userText(g.location, 200), planName: userText(g.planName, 100), monthlyCost: num(g.monthlyCost), currency: (g.currency as string) ?? null, renewalDate: (g.renewalDate as string) ?? null } }
             : {}),
@@ -99,6 +110,20 @@ export const gymTools = () => [
         keptLifts,
         activePlan,
       };
+    },
+  },
+  {
+    name: 'set_setup_note',
+    title: 'Set a lift’s setup note',
+    description: `Sets how the user sets up one lift’s machine at their default gym (\`note\`, one line of at most ${SETUP_NOTE_MAX} characters, such as "Seat 4, pin 7"), or clears it (\`note\`: null). \`exerciseId\` is a library lift id, as in \`get_gym\` or a workout. Only when the user asks for it. The app shows it was changed by Claude, and the user can undo it there. The same note again changes nothing.`,
+    scope: WRITE_SCOPE,
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    inputSchema: z.object({ exerciseId: z.string().max(64), note: z.string().max(200).nullable() }),
+    outputSchema: z.object({ exerciseId: z.string(), note: z.string().nullable(), status: z.enum(['updated', 'unchanged']) }),
+    handler: async (args: { exerciseId: string; note: string | null }, ctx: Ctx) => {
+      const write = ctx.write?.setSetupNote;
+      if (!write) throw new ToolError('Not allowed.', 'not_allowed');
+      return write({ exerciseId: args.exerciseId, note: args.note });
     },
   },
   {

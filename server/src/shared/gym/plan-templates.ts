@@ -43,6 +43,8 @@ export interface PlanTemplate {
     weekdays: number[] | null;
     lighterWeeks: number[];
     weekSets: Array<{ fromWeek: number; setsDelta: number }>;
+    /** plan-week-values.md §2: the lighter-week load, on templates with lighter weeks (Research 39). */
+    lighterLoadPct?: number;
   };
 }
 
@@ -207,11 +209,81 @@ const TREE: ReadonlyArray<[string, Meta]> = [
 
 const BASES = new Map<string, Base>([...ORIGINAL, ...PLAN_TREE_TEMPLATES].map((t) => [t.id, t]));
 
+/**
+ * plan-week-values.md (#1003) with Research 39's defaults (docs/research/library/39):
+ * - every template with lighter weeks drops to 90% on them;
+ * - in the six block plans, the main barbell lifts change reps by block and drop to 85%. Pattern B
+ *   is two blocks: the lift's range +2 reps at each end until the first lighter week (which keeps
+ *   it), then its own range. Pattern C (strength-block-4) is three: 5–8, 4–6, then its own 3–5.
+ * Everything else keeps one range all plan (pattern A). Keyed by lift key; each entry's last block
+ * is the lift's own range.
+ */
+export const TEMPLATE_LIGHTER_LOAD_PCT = 90;
+export const TEMPLATE_MAIN_LIFT_LIGHTER_PCT = 85;
+type Block = [fromWeek: number, repMin: number, repMax: number];
+const TEMPLATE_WEEK_REPS: Readonly<Record<string, Readonly<Record<string, readonly Block[]>>>> = {
+  // B: weeks 1–5 +2, from 6 their own 4–6
+  'full-body-strength-3': {
+    'a-1': [[1, 6, 8], [6, 4, 6]],
+    'a-2': [[1, 6, 8], [6, 4, 6]],
+    'b-1': [[1, 6, 8], [6, 4, 6]],
+    'b-2': [[1, 6, 8], [6, 4, 6]],
+  },
+  // B: weeks 1–5 +2 (deadlift 5–7), from 6 their own
+  'upper-lower-strength-4': {
+    'u1-1': [[1, 6, 8], [6, 4, 6]],
+    'l1-1': [[1, 6, 8], [6, 4, 6]],
+    'u2-1': [[1, 6, 8], [6, 4, 6]],
+    'l2-1': [[1, 5, 7], [6, 3, 5]],
+  },
+  // B: bench and squat 7–10 in weeks 1–6, from 7 their own 5–8
+  'push-pull-legs-6': {
+    'push1-1': [[1, 7, 10], [7, 5, 8]],
+    'legs1-1': [[1, 7, 10], [7, 5, 8]],
+  },
+  // B: bench, overhead press, squat and RDL +2 in weeks 1–6, from 7 their own
+  'upper-lower-ppl-5': {
+    'upper-1': [[1, 7, 10], [7, 5, 8]],
+    'upper-3': [[1, 8, 10], [7, 6, 8]],
+    'lower-1': [[1, 6, 8], [7, 4, 6]],
+    'lower-2': [[1, 8, 10], [7, 6, 8]],
+  },
+  // C: 5–8, 4–6, then their own 3–5 (lighter weeks 4, 8 and 12 keep the block they close)
+  'strength-block-4': {
+    'squat-1': [[1, 5, 8], [5, 4, 6], [9, 3, 5]],
+    'bench-1': [[1, 5, 8], [5, 4, 6], [9, 3, 5]],
+    'deadlift-1': [[1, 5, 8], [5, 4, 6], [9, 3, 5]],
+    'press-1': [[1, 5, 8], [5, 4, 6], [9, 3, 5]],
+  },
+  // B: squat 7–10 and deadlift 6–8 in weeks 1–6, from 7 their own
+  'full-body-advanced-3': {
+    'a-1': [[1, 7, 10], [7, 5, 8]],
+    'b-1': [[1, 6, 8], [7, 4, 6]],
+  },
+};
+
+/** A template's plan with its week values (above); a key that isn't in the plan is a build error. */
+function withWeekValues(id: string, plan: Base['plan']): Base['plan'] {
+  const reps = TEMPLATE_WEEK_REPS[id] ?? {};
+  const keys = new Set(plan.days.flatMap((d) => d.lifts.map((l) => l.key)));
+  for (const key of Object.keys(reps)) if (!keys.has(key)) throw new Error(`plan-templates: ${id} has no lift ${key}`);
+  const days = plan.days.map((d) => ({
+    ...d,
+    lifts: d.lifts.map((l) => {
+      const blocks = reps[l.key];
+      if (!blocks) return l;
+      const repsByWeek: NonNullable<PlanLift['repsByWeek']> = blocks.map(([fromWeek, repMin, repMax]) => ({ fromWeek, repMin, repMax }));
+      return { ...l, repsByWeek, lighterLoadPct: TEMPLATE_MAIN_LIFT_LIGHTER_PCT };
+    }),
+  }));
+  return { ...plan, days, ...(plan.lighterWeeks.length > 0 ? { lighterLoadPct: TEMPLATE_LIGHTER_LOAD_PCT } : {}) };
+}
+
 export const PLAN_TEMPLATES: readonly PlanTemplate[] = Object.freeze(
   TREE.map(([id, meta]) => {
     const base = BASES.get(id);
     if (!base) throw new Error(`plan-templates: no template ${id}`);
-    return { ...base, ...meta };
+    return { ...base, ...meta, plan: withWeekValues(id, base.plan) };
   })
 );
 

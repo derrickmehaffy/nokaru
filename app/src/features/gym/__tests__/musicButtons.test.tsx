@@ -411,7 +411,8 @@ describe('the setting (Settings › Gym)', () => {
     };
     walk(src);
     expect(hits.sort()).toEqual(
-      ['features/gym/GymDayScreen.tsx', 'features/gym/MusicRow.tsx', 'features/gym/musicButtons.ts', 'features/gym/MusicButtonsRow.tsx', 'features/preferences/prefs.ts'].sort(),
+      // + the export's phone-only settings allowlist (#1028): read into the user's own export file only
+      ['features/export/phoneOnly/sources.ts', 'features/gym/GymDayScreen.tsx', 'features/gym/MusicRow.tsx', 'features/gym/musicButtons.ts', 'features/gym/MusicButtonsRow.tsx', 'features/preferences/prefs.ts'].sort(),
     );
   });
 });

@@ -61,6 +61,8 @@ const MODE_LINE: Record<PhotoMode, string> = {
   receipt: 'This photo should show an order receipt. Read the items ordered and estimate them; if it shows no receipt, answer "unknown".',
   // Never used: mode=recipe has its own reader (services/estimator/recipe-photo.ts)
   recipe: 'This photo should show a printed recipe. If it shows no recipe, answer "unknown".',
+  // Never used: mode=package has its own reader (services/estimator/package-photo.ts)
+  package: 'This photo should show a nutrition facts label. If it shows no label, answer "unknown".',
 };
 
 export interface PhotoPromptInput {

@@ -2,12 +2,18 @@ import type { Core } from '@strapi/strapi';
 
 import type { AccessGrant } from '../plugins/end-users-mcp/server/services/tokens';
 import { allows, areaOfUid, connectorOf, effectiveAreas, levelNeededFor, type Area, type Areas, type Connector } from './mcp-areas';
-import { liveReader, type LiveAnswer, type LogSetInput, type SetWeightInput } from './mcp-live';
+import { liveReader, type LiveAnswer, type LogSetInput, type RateSetInput, type SetWeightInput } from './mcp-live';
 import { isPerUser, type PerUserUid } from './per-user';
 import { NEUTRAL_DAY_TAGS, SENSITIVE_DAY_TAGS, type NeutralDayTag, type SyncedDayTag } from '../shared/day-tags';
 import type { RecipeWriters } from './mcp-recipe-write';
+import type { RecipeListAnswer } from './mcp-recipe-lists';
 import type { FoodWriters } from './mcp-food-write';
 import type { PastSetWriters } from './mcp-past-sets';
+import { getFoodProfile } from './food-profile';
+import type { FoodProfile } from '../shared/food-profile';
+import type { FoodProfileWriters } from './mcp-food-profile';
+import type { GoalWriters } from './mcp-goal';
+import type { BreakWriters } from './mcp-breaks';
 export type { PastSetAnswer } from './mcp-past-sets';
 
 /**
@@ -200,10 +206,10 @@ export const PROFILE_PREFERENCES = ['timezone', 'units', 'showBothUnits'];
 
 /**
  * Profile fields a grant with `targets` may read beyond the preferences: what the tools need to
- * compute the targets as the app does (mcp-tools/common.ts `userSetup`), and the water goal (`list_water`'s
- * `goalMl`).
+ * compute the targets as the app does (mcp-tools/common.ts `userSetup`), the water goal (`list_water`'s
+ * `goalMl`), and the start date `get_month_review` counts from (#961: used as a filter, never answered).
  */
-export const PROFILE_TARGET_FIELDS = ['formulaBasis', 'birthDate', 'heightCm', 'startWeightKg', 'goalWeightKg', 'activityLevel', 'calorieTarget', 'proteinTargetG', 'stepsTarget', 'targetsVersion', 'waterGoalMl'];
+export const PROFILE_TARGET_FIELDS = ['formulaBasis', 'birthDate', 'heightCm', 'startWeightKg', 'goalWeightKg', 'activityLevel', 'calorieTarget', 'proteinTargetG', 'stepsTarget', 'targetsVersion', 'waterGoalMl', 'startDate', 'goal', 'maintainWeightKg', 'maintainSince'];
 
 /**
  * Profile fields never on the connector, whatever the grant (profile.md; food-ideas.md, Security's
@@ -226,7 +232,7 @@ const areaOfProfileField = (field: string): Area | null => {
 };
 
 /** The shared library's fields the connector may read (mcp-recipes.md §2): all of a recipe, nothing private. */
-export const LIBRARY_RECIPE_FIELDS: readonly string[] = ['documentId', 'title', 'summary', 'ingredients', 'steps', 'prepMinutes', 'servings', 'caloriesPerServing', 'proteinPerServing', 'tags'];
+export const LIBRARY_RECIPE_FIELDS: readonly string[] = ['documentId', 'title', 'summary', 'ingredients', 'steps', 'prepMinutes', 'servings', 'caloriesPerServing', 'proteinPerServing', 'tags', 'equipment', 'keepsDays', 'freezes'];
 /** At most this many library recipes per read: a guard, well above the library's size. */
 export const MAX_LIBRARY_READ = 2000;
 
@@ -234,7 +240,7 @@ export const MAX_LIBRARY_READ = 2000;
  * The shared recipe library (`api::recipe.recipe`, not per-user): for a grant with `recipes` at
  * read only (mcp-recipes.md §1), and only the listed fields.
  */
-async function readLibrary(strapi: Core.Strapi, reader: Reader, fields: string[], documentId?: string): Promise<Record<string, unknown>[]> {
+export async function readLibrary(strapi: Core.Strapi, reader: Reader, fields: string[], documentId?: string): Promise<Record<string, unknown>[]> {
   if (!allows(reader.areas, 'recipes', 'read')) throw new AreaDenied('recipes');
   if (!Array.isArray(fields) || fields.length === 0 || fields.some((f) => !LIBRARY_RECIPE_FIELDS.includes(f))) throw new Error('owned: not a library recipe field');
   return (await strapi.db.query('api::recipe.recipe').findMany({
@@ -275,6 +281,11 @@ export interface OwnedReaders {
    * connector grant with `gym` at read on the gym wording, else refused.
    */
   liveStatus(): Promise<LiveAnswer>;
+  /**
+   * mcp-food-profile.md §3: the user's own food profile, or null with none (no row is made). Needs
+   * `food_profile` at read; the eating-disorder setting already masked the area (index.ts).
+   */
+  foodProfile(): Promise<FoodProfile | null>;
 }
 
 /** What an MCP write answers (M7b): the entry, and whether it was made now or already existed (a retry). */
@@ -327,12 +338,31 @@ export interface OwnedWriters {
   skipLift?(input: { clientId: string; confirm?: boolean }): Promise<LiveAnswer>;
   setNextWeight?(input: SetWeightInput): Promise<LiveAnswer>;
   addLift?(input: { clientId: string; exerciseId: string }): Promise<LiveAnswer>;
+  rateSet?(input: RateSetInput): Promise<LiveAnswer>;
   /** Past-session set edits (mcp-past-sets.md): one set of one finished session per call. */
   addPastSet?: PastSetWriters['addPastSet'];
   updatePastSet?: PastSetWriters['updatePastSet'];
+  // mcp-food-profile.md §4
+  updateFoodProfile?: FoodProfileWriters['updateFoodProfile'];
+  // mcp-set-goal.md §3
+  setGoal?: GoalWriters['setGoal'];
+  // mcp-plan-break.md §3
+  planBreak?: BreakWriters['planBreak'];
   removePastSet?: PastSetWriters['removePastSet'];
   /** The push-up ladder's surface (profile.md `pushupRung`): one profile field, nothing else. */
   setPushupRung?(input: { rung: string }): Promise<PushupRungAnswer>;
+  /** #960: one recipe in or out of the favourites, or of "Not for me" (the profile's two lists). */
+  setRecipeFavorite?(input: { recipeId: string; favorite: boolean }): Promise<RecipeListAnswer>;
+  setRecipeHidden?(input: { recipeId: string; hidden: boolean }): Promise<RecipeListAnswer>;
+  /** gym.md "Setup notes": one lift's note on the default gym; null clears it. */
+  setSetupNote?(input: { exerciseId: string; note: string | null }): Promise<SetupNoteAnswer>;
+}
+
+/** What `set_setup_note` answers: the lift, the note now stored (null: none), and whether it changed. */
+export interface SetupNoteAnswer {
+  exerciseId: string;
+  note: string | null;
+  status: 'updated' | 'unchanged';
 }
 
 /** What the rung tools answer (profile.md `pushupRung`): the rung (null: not chosen), its step of six. */
@@ -415,5 +445,9 @@ export const ownedReaders =
         return (documentId: string) => hidden.has(documentId);
       },
       liveStatus: liveReader(strapi, grant as AccessGrant),
+      foodProfile: async () => {
+        if (!allows(reader.areas, 'food_profile', 'read')) throw new AreaDenied('food_profile');
+        return getFoodProfile(strapi, grant.userId);
+      },
     } as OwnedReaders);
   };

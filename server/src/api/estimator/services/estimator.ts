@@ -2,6 +2,7 @@ import type { Core } from '@strapi/strapi';
 
 import type { Estimator } from '../../../services/estimator';
 import type { PhotoEstimator } from '../../../services/estimator/photo';
+import type { PackagePhotoEstimator } from '../../../services/estimator/package-photo';
 import type { RecipePhotoEstimator } from '../../../services/estimator/recipe-photo';
 
 /**
@@ -30,10 +31,17 @@ const unconfiguredRecipe: RecipePhotoEstimator = {
   },
 };
 
+const unconfiguredPackage: PackagePhotoEstimator = {
+  async estimate() {
+    return { status: 'failed', error: 'model' };
+  },
+};
+
 export default ({ strapi: _strapi }: { strapi: Core.Strapi }) => {
   let current: Estimator = unconfigured;
   let photo: PhotoEstimator = unconfiguredPhoto;
   let recipe: RecipePhotoEstimator = unconfiguredRecipe;
+  let pack: PackagePhotoEstimator = unconfiguredPackage;
   return {
     get: (): Estimator => current,
     use(estimator: Estimator) {
@@ -47,6 +55,11 @@ export default ({ strapi: _strapi }: { strapi: Core.Strapi }) => {
     getRecipe: (): RecipePhotoEstimator => recipe,
     useRecipe(estimator: RecipePhotoEstimator) {
       recipe = estimator;
+    },
+    /** The package reader (package-photos.md §1). */
+    getPackage: (): PackagePhotoEstimator => pack,
+    usePackage(estimator: PackagePhotoEstimator) {
+      pack = estimator;
     },
   };
 };

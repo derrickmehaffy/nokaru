@@ -104,4 +104,60 @@ class WorkoutTrackingSpecTest {
     assertTrue(spec.onlyAlertOnce)
     assertFalse(Regex("""-?\d+\.\d{4,}""").containsMatchIn(spec.title + spec.body)) // no coordinate-like number
   }
+
+}
+
+class SessionCardSpecTest {
+  private val now = 1_800_000_000_000L
+
+  // The gym session card (Research 38, item 2)
+
+  @Test
+  fun aRestCardTakesRestDonesTagAndIdSoRestDoneReplacesItInPlace() {
+    val spec = SessionCardSpecs.counting(now + 90_000, now, "Chest press · set 2 of 3", "Rest", "Gym session · resting", "rest-id-1")!!
+    assertEquals("rest-id-1", spec.tag)
+    assertEquals(SessionCardSpecs.EXPO_NOTIFY_ID, spec.notificationId)
+    assertEquals(0, spec.notificationId) // expo-notifications posts every notification with id 0
+    assertEquals(90_000L, spec.timeoutAfterMs)
+    assertTrue(spec.chronometerCountDown)
+    assertTrue(spec.promoted)
+  }
+
+  @Test
+  fun withoutATagTheCardUsesOurOwnId() {
+    val spec = SessionCardSpecs.counting(now + 60_000, now, "Warm-up · bike", "5 minutes", "Gym session", null)!!
+    assertNull(spec.tag)
+    assertEquals(RestCountdownSpecs.NOTIFICATION_ID, spec.notificationId)
+  }
+
+  @Test
+  fun theCardIsPrivateWithAPublicVersionThatNamesNoLift() {
+    val spec = SessionCardSpecs.counting(now + 90_000, now, "Chest press · set 2 of 3", "Rest", "Gym session · resting", "t")!!
+    assertEquals(NotificationCompat.VISIBILITY_PRIVATE, spec.visibility)
+    assertEquals("Gym session · resting", spec.publicTitle)
+    assertFalse(spec.publicTitle!!.contains("Chest press"))
+    val next = SessionCardSpecs.upNext("Up next · Chest press · set 3 of 3", "", "Gym session")
+    assertEquals(NotificationCompat.VISIBILITY_PRIVATE, next.visibility)
+    assertEquals("Gym session", next.publicTitle)
+  }
+
+  @Test
+  fun upNextHasNoTimeNoTimeoutAndIsNotPromoted() {
+    val spec = SessionCardSpecs.upNext("Up next · Chest press · set 3 of 3", "", "Gym session")
+    assertFalse(spec.usesChronometer)
+    assertFalse(spec.showWhen)
+    assertEquals(0L, spec.timeoutAfterMs)
+    assertTrue(spec.ongoing)
+    assertFalse(spec.promoted)
+  }
+
+  @Test
+  fun aCardWhoseTimeIsUpBuildsNothing() {
+    assertNull(SessionCardSpecs.counting(now, now, "a", "b", "c", "t"))
+  }
+
+  @Test
+  fun thePromotedExtraIsAndroidsOwnKey() {
+    assertEquals("android.requestPromotedOngoing", NotificationChannels.EXTRA_REQUEST_PROMOTED_ONGOING)
+  }
 }

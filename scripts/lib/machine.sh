@@ -99,7 +99,9 @@ nokaru_heavy_lock() {
       gone+=("$h")
     elif nokaru_holds_file "$h" "$lock"; then
       nokaru_is_ancestor "$h" && return 0
-      held+=("$h: $(ps -o args= -p "$h" 2>/dev/null | cut -c1-120)")
+      # A holder can exit between the listing and here: ps then fails, which must not end the
+      # script under set -e and pipefail (it waits like any other)
+      held+=("$h: $(ps -o args= -p "$h" 2>/dev/null | cut -c1-120 || true)")
     fi
   done
   if ! flock -n "$lock" true; then

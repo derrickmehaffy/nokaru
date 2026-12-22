@@ -1,3 +1,4 @@
+import { foodProfileOn } from './food-profile';
 import { PER_USER_UIDS, type PerUserUid } from './per-user';
 
 /** The live gym types (mcp-live-gym.md §2–§3): owned, transient, not per-user (no sync, no Content API). */
@@ -51,6 +52,13 @@ export const AREAS = {
   day_tags: 'write',
   // day-tags.md §4: the sensitive day tags (new medicine, alcohol): health, read only (Security on #572)
   sensitive_tags: 'read',
+  // mcp-food-profile.md §1 (#984): the food questions' answers, read and one-at-a-time write. A
+  // health area, opt-in, behind FOOD_PROFILE_CONNECTOR; masked to none while the user's
+  // eating-disorder setting is on (index.ts, the registry's areas filter)
+  food_profile: 'write',
+  // mcp-set-goal.md §1 (#1047): set_goal only (none or write). A health area, opt-in, behind
+  // GOAL_CONNECTOR; masked to none while the eating-disorder setting is on (index.ts)
+  goal: 'write',
 } as const satisfies Record<string, Level>;
 export type Area = keyof typeof AREAS;
 
@@ -67,25 +75,67 @@ const CONNECTOR_AREAS: Record<Connector, Partial<Record<Area, Level>>> = { main:
 /** The connector a grant is for: its stored key, and the main one for anything else (every grant from before). */
 export const connectorOf = (value: unknown): Connector => (value === 'gym' ? 'gym' : 'main');
 /**
- * day-tags.md §4, Security's condition 5: Claude's day-tag writes stay off until Site's reworded
- * privacy line is live. A code switch, never an env flag: a one-line PR turns it on. While off,
+ * day-tags.md §4, Security's condition 5: Claude's day-tag writes stayed off until Site's reworded
+ * privacy line was live (#938, 2026-12-19); on since. A code switch, never an env flag. When off,
  * `day_tags` tops out at `read` (a stored `write` reads as `read`, and the app offers no write).
  */
-export const DAY_TAG_WRITES_LIVE = false;
+export const DAY_TAG_WRITES_LIVE = true;
 let dayTagWrites: boolean = DAY_TAG_WRITES_LIVE;
 /** Tests only: switch the day-tag writes on in this module copy (tests/helpers/day-tag-writes.ts does both copies). */
 export const setDayTagWrites = (on: boolean): void => {
   dayTagWrites = on;
 };
 
+/**
+ * mcp-food-profile.md §1: Claude's food-profile area. On since Site's privacy line went live (#1076,
+ * 2026-12-20) after the build's review (#1077). A code switch, never an env flag. Off (or with the
+ * food profile itself off), `food_profile` is offered nowhere and a stored level reads as `none`.
+ */
+export const FOOD_PROFILE_CONNECTOR = true;
+let foodProfileConnector: boolean = FOOD_PROFILE_CONNECTOR;
+/** Tests only: switch the food-profile area on in this module copy (tests/helpers/food-profile-connector.ts does both copies). */
+export const setFoodProfileConnector = (on: boolean): void => {
+  foodProfileConnector = on;
+};
+export const foodProfileConnectorOn = (): boolean => foodProfileConnector && foodProfileOn();
+
+/**
+ * mcp-set-goal.md §1 (Security on #1090): Claude's weight-goal area. On since Site's privacy line
+ * went live (#1093, 2026-12-20) after the build's review (#1091). A code switch, never an env flag.
+ * Off, `goal` is offered nowhere and a stored level reads as `none`.
+ */
+export const GOAL_CONNECTOR = true;
+let goalConnector: boolean = GOAL_CONNECTOR;
+/** Tests only: switch the goal area on in this module copy (tests/helpers/goal-connector.ts does both copies). */
+export const setGoalConnector = (on: boolean): void => {
+  goalConnector = on;
+};
+export const goalConnectorOn = (): boolean => goalConnector;
+
+/**
+ * mcp-plan-break.md §1 (Security on #1104): Claude's break writes (`plan_break`), on since 2026-12-20,
+ * once Site's privacy line said Claude can add, end or cancel a planned break (#1106). A code switch,
+ * never an env flag. Off, `plan_break` isn't listed and a call gets the area-off answer;
+ * `list_breaks` works.
+ */
+export const BREAK_WRITES_LIVE = true;
+let breakWrites: boolean = BREAK_WRITES_LIVE;
+/** Tests only: switch break writes on in this module copy (tests/helpers/break-writes.ts does both copies). */
+export const setBreakWrites = (on: boolean): void => {
+  breakWrites = on;
+};
+export const breakWritesOn = (): boolean => breakWrites;
+
 /** An area's highest level on a connector, or null when the connector never offers it. */
 export const highestOn = (connector: Connector, area: Area): Level | null => {
+  if (area === 'food_profile' && !foodProfileConnectorOn()) return null;
+  if (area === 'goal' && !goalConnectorOn()) return null;
   const highest = CONNECTOR_AREAS[connector][area] ?? null;
   return area === 'day_tags' && highest === 'write' && !dayTagWrites ? 'read' : highest;
 };
 
 /** Health-sensitive areas: `none` by default and never in a preset (mcp-one-connector.md §3). */
-export const HEALTH_AREAS: readonly Area[] = ['health_connect', 'hurt_reports', 'body', 'day_tags', 'sensitive_tags'];
+export const HEALTH_AREAS: readonly Area[] = ['health_connect', 'hurt_reports', 'body', 'day_tags', 'sensitive_tags', 'food_profile', 'goal'];
 
 /**
  * The area of every per-user type. A type with no entry is `none` for every grant (an unmapped type
@@ -121,6 +171,8 @@ export const UID_AREA: Partial<Record<GatedUid, Area>> = {
   // day-tags.md §4: readable with day_tags **or** sensitive_tags; lib/owned.ts filters each row's
   // key to the areas the grant reads (readableDayTags)
   'api::day-tag.day-tag': 'day_tags',
+  // pauses.md §4: planned breaks read with days off (dates only, not a health area)
+  'api::pause.pause': 'days_off',
 };
 
 export type Areas = Partial<Record<Area, Level>>;
@@ -143,7 +195,7 @@ const isLevel = (value: unknown): value is Level => typeof value === 'string' &&
  * foods (security, on #273), body measurements (body-measurements.md §3), and recipes (security on
  * #598: find_recipes).
  */
-export const NOT_IN_LEGACY: readonly Area[] = ['water', 'checkins', 'foods', 'body', 'recipes', 'day_tags', 'sensitive_tags'];
+export const NOT_IN_LEGACY: readonly Area[] = ['water', 'checkins', 'foods', 'body', 'recipes', 'day_tags', 'sensitive_tags', 'food_profile', 'goal'];
 
 /**
  * The legacy grant (from before areas, or consented on the read-only screen): every non-health
@@ -215,7 +267,7 @@ export type ChangePlan =
  * #858): a shipped app's "Read only" preset raises every area the server lists, so these are listed
  * (and changeable) only for a request with `?include=<area>`, and no preset ever raises them.
  */
-export const OPT_IN_AREAS: readonly Area[] = ['foods'];
+export const OPT_IN_AREAS: readonly Area[] = ['foods', 'food_profile', 'goal'];
 
 /** The presets the app offers (mcp-one-connector.md §3). They never touch a health area. */
 export const PRESETS = ['read_only', 'read_write_all'] as const;
@@ -346,6 +398,22 @@ export const AREA_TABLE: ReadonlyArray<{ id: Area; label: string; readLine: stri
   // day-tags.md §4 (Security, 2026-12-19): both tag areas are health areas, each its own switch
   { id: 'day_tags', label: 'Day tags', readLine: 'See your day tags, like travel or a short night.', writeLine: 'Tag or untag a day for you (not medicine or alcohol).', health: true },
   { id: 'sensitive_tags', label: 'Medicine and alcohol tags', readLine: 'See your New medicine and Alcohol day tags.', writeLine: null, health: true },
+  // mcp-food-profile.md §1: opt-in (`?include=food_profile`), a health area
+  {
+    id: 'food_profile',
+    label: 'Food preferences',
+    readLine: 'See your food questions’ answers (cuisines, foods you like or avoid, textures, spice, cooking time and equipment, your note).',
+    writeLine: 'Update your food questions’ answers, one at a time. Changing an answer you already gave asks you first.',
+    health: true,
+  },
+  // mcp-set-goal.md §1: opt-in (`?include=goal`), a health area, write only
+  {
+    id: 'goal',
+    label: 'Weight goal',
+    readLine: 'Switch between losing and keeping your weight steady, and set your goal weight. Claude asks you first every time.',
+    writeLine: 'Switch between losing and keeping your weight steady, and set your goal weight. Claude asks you first every time.',
+    health: true,
+  },
 ];
 
 /** Whether the app has a toggle for an area on a connector: the area table's rows on the main one. */

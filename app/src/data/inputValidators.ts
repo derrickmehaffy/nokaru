@@ -37,6 +37,8 @@ import {
   activityIssues,
   DayOffInput,
   DayTagInput,
+  PauseFields,
+  PauseInput,
   EquipmentProfile,
   GymInput,
   MealEntryInput,
@@ -207,6 +209,12 @@ const TrainingPlanCreate = TrainingPlanFieldsSchema.extend({ source: z.literal('
     for (const issue of planIssues(plan)) ctx.addIssue({ code: 'custom', path: issue.path, message: issue.message });
   });
 const TrainingPlanUpdate = z.object({ active: z.boolean() }).strict();
+/**
+ * Planned breaks (pauses.md §1): the shared shape and length rule; the date-relative rules (14 back,
+ * 365 ahead, no overlap, 5 open) are pauses/data.ts's before enqueue, and the server's.
+ */
+const PauseCreate = PauseInput;
+const PauseUpdate = PauseFields.omit({ clientId: true }).partial().strict();
 
 export const INPUT_SCHEMAS: Record<PushEntity, { create: z.ZodType; update: z.ZodType }> = {
   meal_entries: { create: MealCreate, update: updateOf(MealCreate).extend({ correction: Correction.nullable().optional() }).strict() },
@@ -226,6 +234,7 @@ export const INPUT_SCHEMAS: Record<PushEntity, { create: z.ZodType; update: z.Zo
   kept_lifts: { create: KeptLiftCreate, update: KeptLiftUpdate },
   training_plans: { create: TrainingPlanCreate, update: TrainingPlanUpdate },
   day_tags: { create: DayTagCreate, update: DayTagUpdate },
+  pauses: { create: PauseCreate, update: PauseUpdate },
 };
 
 /** Registered by default for every entity (outbox.ts). Returns zod issues, or null when valid. */

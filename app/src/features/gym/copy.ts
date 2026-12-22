@@ -192,6 +192,12 @@ export const copy = {
   'lift.row.done': '{machine} · {n} of {sets} · {weight}',
   'lift.row.partial': '{machine} · {n} of {sets} · {weight}',
   'lift.row.current': '{machine} · set {n} of {sets}',
+  // The session card (Research 38, item 2; PM 2026-12-19): the lock and cover screens' one notification
+  'card.warmup': '{machine} · warm-up',
+  'card.rest': 'Rest',
+  'card.upNext': 'Up next',
+  'card.public.rest': 'Gym session · resting',
+  'card.public': 'Gym session',
   'lift.row.later': '{machine} · later',
   'lift.row.a11y': '{machine}, {status}. Tap to open.',
   // added (not in the deck): done or partial with no weight to show (bodyweight, band, or none typed).
@@ -258,6 +264,8 @@ export const copy = {
   'hint.addWeight': 'Next time: try {nextWeight}',
   'hint.repsTo15': 'Next time: same weight, aim for {reps} reps',
   'hint.holdWeight': 'Next time: same weight, aim for {reps} on every set',
+  // #950 (Server's shared rule; App 1 owns the words): the last working set felt hard or went to failure
+  'hint.holdHard': 'Same weight: last set felt hard',
   'hint.backOff': 'Next time: back to {prevWeight}. Build up again from there.',
   'hint.none': 'Next time: same weight, see how it feels',
   // Progression by load (shared #75; copy deck "By load"). Assisted: the weight is help.

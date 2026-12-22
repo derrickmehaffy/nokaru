@@ -143,6 +143,12 @@ class WidgetLinkModule : Module() {
       }
     }
 
+    // The system's dynamic colours for the widgets (#1020), or null below Android 12 (SystemPalette)
+    Function("systemPalette") {
+      val context = appContext.reactContext?.applicationContext ?: return@Function null
+      SystemPalette.read(context)
+    }
+
     OnNewIntent { intent ->
       // launchActivity(): the activity may not be React Native's current one yet (not resumed)
       val activity = launchActivity()

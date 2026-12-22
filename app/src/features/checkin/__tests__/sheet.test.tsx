@@ -27,6 +27,7 @@ import { resetSyncRuntime } from '@/data/sync';
 import { checkinCopy } from '@/features/checkin/copy';
 import { setDayTag } from '@/features/daytags/data';
 import { clearPeriodDays, setPeriod } from '@/features/daytags/periodStore';
+import { pauses } from '@/features/pauses/schema';
 import { flushProfileNow } from '@/features/checkin/profileSync';
 import { logWater } from '@/features/water/data';
 import { resetWaterSettingsForTests } from '@/features/water/settings';
@@ -603,6 +604,65 @@ describe('the adaptive offer', () => {
     await openSheet();
     expect(screen.getByTestId('card-offer')).toBeOnTheScreen();
     expect(screen.queryByTestId('checkin-at-goal')).toBeNull();
+  });
+
+  it('with the eating-disorder setting on, a slow week offers nothing and says so calmly, with no eat-less wording (#1049)', async () => {
+    useProfile.setState({ profile: { ...SAM, eatingDisorderSafe: true } });
+    seedWeeks({ kgPerWeek: 0.1 });
+    await openSheet();
+    expect(screen.queryByTestId('card-offer')).toBeNull();
+    expect(screen.getByTestId('checkin-ed-held')).toHaveTextContent(checkinCopy['offer.edSafe']);
+    expect(screen.queryByText(/less a day|eat less|eating less/i)).toBeNull();
+    const week = buildCheckInWeek(db, { today: MONDAY, profile: useProfile.getState().profile });
+    expect(week?.inputs.decision.eatingDisorderSafe).toBe(true);
+    expect(week?.decision).toMatchObject({ offer: null, noOfferReason: 'noOptionLeft' });
+    expect(week?.edHeld).toBe(true);
+  });
+
+  it('with the setting on, a fast-loss week still shows the fast-loss safety card (#1049, Security)', async () => {
+    useProfile.setState({ profile: { ...SAM, eatingDisorderSafe: true } });
+    seedWeeks({ kgPerWeek: 1.2 });
+    await openSheet();
+    expect(screen.getByTestId('card-safety-fast')).toBeOnTheScreen();
+    expect(buildCheckInWeek(db, { today: MONDAY, profile: useProfile.getState().profile })?.decision.messages.map((m) => m.key)).toContain('safety.fast');
+  });
+
+  it('maintain mode passes the setting to the goal check-in: above the band offers nothing and says so calmly (#1049, #958)', async () => {
+    // A trend near 71.7 kg, both check-ins above a 69 kg centre's range (69 ± 1.5)
+    seedWeeks({ kgPerWeek: 0.1 });
+    const maintain = { ...SAM, goal: 'maintain' as const, maintainWeightKg: 69, goalWeightKg: 69 };
+    const off = buildCheckInWeek(db, { today: MONDAY, profile: maintain, maintenanceGoal: true });
+    expect(off?.decision.offer?.key).toBe('offer.steady');
+    const on = buildCheckInWeek(db, { today: MONDAY, profile: { ...maintain, eatingDisorderSafe: true }, maintenanceGoal: true });
+    expect(on?.inputs.decision.eatingDisorderSafe).toBe(true);
+    expect(on?.decision).toMatchObject({ offer: null, noOfferReason: 'eatingDisorderSafe' });
+    expect(on?.edHeld).toBe(true);
+  });
+
+  it('a planned break in the last 3 weeks offers nothing and says so calmly (pauses.md §3a, #981)', async () => {
+    seedWeeks({ kgPerWeek: 0.1 });
+    db.insert(pauses).values({ clientId: uuid(), updatedAt: NOW_ISO, fromDate: day(15), toDate: day(17) }).run();
+    await openSheet();
+    expect(screen.queryByTestId('card-offer')).toBeNull();
+    expect(screen.getByTestId('checkin-break-held')).toHaveTextContent('No change suggested yet: your break is still in the last three weeks.');
+    expect(screen.queryByTestId('checkin-ed-held')).toBeNull();
+    const week = buildCheckInWeek(db, { today: MONDAY, profile: useProfile.getState().profile });
+    expect(week?.breakHeld).toBe(true);
+    expect(week?.decision.offer).toBeNull();
+  });
+
+  it('a week entirely inside a break is not due (pauses.md §3a)', () => {
+    seedWeeks({ kgPerWeek: 0.1 });
+    db.insert(pauses).values({ clientId: uuid(), updatedAt: NOW_ISO, fromDate: day(22), toDate: day(28) }).run();
+    expect(buildCheckInWeek(db, { today: MONDAY, profile: useProfile.getState().profile })).toBeNull();
+  });
+
+  it('with the setting off the same week still offers (and no calm line)', async () => {
+    seedWeeks({ kgPerWeek: 0.1 });
+    await openSheet();
+    expect(screen.getByTestId('card-offer')).toBeOnTheScreen();
+    expect(screen.queryByTestId('checkin-ed-held')).toBeNull();
+    expect(buildCheckInWeek(db, { today: MONDAY, profile: useProfile.getState().profile })?.inputs.decision.eatingDisorderSafe).toBe(false);
   });
 
   it('the slow offer shows "Eat 150 less a day (1,410 kcal)"; Accept changes the profile, never silently', async () => {

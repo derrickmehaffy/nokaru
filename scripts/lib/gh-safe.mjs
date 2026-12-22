@@ -17,9 +17,13 @@
  * abuse, or one with Retry-After) waits Retry-After, else 60 s doubling to 15 min, then gives up
  * with exit 75. Every attempt is logged as a write: GitHub counts it either way.
  *
- * Only a normal or release 3 s gap is slept under the lock. Any other wait (a bulk gap, a cap, a
- * low budget) exits 76 with the wait in GH_SAFE_YIELD_FILE, and gh-safe.sh drops the lock, sleeps,
- * and plans again. So a capped or bulk write never holds up a release write.
+ * Only a normal or release 3 s gap is slept under the lock. Any other planned wait (a bulk gap, a
+ * cap, a low budget) exits 76 with the wait in GH_SAFE_YIELD_FILE, and gh-safe.sh drops the lock,
+ * sleeps, and plans again. So a capped or bulk write never holds up a release write.
+ *
+ * A rate-limit backoff is the exception, on purpose: it is slept holding the lock, in every lane.
+ * GitHub's limits apply to the whole token, so while one write is being refused every other
+ * session's would be too, and letting them through would only prolong the limit.
  *
  *   node scripts/lib/gh-safe.mjs run --lane <release|normal|bulk> -- <gh args…>
  *   node scripts/lib/gh-safe.mjs budget
@@ -163,9 +167,15 @@ export async function runSafe({ lane, args, deps }) {
 
   let backoff = null;
   for (;;) {
-    deps.appendLog(`${deps.now()} ${lane}`);
     if (bulk) deps.bumpBulk();
-    const r = deps.exec(args);
+    let r;
+    try {
+      r = deps.exec(args);
+    } finally {
+      // Logged when gh finishes, not before it starts: the next writer's gap then counts from the
+      // end of this call, so a slow spawn can't shorten it (#1070)
+      deps.appendLog(`${deps.now()} ${lane}`);
+    }
     if (r.code === 0) return 0;
     const { rateLimited, retryAfterMs } = classifyFailure({ stderr: r.stderr, headers: parseHeaders(r.stdout) });
     if (!rateLimited) return r.code;

@@ -90,6 +90,58 @@ tools, another phone), since the last write wins. So a `PUT` that sends `sets` m
 | `doneAt` | ISO datetime with offset, or null/absent | v1.4.0: when it was ticked done ([`activity.md`](activity.md) §2) |
 | `eased` | boolean, or absent | 1.7: a lighter set the user chose on a sore day ([`eased-sets.md`](eased-sets.md)). Progression, "last time", records and e1RM ignore it. Cleared on a warm-up. A `PUT` that omits it keeps it |
 
+### Set effort and tags (#950, additive)
+
+App 1's plan (`app1-set-effort-plan.md`, the PM's go): an optional rating per set, and two set tags.
+
+- **The fields** on `WorkoutSet` (`@nokaru/shared`):
+  - `effort`: `'easy' | 'ok' | 'hard'` (`SET_EFFORTS`), or null or absent: how the set felt. These
+    are three words, not RIR. They map to RIR only for Health Connect and for the hint: easy ≈ 3+ reps
+    left, ok ≈ 1–2 left, hard ≈ 0 left.
+  - `tag`: `'drop' | 'failure'` (`SET_TAGS`), or null or absent. A warm-up stays `warmup: true`,
+    never a third tag.
+- **Server rules,** cleared rather than refused, because older apps echo sets back unchanged:
+  - a warm-up carries neither field;
+  - a set that isn't done carries no `effort`.
+  - Omitted on a PUT, each keeps its stored value, whether or not the set is done, as `eased` does.
+    `null` clears it.
+  - Anything off the lists is a 400 `ValidationError`.
+- **Announced:** `GET /api/app-config` answers **`setEffort: true`**. The app sends the fields only
+  then.
+  - The "Rate each set" setting (`rateSets`, a synced preference) lands with the app's PR. It needs
+    the app's preference table to grow at the same time.
+- **The progression hint** (`progressionHint`, `shared/gym/rules.ts`):
+  - **Drop sets** are left out of the working sets, like eased ones. That covers the decision, the
+    top weight the app prefills (`topWorkingWeight`) and "last time".
+  - **Every working set at the top of the range, but the last one `hard` or tagged `failure`:** hold
+    at the same weight (or the same help, for an assisted lift), `copyKey: 'hint.holdHard'`. It
+    replaces "add weight", "reps to 15", "less help" and "unassisted".
+  - **Effort never speeds progression.** Easy sets under the top still hold. Easy sets at the top
+    raise the weight, exactly as before.
+  - **No effort on any set:** the rule as before.
+  - **Bodyweight and band moves:** unchanged. No weight is suggested, so `effort` doesn't change their
+    hint.
+  - The vectors are in `server/tests/fixtures/gym/set-effort-vectors.json` (v1.0, 12 cases). The
+    existing gym-logic vectors are unchanged.
+- **The connector** (gym area):
+  - `list_workouts` answers `effort` and `tag` on every set (null when none);
+  - `get_next_session`'s hints read them;
+  - `add_past_set` takes `effort` and `tag`;
+  - `update_past_set` sets them, or clears them with null. On a warm-up it refuses both, and on a
+    set that isn't done it refuses `effort`.
+  - **The live gym is a follow-up:** `log_set` and voice "that was hard". The phone parses live
+    commands strictly (mcp-live-gym.md §3), so a rating has to be a new command kind (`rate_set`),
+    sent only when the snapshot's `accepts` lists it. That's its own contract change in
+    mcp-live-gym.md and its own app work.
+- **Design review:**
+  - **What the server can't tell apart:** an unrated set from one the user left unrated on purpose.
+    Both read as "no effort", and that's today's rule.
+  - **Older apps:** they never send the fields, and their PUTs keep them.
+  - **Offline:** a rating syncs with the session.
+  - **Abuse:** three words and two tags, nothing free.
+  - **Privacy:** how a set felt is training data, kept like the sets themselves (in export and
+    deletion), and on the connector at gym read.
+
 ### `CardioBlock`
 
 | Field | Type | Rules |
@@ -664,6 +716,154 @@ in a **new top-level gym field**, not in `equipment`. Every family in `Equipment
 **Announced:** `GET /api/app-config` answers **`gymPlates: true`** on a server that stores `plates`
 with the rules above. Without it, the app hides every plate control and never sends the key
 (notices.md, app-config).
+
+### Setup notes (additive)
+
+How the user sets up a lift's machine at this gym ("Seat 4 · pin 7 · handles wide"), one note per
+lift per gym (App 1's plan, option A: on the gym, synced).
+
+- **The field:** `setupNotes` on `gyms`, `Nullable(SetupNotes)` in `@nokaru/shared`:
+  - **Keys** are a closed set (`isLiftId`): a library exercise's id, one of its swaps', or a
+    catalogue lift's (`isLiftId`, shared/gym/lift-ids.ts). A key outside it is 400; `__proto__` is
+    dropped by the parser, never stored.
+  - **Values:** trimmed, 1–80 characters (`SETUP_NOTE_MAX`), one plain line: no `UNSAFE_TEXT`
+    character (control, zero-width, bidi, line separators: the routine-name set).
+  - At most 150 entries (`SETUP_NOTES_MAX`), above today's 135 lift ids, so a guard for later.
+  - A PUT without the field leaves it as is; the app writes the whole map, as for `plates`. `null`
+    clears every note.
+- **Locking:** a PUT of `setupNotes` takes the gym's row lock (the `plates` one), and so do
+  `set_setup_note` and its undo, so they never interleave.
+- **Privacy:** free text the user typed about a machine, stored like the gym's `notes`: never logged,
+  never in a notification, a share or the live-gym snapshot. Export: with the gym. Site's privacy
+  line is #1009.
+  - **Change records:** a `set_setup_note` change keeps the note before and the note written
+    (`{ exerciseId, before, written }`) in its owner-only snapshot, because undo restores it. Like
+    every change record ("before-values"), it's kept 30 days and deleted with the account. The
+    Changes by Claude list and audit rows never carry the text.
+- **The connector** (gym area):
+  - `get_gym` answers `setupNotes` for the default gym, re-parsed on read and each note cleaned as
+    user text (an invalid stored map reads as `{}`).
+  - **`set_setup_note`** `{ exerciseId, note | null }` at `gym: write`: sets or clears one lift's note
+    on the **default gym** only. `status: "unchanged"` when it's already that note (nothing written).
+    No default gym: a tool error, nothing written. A note that breaks the rules, or a map that would
+    pass 150: a tool error, nothing written.
+  - Each change is in "Changes by Claude" as type `setup_note` with `?include=setup_notes`
+    (`setupNote: { exerciseId }`, never the text). Undo restores the note before (none removes the
+    key) while the change is the newest for that lift on that gym and the note is still the one
+    Claude wrote; otherwise `changed_since`.
+- **Announced:** `GET /api/app-config` answers **`setupNotes: true`**. The app sends and reads the
+  field only then. Older apps never send it, and a PUT from them leaves it as is.
+- **Design review:** the server can't tell a note the app wrote from one Claude wrote except by the
+  change log; older apps keep working (the field is optional and kept on their PUTs); offline edits
+  replace the whole map (last write wins, as for `plates`); abuse is bounded by the caps above and
+  the connector's daily write limit; privacy as above.
+
+## Imported sessions (#955, additive)
+
+Lift history from another app (Strong or Hevy) comes in as ordinary workout sessions. The app
+parses the file on the phone (App 1's plan, the shared notes); the server stores the sessions in
+bulk and marks them. Owner: Build: Server; the app is App 1's.
+
+- **The field:** `WorkoutSession.importedFrom`: `'strong' | 'hevy' | null`, additive and nullable.
+  - **Write-once:** only the import endpoint sets it. An ordinary create that sends a non-null value
+    is 400 `imported_from_import_only`, so every import goes through the daily cap. A PUT that
+    leaves it out keeps it, a PUT with the stored value is fine, and any other value is 400
+    `imported_from_fixed`.
+  - Older apps never send it, and their PUTs keep it.
+- **The endpoint:** `POST /api/workout-sessions/import` (role Member, the app's end-user JWT; a web
+  session and an MCP token are refused), body `{ "sessions": [...] }`, 1–100 sessions a call.
+  - **Each session** is a `WorkoutSessionInput`, validated as an ordinary create (every set rule,
+    the repeat-field rules), except for the date window, with:
+    - **its own date window** (QA 3 on #1041): sync.md's one-year bound would refuse any older
+      history. An import's `localDate` must be from **2010-01-01** to the server's UTC today plus 2
+      days, and `startedAt` and `endedAt` likewise. Outside is `invalid_import` with the index;
+    - `importedFrom` required and non-null;
+    - `gymId`, `repeatOf`, `routineId` and the plan fields null (an import is none of these);
+    - **`sequenceNo: 1` and `planWeek: 1`**, inert placeholders (App 1 on #1041); any other value is
+      invalid;
+    - **every set's `exerciseId` and `swapId` passing `isLiftId`** (a library or catalogue lift;
+      Security on #1041). `exerciseId` is free text elsewhere, and this path takes data from an
+      outside file, so anything else is `invalid_import` with its index. The app maps every name to
+      a lift, or skips it, before sending;
+    - its own `clientId`.
+  - **All or nothing:** one invalid session refuses the whole batch with 400
+    `ValidationError`, `error.details.code: "invalid_import"`, and the first bad session's index and
+    issues (field paths and codes, never values). Two sessions with the same `clientId` in one batch
+    are invalid. Nothing is stored.
+  - **Idempotent on `clientId`:** a live session whose `clientId` the owner already has answers
+    `exists` and changes nothing.
+  - **A tombstoned one is restored** (QA 3 on #1041): "Remove imported sessions" and then a
+    re-import of the same file brings them back. The tombstone is cleared and the row takes the
+    batch's content, `importedFrom` included. It answers `restored` and counts toward the daily
+    cap. Only a tombstoned session that was itself an import is restored. A Nokaru session the user
+    deleted, with a colliding id, refuses the batch as `client_id_taken`. A `clientId` held by another account refuses
+    the batch with 409 `client_id_taken` and the index. Deterministic ids that include the account
+    make that practically impossible.
+  - **The answer:** `200 { "results": [{ "clientId", "status": "created" | "exists" | "restored", "documentId" }] }`,
+    in the batch's order, so the app can resume from where it stopped.
+  - **Atomic:** the batch's creates run in one transaction under the owner's gym lock, so a crash
+    or a second import at the same time never leaves half a batch.
+- **Limits:**
+  - **3,000 created or restored sessions a day per owner** (UTC; `exists` answers don't count). A batch that
+    would pass it is refused whole: 429 with `error.details.code: "import_daily_limit"` and
+    `retryAfter` in seconds (also the `Retry-After` header). That's years of history in a day.
+  - The route's shared rate limit, like every other route.
+  - **How it's counted:** a private `importedAt` (never in the API or the export) is stamped on a
+    create or restore. The cap counts it, so an ordinary edit of an imported session never does.
+    `api.import.perDay` (Strapi config) lowers the cap in tests.
+  - **A web session** is refused with the guard's 403 `WEB_NOT_ALLOWED` (the route isn't under
+    `/api/me`, so the controller refuses it itself).
+- **What imported sessions don't do:**
+  - **No live gym:** an import never touches the live snapshot, its commands or the projection.
+  - **No Health Connect:** the server writes nothing to Health Connect for any session. The app's
+    gym-write path skips `importedFrom` sessions (App 1, with a test).
+  - **No announcements:** no server path announces a personal best or sends a notice for an
+    imported session. `get_month_review` reviews a month's sessions, imported ones included: it's
+    history, not a celebration.
+  - **No change rows:** the import is the app's own write, never Claude's.
+- **The plan and "last time"** (App 1 on #1041): `sequenceNo` drives the built-in plan (the next
+  session follows the highest done one) and "last time" sorts by it. So imports never count:
+  - **Everything that picks "next" by sequence ignores `importedFrom` sessions:** `get_next_session`
+    and the plan's next session, slot and week. An import never moves them (a test).
+  - **The progression hint's numbers come from "last time"** (below), with its fallback: an import
+    can give a lift its first hint, but never decides which session is next.
+  - **"Last time" for a lift** is the latest Nokaru session with it, by `startedAt`. Only when no
+    Nokaru session has that lift does it fall back to the latest import, so an import never
+    overrides a recent Nokaru session (a test) but still gives a new user their history.
+- **Reads:** the sync pulls, `list_workouts` and `get_days` include `importedFrom`. The export has
+  it in `json/workout-sessions.json`. Nothing new is editable on the connector.
+- **Deleting:** the ordinary tombstone, one session at a time (the app's "Remove imported
+  sessions" deletes only `importedFrom` sessions, with a confirm step).
+- **The `clientId`:** the shared `ClientId` is a v4 UUID. A deterministic id (App 1's plan: from
+  the source, the session's key and the account) must be shaped as v4: the hash's bytes with the
+  version nibble set to 4 and the variant bits to `10`. No schema widens.
+- **Announced:** app-config `liftImport: true`. The app sends `importedFrom` and calls the endpoint
+  only then.
+- **Tests (the server PR):**
+  - the field: write-once (an ordinary create with it, a PUT changing it), and kept on a PUT that
+    leaves it out;
+  - the endpoint: a mixed batch (`created` and `exists`), all or nothing with the index, a duplicate
+    in the batch, another account's `clientId`, the 100 limit, the non-null `importedFrom` and the
+    null gym, repeat and plan fields;
+  - the daily cap (refused whole, `retryAfter`, `exists` not counted);
+  - credentials: the end-user JWT only;
+  - the placeholders (`sequenceNo` and `planWeek` other than 1 refused);
+  - the date window: a session from 3 years ago imported, one before 2010 or in the future refused;
+  - remove and then re-import: `restored`, the tombstone cleared, counted toward the cap; a deleted
+    Nokaru session's id refused;
+  - a set whose `exerciseId` or `swapId` isn't a lift id refused as `invalid_import`, with its index;
+  - an import never moves `get_next_session` or the hint; "last time" prefers a Nokaru session and
+    falls back to an import; no live-gym rows from an import;
+  - `list_workouts` and `get_days` showing `importedFrom`;
+  - the `liftImport` app-config pin.
+- **Design review:**
+  - **What the server can't tell apart:** a real Strong or Hevy history from one the user made up.
+    It's the user's own record either way, and the sets pass the same rules.
+  - **Older apps:** they never see `liftImport`, and their PUTs keep the field.
+  - **Offline:** the import needs the server. The app resumes from the `results`.
+  - **Abuse:** 100 a call, 3,000 a day, the same validation as every create, owner-only.
+  - **Privacy:** training data the user already had in another app, stored like their other
+    sessions. The file never reaches the server; only the parsed sessions do.
 
 ## Shared gym rules (`@nokaru/shared`)
 

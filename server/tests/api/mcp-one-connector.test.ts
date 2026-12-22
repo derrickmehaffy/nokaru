@@ -9,7 +9,7 @@ import path from 'node:path';
 
 import { LIVE_UIDS, levelNeededFor, startingLevels } from '../../src/lib/mcp-areas';
 import { GYM_CONNECTOR_STOPS_AT, cutOffGymGrant, gymCutoffPassed, gymStopsAt, migrateToOneConnector, sweepGymCutoff } from '../../src/lib/mcp-one-connector';
-import { HIDDEN_AT_NONE, TOOL_AREAS, toolAreaOff } from '../../src/lib/mcp-tool-areas';
+import { HIDDEN_AT_NONE, SWITCHED_OFF_NOW, TOOL_AREAS, toolAreaOff } from '../../src/lib/mcp-tool-areas';
 import { liveReader } from '../../src/lib/mcp-live';
 import { hashToken, type AccessGrant } from '../../src/plugins/end-users-mcp/server/services/tokens';
 import { DIST_DIR } from '../helpers/env';
@@ -153,6 +153,10 @@ describe('consent: a plain connect (§2)', () => {
       // day-tags.md §4: health areas, none until their own switch
       day_tags: 'none',
       sensitive_tags: 'none',
+      // mcp-food-profile.md §1: a health area, opt-in, none until the user turns it on
+      food_profile: 'none',
+      // mcp-set-goal.md §1: a health area, opt-in, none until the user turns it on
+      goal: 'none',
     });
   });
 
@@ -174,7 +178,7 @@ describe('tools: always listed, refused when off (§4)', () => {
     const g = await issueGrant(u, startingLevels());
     const tools = await listTools(g.raw);
     // Every tool but My foods' (mcp-food-tools.md §1: not listed while foods is at none, as it starts)
-    expect(tools.map((t) => t.name).sort()).toEqual(Object.keys(TOOL_AREAS).filter((n) => !HIDDEN_AT_NONE[n]).sort());
+    expect(tools.map((t) => t.name).sort()).toEqual(Object.keys(TOOL_AREAS).filter((n) => !HIDDEN_AT_NONE[n] && !SWITCHED_OFF_NOW(n)).sort());
     const desc = (n: string) => (tools.find((t) => t.name === n) as unknown as { description: string }).description;
     expect(desc('log_set')).toMatch(/Needs Gym: write in Nokaru\.$/);
     expect(desc('list_meals')).toMatch(/Needs Meals: read in Nokaru\.$/);
