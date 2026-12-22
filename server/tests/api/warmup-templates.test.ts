@@ -226,6 +226,6 @@ describe('account data', () => {
   });
 });
 
-it('app-config doesn’t announce warmupTemplates until the app half merges', async () => {
-  expect((await request().get('/api/app-config')).body.warmupTemplates).toBeUndefined();
+it('app-config announces warmupTemplates (§3)', async () => {
+  expect((await request().get('/api/app-config')).body.warmupTemplates).toBe(true);
 });
