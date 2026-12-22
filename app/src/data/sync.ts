@@ -16,7 +16,7 @@
  * in-flight request (AbortSignal), waits for every running pass to settle, and holds
  * new passes off until the tables have been touched.
  */
-import { serverHasAmountQuestions, serverHasBarcodeLookup, serverHasGpsDistance, serverHasGymPlates, serverHasMyFoods, serverHasReceiptPhoto, serverHasBodyMeasurements, serverHasLiftLibrary, serverHasGymRepeats, serverHasLiftImport, serverHasMcpRecipes, serverHasRecipeSource, serverHasSessionEffort, serverHasSetsPrecondition, serverHasSetupNotes, serverHasSleepNights, serverHasTrainingPlans, serverHasUserRecipes, serverHasPauses, serverHasDayTags, serverHasSupersets } from '@/features/appConfig/appConfig';
+import { serverHasAmountQuestions, serverHasBarcodeLookup, serverHasGpsDistance, serverHasGymPlates, serverHasMyFoods, serverHasReceiptPhoto, serverHasBodyMeasurements, serverHasLiftLibrary, serverHasGymRepeats, serverHasLiftImport, serverHasMcpRecipes, serverHasRecipeSource, serverHasSessionEffort, serverHasSetsPrecondition, serverHasSetupNotes, serverHasSleepNights, serverHasTrainingPlans, serverHasUserRecipes, serverHasPauses, serverHasDayTags, serverHasSupersets, serverHasEasedSets, serverHasPlanWeekReps } from '@/features/appConfig/appConfig';
 import { AHEAD_OF_SERVER, NOT_ON_SERVER_STATUSES } from './ahead';
 import { and, eq, getTableColumns, isNull, ne } from 'drizzle-orm';
 
@@ -215,6 +215,8 @@ const FLAGGED_FIELDS: Partial<Record<EntityName, Readonly<Record<string, () => b
   activity_sessions: { distanceSource: serverHasGpsDistance, effort: serverHasSessionEffort },
   // Source: where a recipe came from (recipe-import.md §1). Off, a recipe keeps its Source on this phone only.
   // addedBy: Claude added it (mcp-recipes.md §4); a server without the tools refuses the key in fields[]
+  // The plan's lighter-week load (plan-week-values.md §3): an older server's schema strips it silently
+  training_plans: { lighterLoadPct: serverHasPlanWeekReps },
   user_recipes: { source: serverHasRecipeSource, addedBy: () => serverHasUserRecipes() && serverHasMcpRecipes() },
 };
 const flaggedOff = (entity: EntityName, key: string): boolean => {
@@ -249,6 +251,15 @@ export function pushData(entity: EntityName, data: Record<string, unknown>): Rec
     out = { ...out };
     delete out.setsRev;
     delete out.importedFrom;
+  }
+  // A set's `eased` goes only to a server that keeps it (eased-sets.md §6: easedSets); an older one's
+  // set schema would refuse the key
+  if (entity === 'workout_sessions' && Array.isArray(out.sets) && !serverHasEasedSets() && (out.sets as Record<string, unknown>[]).some((s) => s && 'eased' in s)) {
+    out = { ...out, sets: (out.sets as Record<string, unknown>[]).map((s) => {
+      if (!s || !('eased' in s)) return s;
+      const { eased: _e, ...rest } = s;
+      return rest;
+    }) };
   }
   // A plan's revision is the server's (training-plans.md §2): a template start keeps 1 on the local
   // row only, and never sends it

@@ -23,6 +23,8 @@ export const trainingPlans = sqliteTable('training_plans', {
   weekdays: text('weekdays', { mode: 'json' }).$type<unknown>(),
   lighterWeeks: text('lighterWeeks', { mode: 'json' }).$type<unknown>().notNull(),
   weekSets: text('weekSets', { mode: 'json' }).$type<unknown>().notNull(),
+  /** plan-week-values.md §2: the plan's lighter-week load (50–95), or null; synced only with app-config planWeekReps. */
+  lighterLoadPct: integer('lighterLoadPct'),
   active: integer('active', { mode: 'boolean' }).notNull(),
   revision: integer('revision').notNull(),
 });
