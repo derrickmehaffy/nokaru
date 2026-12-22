@@ -20,7 +20,7 @@ import { resetAppConfig, useAppConfig } from '@/features/appConfig/appConfig';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 
 import { liftName } from '../library';
-import { repsText, restText } from '../planText';
+import { planLiftLine, repsText, restText } from '../planText';
 import { workoutSessions } from '../schema';
 import { TrainingPlansRow } from '../TrainingPlansRow';
 import { trainingPlans, type TrainingPlanRow } from '../trainingPlansSchema';
@@ -334,6 +334,14 @@ describe('plan text', () => {
     expect([15, 45, 60, 90, 120, 150, 600].map(restText)).toEqual(['15 s', '45 s', '1 min', '1:30', '2 min', '2:30', '10 min']);
     expect(repsText(8, 12)).toBe('8–12 reps');
     expect(repsText(10, 10)).toBe('10 reps');
+  });
+
+  it('a lift\'s reps follow the week with planWeekReps (as the session card does), its own range without (#1003)', () => {
+    const p = { weeks: 8, weekSets: [], lighterWeeks: [] };
+    const squat = lift('s1', 'leg-press', { repMin: 3, repMax: 5, repsByWeek: [{ fromWeek: 1, repMin: 5, repMax: 8 }, { fromWeek: 5, repMin: 3, repMax: 5 }] }) as never;
+    expect(planLiftLine(p, squat, 1, true).detail).toContain('5–8 reps');
+    expect(planLiftLine(p, squat, 5, true).detail).toContain('3–5 reps');
+    expect(planLiftLine(p, squat, 1, false).detail).toContain('3–5 reps');
   });
 });
 
