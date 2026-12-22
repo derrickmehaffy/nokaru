@@ -149,7 +149,7 @@ import { PlanPreview } from './PlanPreview';
 import { emptyBarWeight, weightBasisCardText, weightBasisOf, weightBasisText } from './weightBasis';
 import { liftAsExercise, liftInfo, liftName, rirFor, SLOT_EXERCISES, swapInfo, type ExerciseInfo, type SlotId } from './library';
 import { dayExercises, planHintOpts, planRestSeconds } from './planDraft';
-import { groupRestSec } from './supersets';
+import { groupOf, groupRestSec, liftRestSec, pairPartner, pairWithNext, unpair } from './supersets';
 import { notHere, pickBusy, skipForSession, swapTo, swapToCatalogue } from './swap';
 import { SwapSheet, type SwapReason } from './SwapSheet';
 import { LiftPickerSheet } from './LiftPickerSheet';
@@ -1598,6 +1598,23 @@ function GymDay({
     laterAndMove(slot, true);
   };
   const moreName = moreFor ? slotName(draft, moreFor.slot) : '';
+  // Supersets (supersets.md §3): pair with the next lift, or unpair, for this session only
+  const supersetsOn = useAppConfig((s) => s.supersets);
+  const morePartner = supersetsOn && moreFor ? pairPartner(draft, moreFor.slot) : null;
+  const morePaired = supersetsOn && moreFor ? groupOf(draft, moreFor.slot) : null;
+  const pairedName = (g: { lifts: string[] }, key: string) =>
+    g.lifts
+      .filter((k) => k !== key)
+      .map((k) => slotName(draft, k as SlotId))
+      .join(copy['lift.paired.and']);
+  const morePair = (slot: SlotId) => {
+    closeMore();
+    update((d) => pairWithNext(d, slot, (k) => liftRestSec(d, k)));
+  };
+  const moreUnpair = (slot: SlotId) => {
+    closeMore();
+    update((d) => unpair(d, slot));
+  };
   // The open card's ⋯: the screen reader's focus goes back to it when its menu or swap sheet closes.
   const moreButton = useRef<ComponentRef<typeof View>>(null);
 
@@ -1946,6 +1963,8 @@ function GymDay({
   const cardIdx = expanded ? DAY.findIndex((x) => x.slot === expanded) : -1;
   const cardEx = cardIdx >= 0 ? DAY[cardIdx] : null;
   const cardVariant = cardEx ? (draft.exercises[cardEx.slot].exercise ?? cardEx.id) : null;
+  const cardGroup = cardEx && supersetsOn ? groupOf(draft, cardEx.slot) : null;
+  const cardPaired = cardEx && cardGroup ? pairedName(cardGroup, cardEx.slot) : null;
   const card =
     cardEx && cardVariant ? (
       <MachineCard
@@ -1971,6 +1990,7 @@ function GymDay({
         platesRef={platesButton}
         last={last[cardVariant]}
         atGym={otherGymWords(db, lastAt[cardVariant])}
+        pairedWith={cardPaired}
         holdIncrease={draft.holdIncrease === true}
         suggested={draft.suggested === true}
         onWeightText={(text) => patchExercise(cardEx.slot, (x) => ({ ...x, weightText: text }))}
@@ -2877,6 +2897,24 @@ function GymDay({
               hint={fmt('lift.more.later.a11y.hint', { machine: moreName })}
               onPress={() => moreLater(moreFor.slot)}
             />
+            {morePartner !== null ? (
+              <MenuItem
+                testID={`more-pair-${moreFor.slot}`}
+                icon="link"
+                text={copy['lift.more.pair']}
+                hint={fmt('lift.more.pair.a11y.hint', { partner: slotName(draft, morePartner as SlotId) })}
+                onPress={() => morePair(moreFor.slot)}
+              />
+            ) : null}
+            {morePaired !== null ? (
+              <MenuItem
+                testID={`more-unpair-${moreFor.slot}`}
+                icon="link_off"
+                text={copy['lift.more.unpair']}
+                hint={fmt('lift.more.unpair.a11y.hint', { partner: pairedName(morePaired, moreFor.slot) })}
+                onPress={() => moreUnpair(moreFor.slot)}
+              />
+            ) : null}
             <GymButton testID={`more-close-${moreFor.slot}`} label={copy['lift.more.close']} onPress={closeMore} />
           </View>
         ) : null}
@@ -4099,6 +4137,7 @@ function MachineCard({
   setupSeen: seen,
   last,
   atGym,
+  pairedWith = null,
   holdIncrease = false,
   suggested = false,
   onWeightText,
@@ -4213,6 +4252,8 @@ function MachineCard({
   last: LastWeight | undefined;
   /** Last time's sets are from another gym: its words for "at {gym}". */
   atGym: string | null;
+  /** The lifts it's paired with this session (supersets), by name: "Paired with …". */
+  pairedWith?: string | null;
   /** The session holds increases (GymDraft.holdIncrease): an increase hint says why the weight stayed. */
   holdIncrease?: boolean;
   /** The draft pre-filled the suggestion (GymDraft.suggested): an increase or back-off line explains today's weight. */
@@ -4442,6 +4483,7 @@ function MachineCard({
           {firstTimeLine(variantId, (swap ?? e).repRange)}
         </Muted>
       )}
+      {pairedWith ? <Muted testID={`paired-${e.id}`}>{fmt('lift.paired', { partner: pairedWith })}</Muted> : null}
       {last ? (
         <Muted testID={`last-${e.id}`} accessibilityLabel={lastLine(last, variantId, atGym, true, lastForm)}>
           {lastLine(last, variantId, atGym, false, lastForm)}

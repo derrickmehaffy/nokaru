@@ -185,6 +185,12 @@ export const copy = {
   'lift.more.later': 'Do later',
   'lift.more.later.a11y.hint': "Moves {machine} to the end of today's list",
   'lift.more.close': 'Close menu',
+  'lift.more.pair': 'Pair with next lift',
+  'lift.more.pair.a11y.hint': 'Alternates sets with {partner}, for this session only',
+  'lift.more.unpair': 'Unpair',
+  'lift.more.unpair.a11y.hint': 'Stops alternating with {partner}. Done sets stay as they are',
+  'lift.paired': 'Paired with {partner}',
+  'lift.paired.and': ' and ',
   // Copy deck "Compact gym-day layout": the collapsed exercise rows ({weight} is the slot's
   // weight in its own unit). lift.row.next takes {setsWord} (deck: "{sets} sets"), so one set
   // reads "1 set".
