@@ -64,7 +64,7 @@ const statements = (file: string) =>
 
 const T = '2026-11-28T12:00:00.000Z';
 /** Columns later migrations add to workout_sessions, as an upgraded row holds them (0017, 0022, 0027, 0030, 0031, 0035, 0036). */
-const laterSessionColumns = (r: unknown) => ({ ...(r as object), enrichment: null, effort: null, repeatOf: null, routineId: null, routineName: null, setsRev: null, planId: null, planDay: null, planRevision: null, planWeekNo: null, supersets: null, importedFrom: null });
+const laterSessionColumns = (r: unknown) => ({ ...(r as object), enrichment: null, effort: null, repeatOf: null, routineId: null, routineName: null, setsRev: null, planId: null, planDay: null, planRevision: null, planWeekNo: null, supersets: null, importedFrom: null, somethingHurt: null });
 /** Columns later migrations add to gyms, as an upgraded row holds them (0018, 0034). */
 const laterGymColumns = (r: unknown) => ({ ...(r as object), plates: null, setupNotes: null });
 /** Columns later migrations add to meal_entries, as an upgraded row holds them (0015, 0020). */
@@ -90,7 +90,7 @@ describe('migrations (append-only)', () => {
     expect(readJournal().entries.slice(0, 9)).toEqual(PINNED_JOURNAL);
   });
 
-  it('the journal lists 0000 to 0037 in order, 0037_plan_lighter_load last, and migrations.js imports each', () => {
+  it('the journal lists 0000 to 0038 in order, 0038_something_hurt last, and migrations.js imports each', () => {
     const tags = readJournal().entries.map((e) => e.tag);
     expect(tags).toEqual([
       '0000_sour_terrax',
@@ -131,8 +131,9 @@ describe('migrations (append-only)', () => {
       '0035_session_supersets',
       '0036_imported_from',
       '0037_plan_lighter_load',
+      '0038_something_hurt',
     ]);
-    expect(readJournal().entries.map((e) => e.idx)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37]);
+    expect(readJournal().entries.map((e) => e.idx)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38]);
     const js = fs.readFileSync(path.join(MIGRATIONS_FOLDER, 'migrations.js'), 'utf8');
     for (const tag of tags) {
       const name = `m${tag.slice(0, 4)}`;
@@ -141,7 +142,7 @@ describe('migrations (append-only)', () => {
     }
   });
 
-  it.each(['0002_gyms.sql', '0003_session_gym_client_id.sql', '0004_rekey_map.sql', '0005_incline_feedback.sql', '0006_check_ins.sql', '0007_daily_steps.sql', '0008_daily_steps_time_zone.sql', '0009_meal_estimate_exact.sql', '0010_meal_correction.sql', '0011_water_entries.sql', '0012_saved_meal_use.sql', '0013_saved_meal_leftovers.sql', '0014_my_foods.sql', '0015_meal_photo_fields.sql', '0016_activity_sessions.sql', '0017_session_enrichment.sql', '0018_gym_plates.sql', '0019_user_recipes.sql', '0020_receipt_photo_kind.sql', '0021_activity_distance_source.sql', '0022_session_effort.sql', '0023_sleep_nights.sql', '0024_recipe_source.sql', '0025_body_measurements.sql', '0026_body_photos.sql', '0027_gym_repeats.sql', '0028_recipe_added_by.sql', '0029_kept_lifts.sql', '0030_sets_rev.sql', '0031_training_plans.sql', '0032_pauses.sql', '0033_day_tags.sql', '0034_gym_setup_notes.sql', '0035_session_supersets.sql', '0036_imported_from.sql', '0037_plan_lighter_load.sql'])('%s only creates and adds: no table rebuild, no DROP', (file) => {
+  it.each(['0002_gyms.sql', '0003_session_gym_client_id.sql', '0004_rekey_map.sql', '0005_incline_feedback.sql', '0006_check_ins.sql', '0007_daily_steps.sql', '0008_daily_steps_time_zone.sql', '0009_meal_estimate_exact.sql', '0010_meal_correction.sql', '0011_water_entries.sql', '0012_saved_meal_use.sql', '0013_saved_meal_leftovers.sql', '0014_my_foods.sql', '0015_meal_photo_fields.sql', '0016_activity_sessions.sql', '0017_session_enrichment.sql', '0018_gym_plates.sql', '0019_user_recipes.sql', '0020_receipt_photo_kind.sql', '0021_activity_distance_source.sql', '0022_session_effort.sql', '0023_sleep_nights.sql', '0024_recipe_source.sql', '0025_body_measurements.sql', '0026_body_photos.sql', '0027_gym_repeats.sql', '0028_recipe_added_by.sql', '0029_kept_lifts.sql', '0030_sets_rev.sql', '0031_training_plans.sql', '0032_pauses.sql', '0033_day_tags.sql', '0034_gym_setup_notes.sql', '0035_session_supersets.sql', '0036_imported_from.sql', '0037_plan_lighter_load.sql', '0038_something_hurt.sql'])('%s only creates and adds: no table rebuild, no DROP', (file) => {
     const stmts = statements(file);
     expect(stmts.length).toBeGreaterThan(0);
     for (const s of stmts) {
@@ -288,6 +289,10 @@ describe('migrations (append-only)', () => {
     expect(statements('0037_plan_lighter_load.sql')).toEqual(['ALTER TABLE `training_plans` ADD `lighterLoadPct` integer;']);
   });
 
+  it('0038 only adds the nullable somethingHurt to workout_sessions (gym.md "something hurt", #994)', () => {
+    expect(statements('0038_something_hurt.sql')).toEqual(['ALTER TABLE `workout_sessions` ADD `somethingHurt` text;']);
+  });
+
   it('each journal entry is newer than the one before: the runtime skips a migration whose `when` is not after the last applied (drizzle sqlite migrate)', () => {
     const whens = readJournal().entries.map((e) => e.when);
     for (let i = 1; i < whens.length; i++) expect(whens[i]).toBeGreaterThan(whens[i - 1]!);
@@ -345,7 +350,7 @@ describe('migrations (append-only)', () => {
     expect(before).toHaveLength(2);
     h.upgrade();
     expect(h.db.all(sql`select * from workout_sessions order by clientId`)).toEqual(
-      before.map((r) => ({ ...r, repeatOf: null, routineId: null, routineName: null, setsRev: null, planId: null, planDay: null, planRevision: null, planWeekNo: null, supersets: null, importedFrom: null })),
+      before.map((r) => ({ ...r, repeatOf: null, routineId: null, routineName: null, setsRev: null, planId: null, planDay: null, planRevision: null, planWeekNo: null, supersets: null, importedFrom: null, somethingHurt: null })),
     );
   });
 
