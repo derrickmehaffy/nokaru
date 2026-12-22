@@ -67,6 +67,13 @@ it('the card: an assisted lift says "Help · lb" (and "Help · pounds"); a loade
   expect(label).toHaveTextContent(/^Help · lb/);
   expect(label.props.accessibilityLabel).toMatch(/^Help · pounds/);
   expect(screen.getByTestId('paired-lat-pulldown')).toBeOnTheScreen();
+  // Spoken too: the steppers, the field and a set row say help (QA 2 on #1145)
+  expect(screen.getAllByLabelText(/ help down /).length).toBeGreaterThan(0);
+  expect(screen.getAllByLabelText(/ help up /).length).toBeGreaterThan(0);
+  expect(screen.queryAllByLabelText(/ weight (down|up) /)).toHaveLength(0);
+  expect(screen.getByLabelText(/ help in pounds$/)).toBeOnTheScreen();
+  const working = loadDraft()!.exercises['lat-pulldown'].sets.findIndex((x) => !x.warmup);
+  expect(screen.getByTestId(`row-weight-lat-pulldown-${working}`).props.accessibilityLabel).toMatch(/, change help$/);
   useAppConfig.setState({ ...NO_FLAGS });
 });
 
@@ -76,9 +83,12 @@ it('a set\'s sheet: label, field and note say "help" on an assisted lift; "weigh
   expect(screen.getByTestId('set-weight-sheet-label')).toHaveTextContent('Help · lb');
   expect(screen.getByTestId('set-weight-sheet-label').props.accessibilityLabel).toBe('Help · pounds');
   expect(screen.getByLabelText('Set 1 help in pounds')).toBeOnTheScreen();
+  expect(screen.getByLabelText(/^Set 1 help down /)).toBeOnTheScreen();
+  expect(screen.getByLabelText(/^Set 1 help up /)).toBeOnTheScreen();
   expect(screen.getByTestId('set-weight-sheet-note')).toHaveTextContent("Changes this set only. The lift's help stays 40 lb.");
   await act(async () => view.unmount());
   await render(wrap(<SetWeightSheet {...props} machine="Leg press" />));
   expect(screen.getByTestId('set-weight-sheet-label')).toHaveTextContent('Weight · lb');
   expect(screen.getByLabelText('Set 1 weight in pounds')).toBeOnTheScreen();
+  expect(screen.getByLabelText(/^Set 1 weight down /)).toBeOnTheScreen();
 });
