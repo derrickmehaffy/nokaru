@@ -661,14 +661,17 @@ describe('the adaptive offer', () => {
       // Again: a goal at or above the current weight is refused, one below it goes out with the goal
       await pick();
       await screen.findByText('Aim to lose weight?');
-      await fireEvent.changeText(screen.getByTestId('profile-goal-input'), '75');
+      // The test profile is in pounds: the trend near 71.7 kg is about 158 lb
+      await fireEvent.changeText(screen.getByTestId('profile-goal-input'), '165');
       expect(screen.getByText(/Enter a goal below your current weight/)).toBeOnTheScreen();
       await fireEvent.press(screen.getAllByText('Lose weight').at(-1)!);
       expect(profilePuts()).toHaveLength(0);
-      await fireEvent.changeText(screen.getByTestId('profile-goal-input'), '60');
+      await fireEvent.changeText(screen.getByTestId('profile-goal-input'), '135');
       await fireEvent.press(screen.getAllByText('Lose weight').at(-1)!);
       await waitFor(() => expect(profilePuts()).toHaveLength(1));
-      expect((profilePuts()[0].body as { data: Record<string, unknown> }).data).toMatchObject({ goal: 'lose', goalWeightKg: 60 });
+      const sent = (profilePuts()[0].body as { data: { goal: string; goalWeightKg: number } }).data;
+      expect(sent.goal).toBe('lose');
+      expect(sent.goalWeightKg).toBeCloseTo(61.2, 1);
     } finally {
       useAppConfig.setState({ maintenanceGoal: false });
     }
