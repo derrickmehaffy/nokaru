@@ -14,7 +14,7 @@ import { serverHasGymRepeats } from '@/features/appConfig/appConfig';
 import { emitEnqueued, enqueueInTx } from '@/data/outbox';
 import { gyms } from '@/features/gyms/schema';
 import { markMineToWrite } from '@/features/health/gymWrite/store';
-import { atGymWhere, type GymKey } from './lastUsed';
+import { atGymWhere, nokaruFirst, type GymKey } from './lastUsed';
 import {
   WorkoutSessionInput,
   workoutSessions,
@@ -129,7 +129,7 @@ export function listSessions(db: Db, limit = 3): WorkoutSessionRow[] {
     .select()
     .from(workoutSessions)
     .where(isNull(workoutSessions.deletedAt))
-    .orderBy(desc(workoutSessions.sequenceNo), desc(workoutSessions.startedAt))
+    .orderBy(nokaruFirst, desc(workoutSessions.sequenceNo), desc(workoutSessions.startedAt))
     .limit(limit)
     .all();
 }
@@ -158,11 +158,12 @@ export function nextSequenceNo(db: Db): number {
     const rows = db
       .select({ sequenceNo: workoutSessions.sequenceNo, repeatOf: workoutSessions.repeatOf, routineId: workoutSessions.routineId, planId: workoutSessions.planId })
       .from(workoutSessions)
-      .where(strengthWhere)
+      .where(and(strengthWhere, isNull(workoutSessions.importedFrom)))
       .all();
     return highestPlanSequenceNo(rows) + 1;
   }
-  const [row] = db.select({ n: max(workoutSessions.sequenceNo) }).from(workoutSessions).where(strengthWhere).all();
+  // An import (sequenceNo 1, a placeholder) never counts toward the plan (#955)
+  const [row] = db.select({ n: max(workoutSessions.sequenceNo) }).from(workoutSessions).where(and(strengthWhere, isNull(workoutSessions.importedFrom))).all();
   return (row?.n ?? 0) + 1;
 }
 
@@ -257,7 +258,7 @@ export function lastWeights(db: Db, opts?: { gym: GymKey | null }): Record<strin
     .select()
     .from(workoutSessions)
     .where(and(isNull(workoutSessions.deletedAt), hasSets))
-    .orderBy(desc(workoutSessions.sequenceNo), desc(workoutSessions.startedAt))
+    .orderBy(nokaruFirst, desc(workoutSessions.sequenceNo), desc(workoutSessions.startedAt))
     .limit(LOOKBACK)
     .all();
   if (!opts) return Object.fromEntries(Object.entries(collect(any)).map(([k, v]) => [k, plain(v)]));
@@ -266,7 +267,7 @@ export function lastWeights(db: Db, opts?: { gym: GymKey | null }): Record<strin
       .select()
       .from(workoutSessions)
       .where(and(isNull(workoutSessions.deletedAt), hasSets, atGymWhere(opts.gym)))
-      .orderBy(desc(workoutSessions.sequenceNo), desc(workoutSessions.startedAt))
+      .orderBy(nokaruFirst, desc(workoutSessions.sequenceNo), desc(workoutSessions.startedAt))
       .limit(LOOKBACK)
       .all(),
   );

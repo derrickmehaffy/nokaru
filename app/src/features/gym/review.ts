@@ -32,6 +32,9 @@ export const reviewCopy = {
   'title.walk': 'Incline walk',
   'at.gym': 'At {gym}',
   'at.removed': 'At a removed gym',
+  /** #955: a session imported from another app's export. */
+  'imported.strong': 'Imported from Strong',
+  'imported.hevy': 'Imported from Hevy',
   'time.range': '{start} – {end} · {min} min',
   'time.open': 'Started {start} · not finished',
   // A non-breaking hyphen (U+2011): never "Warm / -up" at 200% (QA)

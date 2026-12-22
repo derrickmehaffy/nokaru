@@ -16,6 +16,13 @@ import type { GymRow } from '@/features/gyms/schema';
 import type { SlotId } from './library';
 import { workoutSessions } from './schema';
 
+/**
+ * #955 (gym.md "Imported sessions"): Nokaru's own sessions before imported ones, as the first sort
+ * key. "Last time", the prefill and the hint use the latest Nokaru session that has the lift, and an
+ * import only when none has it.
+ */
+export const nokaruFirst = sql`(${workoutSessions.importedFrom} is not null)`;
+
 /** How many sessions at the gym to look back through for a slot not found yet. */
 const LOOKBACK = 30;
 
@@ -43,7 +50,7 @@ export function lastUsedBySlot(db: Db, gym: GymKey | null): Record<SlotId, strin
     .from(workoutSessions)
     // Sessions with sets only: bonus walks say nothing about a slot (lastUsedAt still counts them).
     .where(and(isNull(workoutSessions.deletedAt), sql`json_array_length(${workoutSessions.sets}) > 0`, atGym))
-    .orderBy(desc(workoutSessions.sequenceNo), desc(workoutSessions.startedAt))
+    .orderBy(nokaruFirst, desc(workoutSessions.sequenceNo), desc(workoutSessions.startedAt))
     .limit(LOOKBACK)
     .all();
   let left = SLOTS.length;
