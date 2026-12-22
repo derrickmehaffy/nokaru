@@ -94,6 +94,8 @@ export const FLAGS = [
   'liveCommands',
   /** The server takes the live snapshot's per-lift `unit` (mcp-live-gym.md §2a: `liveLiftUnit`, a literal true). */
   'liveLiftUnit',
+  /** The server sends `rate_set` to a phone that lists it (mcp-voice-control.md §13: `liveRateSet`, a literal true): only then the snapshot's `accepts` lists it. */
+  'liveRateSet',
   /** The server takes the live snapshot's optional `variant` (mcp-live-gym.md §2: `liveVariant`, a literal true). */
   'liveVariant',
   /** Maintenance mode (maintenance.md §5: `maintenanceGoal`, a literal true): only then the app sends `goal` and uses the goal check-in. */
@@ -261,6 +263,8 @@ export const serverHasLiftLibrary = (): boolean => useAppConfig.getState().liftL
 export const serverHasVoiceControl = (): boolean => useAppConfig.getState().voiceControl;
 /** Whether the server takes the live snapshot's `variant` (app-config `liveVariant: true`), as last read. */
 export const serverHasLiveVariant = (): boolean => useAppConfig.getState().liveVariant;
+/** Whether the server takes `rate_set` in `accepts` (app-config `liveRateSet: true`, mcp-voice-control.md §13), as last read. */
+export const serverHasLiveRateSet = (): boolean => useAppConfig.getState().liveRateSet;
 
 /** Whether the server takes the live snapshot's per-lift `unit` (app-config `liveLiftUnit: true`), as last read. */
 export const serverHasLiveLiftUnit = (): boolean => useAppConfig.getState().liveLiftUnit;
