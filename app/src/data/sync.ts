@@ -16,7 +16,7 @@
  * in-flight request (AbortSignal), waits for every running pass to settle, and holds
  * new passes off until the tables have been touched.
  */
-import { serverHasAmountQuestions, serverHasBarcodeLookup, serverHasGpsDistance, serverHasGymPlates, serverHasMyFoods, serverHasReceiptPhoto, serverHasBodyMeasurements, serverHasLiftLibrary, serverHasGymRepeats, serverHasMcpRecipes, serverHasRecipeSource, serverHasSessionEffort, serverHasSetsPrecondition, serverHasSleepNights, serverHasTrainingPlans, serverHasUserRecipes, serverHasPauses } from '@/features/appConfig/appConfig';
+import { serverHasAmountQuestions, serverHasBarcodeLookup, serverHasGpsDistance, serverHasGymPlates, serverHasMyFoods, serverHasReceiptPhoto, serverHasBodyMeasurements, serverHasLiftLibrary, serverHasGymRepeats, serverHasMcpRecipes, serverHasRecipeSource, serverHasSessionEffort, serverHasSetsPrecondition, serverHasSleepNights, serverHasTrainingPlans, serverHasUserRecipes, serverHasPauses, serverHasDayTags } from '@/features/appConfig/appConfig';
 import { AHEAD_OF_SERVER, NOT_ON_SERVER_STATUSES } from './ahead';
 import { and, eq, getTableColumns, isNull, ne } from 'drizzle-orm';
 
@@ -76,6 +76,7 @@ export const ENTITY_PATHS: Record<EntityName, string> = {
   kept_lifts: 'kept-lifts',
   training_plans: 'training-plans',
   pauses: 'pauses',
+  day_tags: 'day-tags',
 };
 /**
  * Gyms before sessions: a session's gymId names a gym, so the gym is here when it lands.
@@ -98,6 +99,7 @@ export const PULL_ENTITIES: readonly EntityName[] = [
   'kept_lifts',
   'training_plans',
   'pauses',
+  'day_tags',
   'check_ins',
 ];
 /**
@@ -120,6 +122,7 @@ export { AHEAD_OF_SERVER } from './ahead';
  *  - `kept_lifts`: app-config `liftLibrary` (gym.md "Kept lifts").
  *  - `training_plans`: app-config `trainingPlans` (training-plans.md §7).
  *  - `pauses`: app-config `pauses` (pauses.md §1, #981).
+ *  - `day_tags`: app-config `dayTags` (day-tags.md, P15).
  */
 const ENTITY_FLAGS: Partial<Record<EntityName, () => boolean>> = {
   user_recipes: serverHasUserRecipes,
@@ -128,6 +131,7 @@ const ENTITY_FLAGS: Partial<Record<EntityName, () => boolean>> = {
   kept_lifts: serverHasLiftLibrary,
   training_plans: serverHasTrainingPlans,
   pauses: serverHasPauses,
+  day_tags: serverHasDayTags,
 };
 /** The server doesn't announce this entity: no request for it now. */
 export const entityOff = (entity: EntityName): boolean => {
@@ -520,7 +524,8 @@ const opKey = (o: { entity: string; clientId: string }) => `${o.entity}:${o.clie
  * features/checkin/schema.ts). A live server row can clash with a different live local
  * row on these.
  */
-const NATURAL_KEY: Partial<Record<EntityName, 'localDate' | 'externalId' | 'weekOf' | 'hcRecordId' | 'exerciseId'>> = {
+type KeyColumn = 'localDate' | 'externalId' | 'weekOf' | 'hcRecordId' | 'exerciseId' | 'tag';
+const NATURAL_KEY: Partial<Record<EntityName, KeyColumn | readonly KeyColumn[]>> = {
   day_offs: 'localDate',
   weight_entries: 'externalId',
   check_ins: 'weekOf',
@@ -533,6 +538,8 @@ const NATURAL_KEY: Partial<Record<EntityName, 'localDate' | 'externalId' | 'week
   body_measurements: 'localDate',
   // One live row per lift (gym.md "Kept lifts"): a 409 already_exists is adopted
   kept_lifts: 'exerciseId',
+  // One live row per day and tag (day-tags.md §1): a 409 already_exists is adopted
+  day_tags: ['localDate', 'tag'],
 };
 
 type Row = Record<string, unknown>;
@@ -587,15 +594,17 @@ type Clash =
 function resolveNaturalKeyClash(db: Db, entity: EntityName, srv: ServerEntity, clientId: string): Clash {
   const key = NATURAL_KEY[entity];
   if (!key || srv.deletedAt) return { kind: 'none' };
-  const value = srv[key];
-  if (value == null) return { kind: 'none' };
+  // One column, or several (day tags: localDate and tag); every one must be set
+  const keys: readonly KeyColumn[] = typeof key === 'string' ? [key] : key;
+  if (keys.some((k) => srv[k] == null)) return { kind: 'none' };
+  const value = keys.map((k) => String(srv[k])).join('|');
   // Typed as one of the tables: every synced table has clientId and deletedAt.
   const table = ENTITY_TABLES[entity] as typeof dayOffs;
-  const column = (getTableColumns(ENTITY_TABLES[entity]) as Record<string, unknown>)[key] as typeof dayOffs.localDate;
+  const columns = getTableColumns(ENTITY_TABLES[entity]) as Record<string, unknown>;
   const rival = db
     .select()
     .from(table)
-    .where(and(eq(column, value as string), isNull(table.deletedAt), ne(table.clientId, clientId)))
+    .where(and(...keys.map((k) => eq(columns[k] as typeof dayOffs.localDate, srv[k] as string)), isNull(table.deletedAt), ne(table.clientId, clientId)))
     .get() as (Row & { clientId: string; documentId: string | null }) | undefined;
   if (!rival) return { kind: 'none' };
 

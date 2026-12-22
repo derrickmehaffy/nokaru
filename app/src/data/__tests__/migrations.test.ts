@@ -90,7 +90,7 @@ describe('migrations (append-only)', () => {
     expect(readJournal().entries.slice(0, 9)).toEqual(PINNED_JOURNAL);
   });
 
-  it('the journal lists 0000 to 0032 in order, 0032_pauses last, and migrations.js imports each', () => {
+  it('the journal lists 0000 to 0033 in order, 0033_day_tags last, and migrations.js imports each', () => {
     const tags = readJournal().entries.map((e) => e.tag);
     expect(tags).toEqual([
       '0000_sour_terrax',
@@ -126,8 +126,9 @@ describe('migrations (append-only)', () => {
       '0030_sets_rev',
       '0031_training_plans',
       '0032_pauses',
+      '0033_day_tags',
     ]);
-    expect(readJournal().entries.map((e) => e.idx)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32]);
+    expect(readJournal().entries.map((e) => e.idx)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33]);
     const js = fs.readFileSync(path.join(MIGRATIONS_FOLDER, 'migrations.js'), 'utf8');
     for (const tag of tags) {
       const name = `m${tag.slice(0, 4)}`;
@@ -136,7 +137,7 @@ describe('migrations (append-only)', () => {
     }
   });
 
-  it.each(['0002_gyms.sql', '0003_session_gym_client_id.sql', '0004_rekey_map.sql', '0005_incline_feedback.sql', '0006_check_ins.sql', '0007_daily_steps.sql', '0008_daily_steps_time_zone.sql', '0009_meal_estimate_exact.sql', '0010_meal_correction.sql', '0011_water_entries.sql', '0012_saved_meal_use.sql', '0013_saved_meal_leftovers.sql', '0014_my_foods.sql', '0015_meal_photo_fields.sql', '0016_activity_sessions.sql', '0017_session_enrichment.sql', '0018_gym_plates.sql', '0019_user_recipes.sql', '0020_receipt_photo_kind.sql', '0021_activity_distance_source.sql', '0022_session_effort.sql', '0023_sleep_nights.sql', '0024_recipe_source.sql', '0025_body_measurements.sql', '0026_body_photos.sql', '0027_gym_repeats.sql', '0028_recipe_added_by.sql', '0029_kept_lifts.sql', '0030_sets_rev.sql', '0031_training_plans.sql', '0032_pauses.sql'])('%s only creates and adds: no table rebuild, no DROP', (file) => {
+  it.each(['0002_gyms.sql', '0003_session_gym_client_id.sql', '0004_rekey_map.sql', '0005_incline_feedback.sql', '0006_check_ins.sql', '0007_daily_steps.sql', '0008_daily_steps_time_zone.sql', '0009_meal_estimate_exact.sql', '0010_meal_correction.sql', '0011_water_entries.sql', '0012_saved_meal_use.sql', '0013_saved_meal_leftovers.sql', '0014_my_foods.sql', '0015_meal_photo_fields.sql', '0016_activity_sessions.sql', '0017_session_enrichment.sql', '0018_gym_plates.sql', '0019_user_recipes.sql', '0020_receipt_photo_kind.sql', '0021_activity_distance_source.sql', '0022_session_effort.sql', '0023_sleep_nights.sql', '0024_recipe_source.sql', '0025_body_measurements.sql', '0026_body_photos.sql', '0027_gym_repeats.sql', '0028_recipe_added_by.sql', '0029_kept_lifts.sql', '0030_sets_rev.sql', '0031_training_plans.sql', '0032_pauses.sql', '0033_day_tags.sql'])('%s only creates and adds: no table rebuild, no DROP', (file) => {
     const stmts = statements(file);
     expect(stmts.length).toBeGreaterThan(0);
     for (const s of stmts) {
@@ -274,6 +275,15 @@ describe('migrations (append-only)', () => {
 
   it('0032 only creates pauses and its documentId index (pauses.md §1, #981)', () => {
     expect(statements('0032_pauses.sql').map((st) => st.split('(')[0].trim())).toEqual(['CREATE TABLE `pauses`', 'CREATE UNIQUE INDEX `pauses_documentId_unique` ON `pauses`']);
+  });
+
+  it('0033 only creates day_tags, its documentId index and the one-live-row-per-day-and-tag index (P15)', () => {
+    expect(statements('0033_day_tags.sql').map((st) => st.split('(')[0].trim())).toEqual([
+      'CREATE TABLE `day_tags`',
+      'CREATE UNIQUE INDEX `day_tags_documentId_unique` ON `day_tags`',
+      'CREATE UNIQUE INDEX `day_tags_localDate_tag_live_unique` ON `day_tags`',
+    ]);
+    expect(statements('0033_day_tags.sql')[2]).toContain('WHERE "day_tags"."deletedAt" IS NULL');
   });
 
   it('0031 only creates training_plans and its documentId index, and adds the four nullable plan fields to workout_sessions (training-plans.md §2, §5)', () => {
