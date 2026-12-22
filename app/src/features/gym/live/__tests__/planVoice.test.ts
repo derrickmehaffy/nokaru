@@ -31,6 +31,7 @@ const PLAN: RunnablePlan = {
   lighterWeeks: [],
   weekSets: [],
   weekdays: null,
+  lighterLoadPct: null,
   updatedAt: new Date(T0).toISOString(),
 };
 
