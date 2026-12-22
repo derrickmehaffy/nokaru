@@ -4,7 +4,7 @@
  * nothing asked and nothing written to a gym (a plan lift the gym lacks stays in the plan, §7; the
  * phone offers swaps on the day). The default gym's equipment only sorts the list.
  *
- * A lift's own fields open in the lift sheet (a later PR). A lift with week-by-week values says
+ * A lift's own fields open in the lift sheet (PlanLiftSheet.tsx); its start weight on the big number pad. A lift with week-by-week values says
  * they're edited on the web; a superset's lifts can't be moved apart here.
  *
  * Day and lift names are the user's text or library names: plain Text, never inside a copy string.
@@ -15,6 +15,7 @@ import { MAX_DAY_LIFTS, MAX_SETS, PLAN_DAY_NAME_MAX, planGroupOf } from '@nokaru
 
 import { useDb } from '@/data/DbProvider';
 import { useAppConfig } from '@/features/appConfig/appConfig';
+import { useUnitPrefs } from '@/units/display';
 import { effectiveDefault, useGyms } from '@/features/gyms/data';
 import { GymField } from '@/features/gyms/ui';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -24,9 +25,13 @@ import { ScreenHeader } from '@/ui/ScreenHeader';
 
 import { copy, fmt } from './copy';
 import { LiftPickerSheet } from './LiftPickerSheet';
-import { addLift, canMoveLift, dayMostSets, hasWeekValues, moveLift, removeLift, setDayFields } from './planEditor';
+import { NumberPadSheet } from './NumberPadSheet';
+import { formatWeight, spokenUnit } from './plan';
+import { PlanLiftSheet, startUnit } from './PlanLiftSheet';
+import { addLift, canMoveLift, dayMostSets, hasWeekValues, moveLift, removeLift, setDayFields, setLiftFields } from './planEditor';
 import { RowActions } from './planEditorUi';
 import { usePlanEditor } from './planEditorStore';
+import { liftName } from './library';
 import { planLiftLine } from './planText';
 import { GymButton, SectionLabel, Stepper } from './ui';
 
@@ -49,6 +54,9 @@ export function DayEditorBody({ dayKey }: { dayKey: string }) {
   const weekReps = useAppConfig((c) => c.planWeekReps);
   const gym = effectiveDefault(useGyms(db));
   const [picking, setPicking] = useState(false);
+  // The lift whose sheet is open, and whether its start weight's number pad is showing instead
+  const [editing, setEditing] = useState<{ key: string; pad: boolean; text: string } | null>(null);
+  const { units } = useUnitPrefs();
   const day = draft?.days.find((d) => d.key === dayKey) ?? null;
   const hide = useMemo(() => new Set(day?.lifts.map((l) => l.exerciseId) ?? []), [day]);
 
@@ -113,6 +121,7 @@ export function DayEditorBody({ dayKey }: { dayKey: string }) {
               name={line.name}
               testID={`plan-day-lift-${lift.key}`}
               moveHint={inGroup ? copy['planDay.superHint'] : undefined}
+              onEdit={() => setEditing({ key: lift.key, pad: false, text: lift.startWeight ? formatWeight(lift.startWeight.weight) : '' })}
               onUp={up ? () => update((d) => moveLift(d, dayKey, lift.key, -1)) : undefined}
               onDown={down ? () => update((d) => moveLift(d, dayKey, lift.key, 1)) : undefined}
               onRemove={() => update((d) => removeLift(d, dayKey, lift.key))}
@@ -129,6 +138,36 @@ export function DayEditorBody({ dayKey }: { dayKey: string }) {
         <Text testID="plan-day-full" style={[caption, { color: t.muted }]}>{copy['planDay.full']}</Text>
       )}
 
+      {(() => {
+        const lift = editing ? day.lifts.find((l) => l.key === editing.key) : undefined;
+        if (!editing || !lift) return null;
+        const name = liftName(lift.exerciseId);
+        if (editing.pad) {
+          const unit = startUnit(lift, units);
+          return (
+            <NumberPadSheet
+              kind="weight"
+              title={fmt('pad.title.weight', { machine: name, what: copy['planLift.start.title'] })}
+              value={editing.text}
+              unitWords={spokenUnit(unit)}
+              onChange={(text) => {
+                setEditing({ ...editing, text });
+                const w = Number(text);
+                update((d) => setLiftFields(d, dayKey, lift.key, { startWeight: text === '' || !Number.isFinite(w) ? null : { weight: Math.min(w, 2000), unit } }));
+              }}
+              onClose={() => setEditing({ ...editing, pad: false })}
+            />
+          );
+        }
+        return (
+          <PlanLiftSheet
+            lift={lift}
+            onChange={(patch) => update((d) => setLiftFields(d, dayKey, lift.key, patch))}
+            onOpenWeight={() => setEditing({ ...editing, pad: true })}
+            onClose={() => setEditing(null)}
+          />
+        );
+      })()}
       {picking ? (
         <LiftPickerSheet
           planning
