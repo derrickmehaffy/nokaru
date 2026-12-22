@@ -12,6 +12,9 @@ import { dayOffCopy } from '@/features/dayoff/copy';
 import { markDayOff, unmarkDayOff } from '@/features/dayoff/data';
 import { DayMenu } from '@/features/dayoff/DayMenu';
 import { DayOffLine } from '@/features/dayoff/DayOffLine';
+import { useDayTags } from '@/features/daytags/data';
+import { DayTagSheet } from '@/features/daytags/DayTagSheet';
+import { DayTagsRow } from '@/features/daytags/DayTagsRow';
 import { useIsDayOff } from '@/features/dayoff/useDayOff';
 import { UpdatePrompt } from '@/features/appConfig/UpdatePrompt';
 import { historyCopy } from '@/features/history/copy';
@@ -56,6 +59,7 @@ import {
   logExactMeal,
   logTextMeal,
   nextMilestone,
+  previousDate,
   totals,
   type ExactMeal,
 } from './logic';
@@ -327,6 +331,11 @@ export function TodayScreen() {
     });
   }
 
+  // --- day tags (P15): "Tagged: …" and "Tag today" under the weight chips; the sheet is last on the screen
+  const tags = useDayTags(db, localDate);
+  const [tagging, setTagging] = useState(false);
+  const tagsEl = <DayTagsRow tags={tags} onOpen={() => setTagging(true)} />;
+
   // --- day off (spec §8.6: one neutral line; nothing else on the screen changes) -----
   const isDayOff = useIsDayOff(db, localDate);
   const setDayOff = (off: boolean, withToast = true) => {
@@ -484,6 +493,7 @@ export function TodayScreen() {
             <View style={styles.left}>
               {heroEl}
               <StatChips chips={chips} notes={stepsNotes} />
+              {tagsEl}
               {waterEl}
             </View>
             <View style={styles.right}>
@@ -507,6 +517,7 @@ export function TodayScreen() {
             {gymFirst ? workoutEl : null}
             {heroEl}
             <StatChips chips={chips} notes={stepsNotes} />
+            {tagsEl}
             {logEl}
             {listEl}
             {waterEl}
@@ -531,6 +542,7 @@ export function TodayScreen() {
         <TargetsUpdateSheet db={db} update={targetsUpdate} onClose={closeTargets} onDone={() => setTargetsSheet(false)} returnFocusRef={targetsBannerRef} />
       ) : null}
       {recoveryWhy ? <RecoveryInfoSheet hint={recoveryWhy} onClose={() => setRecoveryWhy(null)} /> : null}
+      {tagging ? <DayTagSheet db={db} today={localDate} yesterday={previousDate(localDate)} onClose={() => setTagging(false)} /> : null}
     </View>
   );
 }

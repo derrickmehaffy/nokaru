@@ -28,6 +28,7 @@ import { resetTargetsOffer } from '../features/targetsUpdate/offer';
 import { resetWidgetForSignOut } from '../features/widget/store';
 import { clearBodyPhotosForced, clearPhotosRemovedNotice } from '../features/progress/body/photos/files';
 import { clearRecovery } from '../features/health/recovery/store';
+import { clearPeriodDays } from '../features/daytags/periodStore';
 import type { AccountGuard } from './accountGuard';
 import { getMe } from './me';
 import { CachedMeSchema, type CachedMe, type Role } from './schemas';
@@ -314,6 +315,8 @@ export async function clearLocalSession(notice: AuthNotice = null): Promise<void
   clearBedtime();
   // The user's own maximum heart rate (heart-rate-zones.md Z1): health data kept on this phone, every sign-out
   clearOwnMaxHr();
+  // The Period day tag lives on this phone only (owner decision 2026-12-03, #572): every sign-out
+  clearPeriodDays();
   // The gym's pending "Rest done" and its "Log as planned" nonce: no button on a signed-out phone.
   void cancelRestNotificationForSignOut();
   // "Update my targets?" was asked of this account: the next one is asked afresh (targets-v2.md §3)

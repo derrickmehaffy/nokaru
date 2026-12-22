@@ -261,7 +261,7 @@ describe('the screen', () => {
     client.apiFetch.mockRejectedValue(apiError(409, { code: 'export_in_progress' }));
     await draw();
     expect(screen.getByText(exportCopy.included)).toBeOnTheScreen();
-    expect(screen.getByTestId('export-not-included')).toHaveTextContent(/added here, never sent to Nokaru: recovery nights and this phone’s settings/);
+    expect(screen.getByTestId('export-not-included')).toHaveTextContent(/added here, never sent to Nokaru: recovery nights, Period dates and this phone’s settings/);
     // #1028: no progress photos on this phone, so no switch for them
     expect(screen.queryByTestId('export-progress-photos')).toBeNull();
     expect(screen.getByRole('switch', { name: `${exportCopy.photos}, ${exportCopy.photosSub}` }).props.accessibilityState).toMatchObject({ checked: false });
