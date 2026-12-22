@@ -29,6 +29,7 @@ import {
   PLAN_TEMPLATES,
   planIssues,
   TrainingPlanFieldsSchema,
+  TrainingPlanPatch,
   Correction,
   DailyStepsInput,
   WaterEntryInput,
@@ -182,14 +183,17 @@ const KeptLiftCreate = KeptLiftInput.strict().refine((v) => Date.parse(v.addedAt
 const KeptLiftUpdate = z.object({}).strict();
 
 /**
- * Training plans (training-plans.md §2, §7 "The phone's plan library"): the web builds and edits them.
- * This phone starts one from a template, unedited, and switches which one is active. So a create is a
- * template's plan exactly as bundled (`source: 'template'`, a known `templateId`, the template's own
- * name and content; `revision` 1 stays on the local row, sync never sends it), and an update carries
- * `active` and nothing else (the server turns the owner's other plans off in the same write, §3).
+ * Training plans (training-plans.md §2, §7, §7a). This phone starts a plan from a template, unedited,
+ * builds and edits plans in its editor (#1002), and switches which one is active.
+ * - A create is either a template's plan exactly as bundled (`source: 'template'`, a known
+ *   `templateId`, the template's own name and content), or the user's own (`scratch` or `copy`,
+ *   `templateId` null) under the whole-plan rules (`planIssues`). `revision` 1 stays on the local
+ *   row; sync never sends it.
+ * - An update is the shared PUT schema (`TrainingPlanPatch`), strict. The editor checks the merged
+ *   plan with `TrainingPlanInput` before it enqueues (planEditor.ts); the server checks it again.
  */
 const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-const TrainingPlanCreate = TrainingPlanFieldsSchema.extend({ source: z.literal('template'), templateId: z.string(), revision: z.literal(1) })
+const TrainingPlanTemplateCreate = TrainingPlanFieldsSchema.extend({ source: z.literal('template'), templateId: z.string(), revision: z.literal(1) })
   .strict()
   .superRefine((plan, ctx) => {
     const t = PLAN_TEMPLATES.find((x) => x.id === plan.templateId);
@@ -209,7 +213,13 @@ const TrainingPlanCreate = TrainingPlanFieldsSchema.extend({ source: z.literal('
     if (!unedited) ctx.addIssue({ code: 'custom', path: ['days'], message: 'A template’s plan, unedited' });
     for (const issue of planIssues(plan)) ctx.addIssue({ code: 'custom', path: issue.path, message: issue.message });
   });
-const TrainingPlanUpdate = z.object({ active: z.boolean() }).strict();
+const TrainingPlanOwnCreate = TrainingPlanFieldsSchema.extend({ source: z.enum(['scratch', 'copy']), templateId: z.null(), revision: z.literal(1) })
+  .strict()
+  .superRefine((plan, ctx) => {
+    for (const issue of planIssues(plan)) ctx.addIssue({ code: 'custom', path: issue.path, message: issue.message });
+  });
+const TrainingPlanCreate = z.union([TrainingPlanTemplateCreate, TrainingPlanOwnCreate]);
+const TrainingPlanUpdate = TrainingPlanPatch.strict();
 /**
  * Planned breaks (pauses.md §1): the shared shape and length rule; the date-relative rules (14 back,
  * 365 ahead, no overlap, 5 open) are pauses/data.ts's before enqueue, and the server's.
