@@ -58,5 +58,13 @@ describe('daily bars', () => {
     expect(streak(of, 64, '2026-11-28', '2026-01-01')).toBe(3);
     expect(streak(of, 64, '2026-11-28', '2026-11-27')).toBe(2);
     expect(streak(() => null, 64, '2026-11-28', '2026-01-01')).toBe(0);
+    // A planned break's days neither count nor break it (pauses.md §3c)
+    const met = new Set(['2026-11-20', '2026-11-21', '2026-11-27']);
+    const ofMet = (d: string) => (met.has(d) ? 70 : 10);
+    const onBreak = (d: string) => d >= '2026-11-22' && d <= '2026-11-26';
+    expect(streak(ofMet, 64, '2026-11-28', '2026-01-01')).toBe(1);
+    expect(streak(ofMet, 64, '2026-11-28', '2026-01-01', onBreak)).toBe(3);
+    // Only break days: no streak from them alone
+    expect(streak(() => 10, 64, '2026-11-26', '2026-01-01', onBreak)).toBe(0);
   });
 });

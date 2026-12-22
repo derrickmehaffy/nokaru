@@ -42,16 +42,18 @@ const LiveOut = z.object({
       reps: z.number().nullable(),
       weight: z.number().nullable(),
       unit: Unit,
+      /** #1125: an assisted lift: `weight` is help. */
+      help: z.literal(true).optional(),
     })
     .nullable(),
-  next: z.object({ exerciseId: z.string(), variant: z.string().optional(), exercise: z.string().nullable(), sets: z.number(), reps: z.number().nullable(), weight: z.number().nullable(), unit: Unit }).nullable(),
+  next: z.object({ exerciseId: z.string(), variant: z.string().optional(), exercise: z.string().nullable(), sets: z.number(), reps: z.number().nullable(), weight: z.number().nullable(), unit: Unit, help: z.literal(true).optional() }).nullable(),
   pendingOnPhone: z.number(),
   undid: z.string().optional(),
   setsLeft: z.number().optional(),
 });
 
 const SAY_NOTE =
-  'Read `say` to the user as it is: one or two sentences in their units. `pendingOnPhone` is how many commands the phone hasn’t applied yet (it applies them when the app is next open). An `exercise` of null is one the user added themselves: call it “this exercise”.';
+  'Read `say` to the user as it is: one or two sentences in their units. `pendingOnPhone` is how many commands the phone hasn’t applied yet (it applies them when the app is next open). An `exercise` of null is one the user added themselves: call it “this exercise”. `help: true` marks an assisted lift: its weight is help (a counterweight), so more is easier and progress is less help; say “help”, never “weight”, for it.';
 /** mcp-voice-control.md §13 (Security on #1027): a drop tag takes a set out of the next weight's working sets. */
 const EFFORT_NOTE = 'How the set felt, only if the user said so: easy, ok or hard.';
 const TAG_NOTE = '`drop` only when the user said it was a drop set; `failure` only when they said they went to failure.';

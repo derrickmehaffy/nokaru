@@ -52,6 +52,7 @@ export function HeroCard({
   rebuilding = false,
   steady = null,
   edHeld = false,
+  breakHeld = false,
 }: {
   stats: CheckInStats;
   rate: LossRateResult;
@@ -69,6 +70,11 @@ export function HeroCard({
   steady?: { lowKg: number; highKg: number; inBand: boolean } | null;
   /** #1049: the eating-disorder setting held back the week's offer (`offer.edSafe`, a calm line). */
   edHeld?: boolean;
+  /**
+   * pauses.md §3a: a planned break is in the last 3 weeks (`offer.paused`, a calm line in place of the
+   * held-offer lines). A rate the break left without enough weigh-ins isn't asked for either.
+   */
+  breakHeld?: boolean;
 }) {
   const { t } = useTheme();
   const showBoth = useUnitPrefs().showBoth;
@@ -113,9 +119,11 @@ export function HeroCard({
               {cfmt('checkin.hero.sub', { w: signedWeight(stats.sinceStartKg, units, showBoth) })}
             </Text>
           ) : null}
-          <Text testID="checkin-rate-line" accessibilityLabel={spokenText(rateLine(rate, units, rebuilding, showBoth))} style={[label, { color: t.muted }]}>
-            {rateLine(rate, units, rebuilding, showBoth)}
-          </Text>
+          {breakHeld && rate.status === 'notEnoughData' ? null : (
+            <Text testID="checkin-rate-line" accessibilityLabel={spokenText(rateLine(rate, units, rebuilding, showBoth))} style={[label, { color: t.muted }]}>
+              {rateLine(rate, units, rebuilding, showBoth)}
+            </Text>
+          )}
         </>
       )}
       {!steady && rebuilding && rate.status === 'notEnoughData' ? (
@@ -129,7 +137,12 @@ export function HeroCard({
           {checkinCopy['offer.steady.inBand']}
         </Text>
       ) : null}
-      {edHeld ? (
+      {breakHeld ? (
+        <Text testID="checkin-break-held" style={[label, { color: t.muted }]}>
+          {checkinCopy['offer.paused']}
+        </Text>
+      ) : null}
+      {edHeld && !breakHeld ? (
         <Text testID="checkin-ed-held" style={[label, { color: t.muted }]}>
           {checkinCopy['offer.edSafe']}
         </Text>

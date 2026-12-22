@@ -25,6 +25,7 @@ import { setDbChangeSource } from '@/data/live';
 import { dayOffs, mealEntries, outbox, weightEntries } from '@/data/schema';
 import { resetSyncRuntime } from '@/data/sync';
 import { checkinCopy } from '@/features/checkin/copy';
+import { pauses } from '@/features/pauses/schema';
 import { flushProfileNow } from '@/features/checkin/profileSync';
 import { logWater } from '@/features/water/data';
 import { resetWaterSettingsForTests } from '@/features/water/settings';
@@ -634,6 +635,24 @@ describe('the adaptive offer', () => {
     expect(on?.inputs.decision.eatingDisorderSafe).toBe(true);
     expect(on?.decision).toMatchObject({ offer: null, noOfferReason: 'eatingDisorderSafe' });
     expect(on?.edHeld).toBe(true);
+  });
+
+  it('a planned break in the last 3 weeks offers nothing and says so calmly (pauses.md §3a, #981)', async () => {
+    seedWeeks({ kgPerWeek: 0.1 });
+    db.insert(pauses).values({ clientId: uuid(), updatedAt: NOW_ISO, fromDate: day(15), toDate: day(17) }).run();
+    await openSheet();
+    expect(screen.queryByTestId('card-offer')).toBeNull();
+    expect(screen.getByTestId('checkin-break-held')).toHaveTextContent('No change suggested yet: your break is still in the last three weeks.');
+    expect(screen.queryByTestId('checkin-ed-held')).toBeNull();
+    const week = buildCheckInWeek(db, { today: MONDAY, profile: useProfile.getState().profile });
+    expect(week?.breakHeld).toBe(true);
+    expect(week?.decision.offer).toBeNull();
+  });
+
+  it('a week entirely inside a break is not due (pauses.md §3a)', () => {
+    seedWeeks({ kgPerWeek: 0.1 });
+    db.insert(pauses).values({ clientId: uuid(), updatedAt: NOW_ISO, fromDate: day(22), toDate: day(28) }).run();
+    expect(buildCheckInWeek(db, { today: MONDAY, profile: useProfile.getState().profile })).toBeNull();
   });
 
   it('with the setting off the same week still offers (and no calm line)', async () => {

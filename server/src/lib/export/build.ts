@@ -92,7 +92,8 @@ json/profile.json   your profile, targets and preferences. "hideSomeFoodFeatures
 json/food-profile.json   your food preferences, exactly as the app shows them (null if none)
 json/claude.json your Claude connections and the changes Claude made (no tokens)
 csv/             the same data for spreadsheets. Units are in the column names (weight_kg, amount_ml);
-                 a gym set's weight is in its own unit column.
+                 a gym set's weight is in its own unit column. On an assisted lift (assisted-pullup)
+                 the weight is help (a counterweight): more help is easier.
 photos/meals/    your meal photos (512 px), only if you asked for them
 
 Only what's on the server is here: sync the app first. What's left out is listed in manifest.json.

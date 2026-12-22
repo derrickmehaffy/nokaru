@@ -23,7 +23,10 @@ import {
   serverHasPastSetChanges,
   serverHasSetsPrecondition,
   serverHasTrainingPlans,
-  serverHasClaudeFoodChanges, serverHasMaintenanceGoal, serverHasFoodProfileConnector,
+  serverHasClaudeFoodChanges, serverHasMaintenanceGoal, serverHasFoodProfileConnector, serverHasGoalConnector,
+  FLAGS,
+  NO_FLAGS,
+  serverHas, serverHasPauses, serverHasBreakWrites, serverHasExportStream,
   serverHasPreferences,
   serverHasVoiceControl,
   serverHasLiveCommands,
@@ -79,6 +82,23 @@ beforeEach(() => {
 });
 afterEach(() => setClock(null));
 
+describe('the flag list (one per line, sorted)', () => {
+  it('is sorted and has no repeats, so a new flag has one right place', () => {
+    expect([...FLAGS]).toEqual([...new Set(FLAGS)].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase())));
+  });
+
+  it('every flag is on only for a literal true from the server, and off in the reset', async () => {
+    resetAppConfig();
+    for (const f of FLAGS) expect(serverHas(f)).toBe(false);
+    answer = { status: 200, body: { minVersionCode: 10200, ...Object.fromEntries(FLAGS.map((f) => [f, true])) } };
+    await refreshAppConfig({ force: true });
+    for (const f of FLAGS) expect(serverHas(f)).toBe(true);
+    answer = { status: 200, body: { minVersionCode: 10200, ...Object.fromEntries(FLAGS.map((f) => [f, 'true'])) } };
+    await refreshAppConfig({ force: true });
+    for (const f of FLAGS) expect(serverHas(f)).toBe(false);
+  });
+});
+
 describe('logic', () => {
   it('prompts only a known build below a set minimum', () => {
     expect(needsUpdate(2, 10200)).toBe(true);
@@ -102,7 +122,7 @@ describe('refreshAppConfig', () => {
     await refreshAppConfig();
     expect(requests).toEqual([{ path: '/api/app-config', auth: null }]);
     expect(useAppConfig.getState().minVersionCode).toBe(10200);
-    expect(JSON.parse(Storage.getItemSync(APP_CONFIG_KEY) as string)).toEqual({ minVersionCode: 10200, myFoods: false, activities: false, gymHrPatch: false, gymPlates: false, userRecipes: false, receiptPhoto: false, barcodeLookup: false, gpsDistance: false, sessionEffort: false, sleepNights: false, recipeImportPhoto: false, bodyMeasurements: false, gymRepeats: false, recipeImportUrl: false, liveCommands: false, targetsVersion: false, amountQuestions: false, stepRampCap: false, mcpRecipes: false, mcpRecipesArea: false, foodProfile: false, eatingDisorderSafe: false, mcpWater: false, pushupRung: false, liftLibrary: false, voiceControl: false, liveVariant: false, liveLiftUnit: false, pastSetChanges: false, setsPrecondition: false, trainingPlans: false, claudeFoodChanges: false, preferences: false, maintenanceGoal: false, foodProfileConnector: false, fetchedAt: NOW, cachedFor: 2 });
+    expect(JSON.parse(Storage.getItemSync(APP_CONFIG_KEY) as string)).toEqual({ minVersionCode: 10200, ...NO_FLAGS, fetchedAt: NOW, cachedFor: 2 });
   });
 
   it('gymHrPatch only when the server says exactly true (activity.md §2; QA 2 on #357)', async () => {
@@ -461,6 +481,32 @@ describe('refreshAppConfig', () => {
     expect(loaded).toEqual([true, false, false, false]);
   });
 
+  it('exportStream only when the server says exactly true, and from the cache only when literally true (profile.md, exportStream)', async () => {
+    expect(serverHasExportStream()).toBe(false);
+    answer = { status: 200, body: { minVersionCode: 10200, exportStream: true } };
+    await refreshAppConfig();
+    expect(useAppConfig.getState().exportStream).toBe(true);
+    expect(serverHasExportStream()).toBe(true);
+    expect(JSON.parse(Storage.getItemSync(APP_CONFIG_KEY) as string)).toMatchObject({ exportStream: true });
+    for (const v of [1, 'true', {}, null, undefined]) {
+      answer = { status: 200, body: { minVersionCode: 10200, exportStream: v } };
+      await refreshAppConfig({ force: true });
+      expect(serverHasExportStream()).toBe(false);
+    }
+    const loaded: boolean[] = [];
+    for (const cached of [true, 'true', 1, undefined]) {
+      jest.isolateModules(() => {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- isolateModules needs a fresh require
+        const KV = (require('expo-sqlite/kv-store') as { default: typeof Storage }).default;
+        KV.setItemSync(APP_CONFIG_KEY, JSON.stringify({ minVersionCode: 10200, exportStream: cached, fetchedAt: NOW }));
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- isolateModules needs a fresh require
+        const mod = require('../appConfig') as typeof import('../appConfig');
+        loaded.push(mod.useAppConfig.getState().exportStream);
+      });
+    }
+    expect(loaded).toEqual([true, false, false, false]);
+  });
+
   it('foodProfileConnector only when the server says exactly true, and from the cache only when literally true (mcp-food-profile.md §1)', async () => {
     answer = { status: 200, body: { minVersionCode: 10200, foodProfileConnector: true } };
     await refreshAppConfig();
@@ -480,6 +526,78 @@ describe('refreshAppConfig', () => {
         // eslint-disable-next-line @typescript-eslint/no-require-imports -- isolateModules needs a fresh require
         const mod = require('../appConfig') as typeof import('../appConfig');
         loaded.push(mod.useAppConfig.getState().foodProfileConnector);
+      });
+    }
+    expect(loaded).toEqual([true, false, false, false]);
+  });
+
+  it('goalConnector only when the server says exactly true, and from the cache only when literally true (mcp-set-goal.md §1)', async () => {
+    answer = { status: 200, body: { minVersionCode: 10200, goalConnector: true } };
+    await refreshAppConfig();
+    expect(serverHasGoalConnector()).toBe(true);
+    expect(JSON.parse(Storage.getItemSync(APP_CONFIG_KEY) as string)).toMatchObject({ goalConnector: true });
+    for (const v of [1, 'true', {}, null]) {
+      answer = { status: 200, body: { minVersionCode: 10200, goalConnector: v } };
+      await refreshAppConfig({ force: true });
+      expect(serverHasGoalConnector()).toBe(false);
+    }
+    const loaded: boolean[] = [];
+    for (const cached of [true, 'true', 1, undefined]) {
+      jest.isolateModules(() => {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- isolateModules needs a fresh require
+        const KV = (require('expo-sqlite/kv-store') as { default: typeof Storage }).default;
+        KV.setItemSync(APP_CONFIG_KEY, JSON.stringify({ minVersionCode: 10200, goalConnector: cached, fetchedAt: NOW }));
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- isolateModules needs a fresh require
+        const mod = require('../appConfig') as typeof import('../appConfig');
+        loaded.push(mod.useAppConfig.getState().goalConnector);
+      });
+    }
+    expect(loaded).toEqual([true, false, false, false]);
+  });
+
+  it('pauses only when the server says exactly true, and from the cache only when literally true (pauses.md §1)', async () => {
+    answer = { status: 200, body: { minVersionCode: 10200, pauses: true } };
+    await refreshAppConfig();
+    expect(serverHasPauses()).toBe(true);
+    expect(JSON.parse(Storage.getItemSync(APP_CONFIG_KEY) as string)).toMatchObject({ pauses: true });
+    for (const v of [1, 'true', {}, null]) {
+      answer = { status: 200, body: { minVersionCode: 10200, pauses: v } };
+      await refreshAppConfig({ force: true });
+      expect(serverHasPauses()).toBe(false);
+    }
+    const loaded: boolean[] = [];
+    for (const cached of [true, 'true', 1, undefined]) {
+      jest.isolateModules(() => {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- isolateModules needs a fresh require
+        const KV = (require('expo-sqlite/kv-store') as { default: typeof Storage }).default;
+        KV.setItemSync(APP_CONFIG_KEY, JSON.stringify({ minVersionCode: 10200, pauses: cached, fetchedAt: NOW }));
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- isolateModules needs a fresh require
+        const mod = require('../appConfig') as typeof import('../appConfig');
+        loaded.push(mod.useAppConfig.getState().pauses);
+      });
+    }
+    expect(loaded).toEqual([true, false, false, false]);
+  });
+
+  it('breakWrites only when the server says exactly true, and from the cache only when literally true (mcp-plan-break.md §1)', async () => {
+    answer = { status: 200, body: { minVersionCode: 10200, breakWrites: true } };
+    await refreshAppConfig();
+    expect(serverHasBreakWrites()).toBe(true);
+    expect(JSON.parse(Storage.getItemSync(APP_CONFIG_KEY) as string)).toMatchObject({ breakWrites: true });
+    for (const v of [1, 'true', {}, null]) {
+      answer = { status: 200, body: { minVersionCode: 10200, breakWrites: v } };
+      await refreshAppConfig({ force: true });
+      expect(serverHasBreakWrites()).toBe(false);
+    }
+    const loaded: boolean[] = [];
+    for (const cached of [true, 'true', 1, undefined]) {
+      jest.isolateModules(() => {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- isolateModules needs a fresh require
+        const KV = (require('expo-sqlite/kv-store') as { default: typeof Storage }).default;
+        KV.setItemSync(APP_CONFIG_KEY, JSON.stringify({ minVersionCode: 10200, breakWrites: cached, fetchedAt: NOW }));
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- isolateModules needs a fresh require
+        const mod = require('../appConfig') as typeof import('../appConfig');
+        loaded.push(mod.useAppConfig.getState().breakWrites);
       });
     }
     expect(loaded).toEqual([true, false, false, false]);

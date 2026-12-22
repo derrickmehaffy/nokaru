@@ -118,7 +118,9 @@ class SessionCardSpecTest {
     assertEquals("rest-id-1", spec.tag)
     assertEquals(SessionCardSpecs.EXPO_NOTIFY_ID, spec.notificationId)
     assertEquals(0, spec.notificationId) // expo-notifications posts every notification with id 0
-    assertEquals(90_000L, spec.timeoutAfterMs)
+    // Kept past the end until "Rest done" replaces it, which can be late without exact alarms (#954)
+    assertEquals(90_000L + SessionCardSpecs.REST_GRACE_MS, spec.timeoutAfterMs)
+    assertEquals(120_000L, SessionCardSpecs.REST_GRACE_MS)
     assertTrue(spec.chronometerCountDown)
     assertTrue(spec.promoted)
   }
@@ -128,6 +130,8 @@ class SessionCardSpecTest {
     val spec = SessionCardSpecs.counting(now + 60_000, now, "Warm-up · bike", "5 minutes", "Gym session", null)!!
     assertNull(spec.tag)
     assertEquals(RestCountdownSpecs.NOTIFICATION_ID, spec.notificationId)
+    // Cardio has no "Rest done" to wait for: it ends with its time
+    assertEquals(60_000L, spec.timeoutAfterMs)
   }
 
   @Test
@@ -149,6 +153,22 @@ class SessionCardSpecTest {
     assertEquals(0L, spec.timeoutAfterMs)
     assertTrue(spec.ongoing)
     assertFalse(spec.promoted)
+  }
+
+  @Test
+  fun theCardHasItsOwnChannelAtDefaultImportanceSoALockScreenListsIt() {
+    // #954: LOW ("silent") notifications are hidden from a secure lock screen by default
+    val rest = SessionCardSpecs.counting(now + 90_000, now, "a", "b", "c", "t")!!
+    val next = SessionCardSpecs.upNext("a", "", "c")
+    for (spec in listOf(rest, next)) {
+      assertEquals("gym-session", spec.channelId)
+      assertTrue(spec.channelDefault)
+      assertTrue(spec.silent)
+      assertTrue(spec.onlyAlertOnce)
+    }
+    // The workout's notification and the old countdown keep theirs
+    assertFalse(RestCountdownSpecs.build(now + 90_000, now, "Rest", "")!!.channelDefault)
+    assertEquals("rest-countdown", RestCountdownSpecs.CHANNEL_ID)
   }
 
   @Test

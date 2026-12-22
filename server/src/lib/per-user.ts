@@ -22,6 +22,8 @@ export const PER_USER_UIDS = [
   'api::training-plan.training-plan',
   // day-tags.md §2: preset tags on a day (period never reaches the server)
   'api::day-tag.day-tag',
+  // pauses.md §1: planned breaks, dates only
+  'api::pause.pause',
 ] as const;
 
 export type PerUserUid = (typeof PER_USER_UIDS)[number];

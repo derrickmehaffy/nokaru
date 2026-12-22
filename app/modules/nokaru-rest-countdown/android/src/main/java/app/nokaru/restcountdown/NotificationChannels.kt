@@ -11,9 +11,9 @@ import androidx.core.app.NotificationManagerCompat
 
 /** Builds a notification from a [RestCountdownSpec], field for field: shared by the module and the location service. */
 object NotificationChannels {
-  fun ensure(context: Context, channelId: String, channelName: String) {
+  fun ensure(context: Context, channelId: String, channelName: String, importance: Int = NotificationManagerCompat.IMPORTANCE_LOW) {
     NotificationManagerCompat.from(context).createNotificationChannel(
-      NotificationChannelCompat.Builder(channelId, NotificationManagerCompat.IMPORTANCE_LOW)
+      NotificationChannelCompat.Builder(channelId, importance)
         .setName(channelName)
         .setShowBadge(false)
         .setVibrationEnabled(false)
@@ -35,7 +35,7 @@ object NotificationChannels {
       .setOnlyAlertOnce(spec.onlyAlertOnce)
       .setSilent(spec.silent)
       .setVisibility(spec.visibility)
-      .setPriority(NotificationCompat.PRIORITY_LOW)
+      .setPriority(if (spec.channelDefault) NotificationCompat.PRIORITY_DEFAULT else NotificationCompat.PRIORITY_LOW)
       .setContentIntent(openAppIntent(context, spec.notificationId))
     if (spec.timeoutAfterMs > 0) builder.setTimeoutAfter(spec.timeoutAfterMs)
     spec.publicTitle?.let { builder.setPublicVersion(publicVersion(context, spec, it)) }

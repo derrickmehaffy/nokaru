@@ -13,7 +13,7 @@ import { AREAS, LIVE_COMMAND, LIVE_SESSION, LIVE_UIDS, NOT_IN_LEGACY, effectiveA
 import { LIVE_MAX_PENDING, liveWriters, purgeLive } from '../../src/lib/mcp-live';
 import { CONSENT_GYM_WORDING_VERSION } from '../../src/plugins/end-users-mcp/server/lib/copy';
 import { hashToken, type AccessGrant } from '../../src/plugins/end-users-mcp/server/services/tokens';
-import { BOTH, HOST, MCP, WRITE_ALL, issueGrant, q, seedUser, type McpUser } from '../helpers/mcp';
+import { BOTH, HOST, MCP, WRITE_ALL, callTool, issueGrant, okOf, q, seedUser, type McpUser } from '../helpers/mcp';
 import { getStrapi, pgSchema, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
 import { as } from '../helpers/users';
 
@@ -385,7 +385,7 @@ describe('the gym connector (§7)', () => {
   });
 
   it('NOT_IN_LEGACY is unchanged and a legacy grant still reads gym, never the live types', async () => {
-    expect(NOT_IN_LEGACY).toEqual(['water', 'checkins', 'foods', 'body', 'recipes', 'day_tags', 'sensitive_tags', 'food_profile']);
+    expect(NOT_IN_LEGACY).toEqual(['water', 'checkins', 'foods', 'body', 'recipes', 'day_tags', 'sensitive_tags', 'food_profile', 'goal']);
     expect(legacyAreas(false).gym).toBe('read');
     const u = await seedUser('Lee Legacy');
     const legacy = await issueGrant(u, null, 'nokaru.read');
@@ -513,6 +513,48 @@ describe('the tools (§5, §6, §8)', () => {
 
   it('app-config answers liveVariant: true, so the app sends variant only to a server that takes it', async () => {
     expect((await request().get('/api/app-config')).body.liveVariant).toBe(true);
+  });
+
+  it('an assisted lift (#1125): its weight is said as help, marked help: true, and a drop set is more help', async () => {
+    const u = await seedUser('Ash Assisted');
+    const g = await issueGym(u);
+    const pull = (setIndex: number) => ({ setIndex, warmup: false, reps: 8, weight: 40, done: false });
+    const press = (setIndex: number) => ({ setIndex, warmup: false, reps: 10, weight: 25, done: false });
+    // The pull-down slot, done on the assisted pull-up machine (40 lb of help), then chest press
+    await put(
+      u,
+      snap({
+        // The phone takes voice weight changes (set_next_weight), as mcp-voice-control.test's sessions do
+        accepts: ['set_weight'],
+        current: { exerciseId: 'lat-pulldown', variant: 'assisted-pullup', setIndex: 1, warmup: false, setNo: 1, setsInExercise: 3, reps: 8, weight: 40 },
+        next: { exerciseId: 'chest-press', sets: 2, reps: 10, weight: 25 },
+        queue: [ref('lat-pulldown', 1), ref('lat-pulldown', 2), ref('lat-pulldown', 3), ref('chest-press', 4), ref('chest-press', 5)],
+        exercises: [
+          { exerciseId: 'lat-pulldown', variant: 'assisted-pullup', sets: [pull(1), pull(2), pull(3)] },
+          { exerciseId: 'chest-press', sets: [press(4), press(5)] },
+        ],
+      })
+    ).expect(200);
+    const status = await said(g.raw, 'workout_status');
+    expect(status.say).toContain('set 1 of 3: 8 with 40 pounds of help.');
+    expect(status.current).toMatchObject({ variant: 'assisted-pullup', help: true });
+    // The loaded lift next isn't help
+    expect(status.next).not.toHaveProperty('help');
+
+    // A drop set is more help: 55 lb (well above the plan) is saved without asking
+    const drop = await said(g.raw, 'log_set', { clientId: randomUUID(), reps: 8, weight: 55, tag: 'drop' });
+    expect(drop.status).toBe('saved');
+    expect(drop.say).toContain('Saved 8 with 55 pounds of help');
+    // Less help is harder: a "drop" at 25 lb is asked about, in help words
+    const harder = await said(g.raw, 'log_set', { clientId: randomUUID(), reps: 7, weight: 25, tag: 'drop' });
+    expect(harder.status).toBe('needs_confirmation');
+    expect(harder.say).toBe('25 pounds of help, not 40? Tell me to log it, or say the right amount of help.');
+
+    // set_next_weight says help too (a voice-control tool: the main connector serves it, not the gym one)
+    const main = await issueGrant(u, { ...WRITE_ALL, gym: 'write' }, BOTH);
+    const changed = okOf(await callTool(main.raw, 'set_next_weight', { clientId: randomUUID(), weight: 35 })) as { status: string; say: string };
+    expect(changed.status).toBe('saved');
+    expect(changed.say).toContain('now has 35 pounds of help for the sets left');
   });
 
   it('a variant (1.9.1) is said in place of the slot’s lift; every key stays exerciseId (App 2’s #817)', async () => {

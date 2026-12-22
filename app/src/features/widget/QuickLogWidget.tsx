@@ -20,9 +20,10 @@
  */
 import { FlexWidget, SvgWidget, TextWidget, type ColorProp } from 'react-native-android-widget';
 
-import { tokens, type Palette } from '@/theme/tokens';
+import type { Palette } from '@/theme/tokens';
 
 import { widgetCopy } from './copy';
+import { widgetPalettes } from './dynamicColours';
 import type { WidgetAction } from './links';
 
 export const QUICK_LOG_WIDGET = 'QuickLog';
@@ -256,10 +257,13 @@ export function QuickLogWidget({ mode, width, height, palette: p, token, fontSca
   );
 }
 
-/** Both themes: the launcher shows the one matching the system's dark or light setting. */
-export function renderQuickLog(args: Omit<QuickLogProps, 'palette'>) {
+/**
+ * Both themes: the launcher shows the one matching the system's dark or light setting. Each follows
+ * the wallpaper colours where the phone has them and they pass AA, else the app palette (#1020).
+ */
+export function renderQuickLog(args: Omit<QuickLogProps, 'palette'>, palettes: { light: Palette; dark: Palette } = widgetPalettes()) {
   return {
-    light: <QuickLogWidget {...args} palette={tokens.light} />,
-    dark: <QuickLogWidget {...args} palette={tokens.dark} />,
+    light: <QuickLogWidget {...args} palette={palettes.light} />,
+    dark: <QuickLogWidget {...args} palette={palettes.dark} />,
   };
 }
