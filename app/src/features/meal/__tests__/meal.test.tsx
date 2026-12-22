@@ -536,6 +536,17 @@ describe('meal detail', () => {
     expect(screen.getByText(`That's the most one meal can hold (${MAX_ITEMS} items).`)).toBeOnTheScreen();
   });
 
+  it('the move sheet draws outside the scrolled content (QA 2 on #1092)', async () => {
+    const id = await seedMeal({ items: SANDWICH, calories: 620, proteinG: 32 });
+    await openMeal(id);
+    await fireEvent.press(screen.getByTestId('move-item-button'));
+    let node = screen.getByTestId('move-item-sheet').parent;
+    while (node) {
+      expect(node.type).not.toBe('RCTScrollView');
+      node = node.parent;
+    }
+  });
+
   it('clearing every item row saves items [] and keeps the totals as hand totals', async () => {
     const id = await seedMeal({ items: SANDWICH, calories: 620, proteinG: 32 });
     await sync();

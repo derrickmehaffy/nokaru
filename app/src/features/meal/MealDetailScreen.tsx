@@ -824,7 +824,6 @@ function MealEditor({
               <Text style={[label, { color: t.accent, fontFamily: fonts.body600 }]}>{MOVE_COPY.button}</Text>
             </Pressable>
           ) : null}
-          <MoveItemSheet open={moving} items={meal.items ?? []} from={meal.slot} busy={moveBusy} onMove={(i, s) => void doMove(i, s)} onClose={() => setMoving(false)} />
 
           <View
             testID="total-row"
@@ -1039,6 +1038,8 @@ function MealEditor({
           <Button title="Save" busy={busy} disabled={pendingRescale != null} onPress={() => void save()} />
         </View>
       </View>
+      {/* Last in the screen, outside the ScrollView: inside it the sheet drew in the scrolled content, clipped on the cover screen */}
+      <MoveItemSheet open={moving} items={meal.items ?? []} from={meal.slot} busy={moveBusy} onMove={(i, s) => void doMove(i, s)} onClose={() => setMoving(false)} />
     </View>
   );
 }
