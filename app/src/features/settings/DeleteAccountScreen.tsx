@@ -13,6 +13,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, fonts, title as titleStyle } from '@/theme/type';
 import { useGymWriteState } from '@/features/health/gymWrite/store';
+import { waterWrite, weightWrite } from '@/features/health/recordWrite/store';
 import { Icon } from '@/ui/Icon';
 import { deleteAccount, DELETE_FIELD_ERROR, DELETE_MESSAGES, DELETE_PASSWORD_MAX, type DeleteOutcome } from './deleteAccount';
 import { SettingsScreen } from './ui';
@@ -22,13 +23,18 @@ export const DELETE_EXPLAINER =
 
 /** Shown when this phone saved gym sessions to Health Connect (gym.md, privacy): those go, the rest stay. */
 export const DELETE_HC_LINE =
-  'Nokaru tries to remove the gym sessions this phone added to Health Connect. Anything else there stays, and you can delete it in Health Connect.';
+  'Nokaru tries to remove the gym sessions, weigh-ins and drinks this phone added to Health Connect. Anything else there stays, and you can delete it in Health Connect.';
 
 type Step = 'password' | 'confirm';
 
 export function DeleteAccountScreen() {
   const { t } = useTheme();
-  const savedToHc = useGymWriteState((s) => s.on || Object.values(s.mine).some((e) => e.v > 0));
+  const wrote = (s: { on: boolean; mine: Record<string, { v: number }> }) => s.on || Object.values(s.mine).some((e) => e.v > 0);
+  const gymToHc = useGymWriteState(wrote);
+  // #957: weigh-ins and drinks this phone wrote count too
+  const weightToHc = weightWrite.use(wrote);
+  const waterToHc = waterWrite.use(wrote);
+  const savedToHc = gymToHc || weightToHc || waterToHc;
   const router = useRouter();
   const db = useDb();
   const [step, setStep] = useState<Step>('password');

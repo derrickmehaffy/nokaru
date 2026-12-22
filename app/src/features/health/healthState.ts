@@ -16,6 +16,7 @@ import Storage from 'expo-sqlite/kv-store';
 import { create } from 'zustand';
 
 import { clearGymWrite } from './gymWrite/store';
+import { waterWrite, weightWrite } from './recordWrite/store';
 import { clearRecovery } from './recovery/store';
 import { clearOwnMaxHr } from '@/features/activity/hrZones';
 
@@ -157,6 +158,8 @@ export function clearHealthConnection(): void {
   // "Save gym sessions to Health Connect" and its "mine to write" ids (gym.md): sign-out and every
   // wipe, so the next account never upserts or deletes this account's records
   clearGymWrite();
+  weightWrite.clear();
+  waterWrite.clear();
   // The user's own maximum heart rate (heart-rate-zones.md Z1): health data kept on this phone
   clearOwnMaxHr();
 }

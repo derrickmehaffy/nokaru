@@ -16,6 +16,8 @@ import { newClientId, stableClientId } from '@/data/ids';
 import { enqueue } from '@/data/outbox';
 import { hasAnyWeighIn } from '@/data/queries';
 import { dropImportedTwins } from '@/features/health/readWeights';
+import { weightWrite } from '@/features/health/recordWrite/store';
+import { now } from '@/data/clock';
 
 /** Below this many weigh-in days, the trend is only a running mean: say so. */
 export const TREND_MIN_WEIGH_INS = 3;
@@ -64,6 +66,8 @@ export async function logWeight(
       externalId: null,
     },
   });
+  // "Save weigh-ins to Health Connect" (#957): logged on this phone while on, so it's this phone's to write
+  weightWrite.markMine(clientId, new Date(now()).toISOString());
   // A scale's weigh-in for the same moment came in from Health Connect: the typed one wins (P3)
   await dropImportedTwins(db, { at: p.at, weightKg: p.weightKg, clientId });
   return clientId;

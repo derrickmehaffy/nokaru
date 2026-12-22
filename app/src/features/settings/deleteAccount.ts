@@ -23,6 +23,7 @@ import { clearLocalSession, expireSession, readToken } from '../../auth/state';
 import type { Db } from '../../data/db';
 import { withSyncStopped } from '../../data/sync';
 import { deleteWrittenGymRecords } from '../health/gymWrite/writer';
+import { deleteWrittenWeightAndWater } from '../health/recordWrite/writer';
 import { wipeLocal } from './serverSwitch';
 
 /** The server refuses longer passwords with 400 (the contract's limit). */
@@ -68,6 +69,7 @@ async function forgetDeletedAccount(db: Db): Promise<void> {
   // The gym sessions this device wrote to Health Connect go first, best effort: wipeLocal empties
   // the list of them (clearAccountDeviceState; gym.md, privacy)
   await deleteWrittenGymRecords();
+  await deleteWrittenWeightAndWater();
   try {
     wipeLocal(db);
   } catch (e) {

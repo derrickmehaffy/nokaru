@@ -16,9 +16,10 @@
 // Permissions: exactly HEALTH_PERMISSIONS: HEALTH_READS (steps, plus the 1.4.0 workout reads of docs/contracts/activity.md
 // §4: exercise, heart rate, active calories, distance, and history for imports past 30 days). Each is
 // declared only by the change that uses it (Play's Health Connect review expects every declared
-// permission to be used) and asked for only where it's used. One write, HEALTH_WRITES: WRITE_EXERCISE
-// for "Save gym sessions to Health Connect" (docs/contracts/gym.md, #168), asked only when the user
-// turns that on. Every other write is dev-only: WRITE_STEPS
+// permission to be used) and asked for only where it's used. The writes, HEALTH_WRITES: WRITE_EXERCISE
+// for "Save gym sessions to Health Connect" (docs/contracts/gym.md, #168), and WRITE_WEIGHT and
+// WRITE_HYDRATION for "Save weigh-ins" and "Save water" (#957), each asked only when the user turns
+// its switch on. Every other write is dev-only: WRITE_STEPS
 // (for the dev-options sample writer) only when NOKARU_HC_DEV_WRITE=1 at prebuild, and then only in
 // the debug source set's manifest (app/src/debug), so a release build can never ask for it.
 const fs = require('fs');
@@ -64,10 +65,16 @@ const HEALTH_READS = [
   'android.permission.health.READ_RESTING_HEART_RATE',
   'android.permission.health.READ_HEART_RATE_VARIABILITY',
 ];
-/** The one Health Connect write a release build declares (gym.md, #168). Release gate: Play's declaration and the privacy page first. */
+/** Gym sessions to Health Connect (gym.md, #168). Release gate: Play's declaration and the privacy page first. */
 const WRITE_EXERCISE = 'android.permission.health.WRITE_EXERCISE';
-/** Every Health Connect write the app declares in the main manifest: exactly WRITE_EXERCISE. */
-const HEALTH_WRITES = [WRITE_EXERCISE];
+/**
+ * #957: weigh-ins and water to Health Connect, each asked only from its own switch (off by default).
+ * WRITE_WEIGHT is also in DEV_WRITES for the sample writer; the merged manifest has it once.
+ * Release gate: Play's declaration and the privacy page first.
+ */
+const WRITE_HYDRATION = 'android.permission.health.WRITE_HYDRATION';
+/** Every Health Connect write the app declares in the main manifest: gym sessions, weigh-ins and water. */
+const HEALTH_WRITES = [WRITE_EXERCISE, WRITE_WEIGHT, WRITE_HYDRATION];
 /** Every Health Connect permission in the main manifest: the reads, then the one write. */
 const HEALTH_PERMISSIONS = [...HEALTH_READS, ...HEALTH_WRITES];
 const DEV_WRITE_MARKER = '<!-- nokaru: health connect dev write (NOKARU_HC_DEV_WRITE=1) -->';
@@ -216,6 +223,7 @@ module.exports.HEALTH_READS = HEALTH_READS;
 module.exports.HEALTH_WRITES = HEALTH_WRITES;
 module.exports.HEALTH_PERMISSIONS = HEALTH_PERMISSIONS;
 module.exports.WRITE_EXERCISE = WRITE_EXERCISE;
+module.exports.WRITE_HYDRATION = WRITE_HYDRATION;
 module.exports.WRITE_STEPS = WRITE_STEPS;
 module.exports.WRITE_WEIGHT = WRITE_WEIGHT;
 module.exports.WRITE_SLEEP = WRITE_SLEEP;

@@ -1068,3 +1068,102 @@ export async function deleteGymRecords(clientIds: readonly string[]): Promise<vo
   if (!(await usable())) throw new Error('HealthConnectUnavailable');
   await deleteRecordsByUuids('ExerciseSession', [], [...clientIds]);
 }
+
+// #957: "Save weigh-ins" and "Save water" to Health Connect. Each asks its own write permission only
+// when the user turns it on (never at startup), as WRITE_EXERCISE is.
+const WEIGHT_RECORD_WRITE = { accessType: 'write', recordType: 'Weight' } as const;
+const HYDRATION_WRITE = { accessType: 'write', recordType: 'Hydration' } as const;
+/** Metadata.RECORDING_METHOD_MANUAL_ENTRY: the user typed or photographed it. */
+const MANUAL_ENTRY = 3;
+
+const hasWrite = async (want: Perm): Promise<boolean> => {
+  try {
+    if (!(await usable())) return false;
+    return holds(await getGrantedPermissions(), want);
+  } catch {
+    return false;
+  }
+};
+const requestWrite = async (want: typeof WEIGHT_RECORD_WRITE | typeof HYDRATION_WRITE): Promise<boolean> => {
+  try {
+    if (!(await usable())) return false;
+    return holds(await requestPermission([want]), want);
+  } catch {
+    return false;
+  }
+};
+
+/** True when Nokaru holds WRITE_WEIGHT. False when Health Connect is missing or the check fails. */
+export async function hasWeightWritePermission(): Promise<boolean> {
+  if (fake?.hasWeightWritePermission) return fake.hasWeightWritePermission();
+  return hasWrite(WEIGHT_RECORD_WRITE);
+}
+/** Health Connect's sheet for WRITE_WEIGHT only (asked when the user turns on "Save weigh-ins"). */
+export async function requestWeightWritePermission(): Promise<boolean> {
+  if (fake?.requestWeightWritePermission) return fake.requestWeightWritePermission();
+  return requestWrite(WEIGHT_RECORD_WRITE);
+}
+/** True when Nokaru holds WRITE_HYDRATION. */
+export async function hasHydrationWritePermission(): Promise<boolean> {
+  if (fake?.hasHydrationWritePermission) return fake.hasHydrationWritePermission();
+  return hasWrite(HYDRATION_WRITE);
+}
+/** Health Connect's sheet for WRITE_HYDRATION only (asked when the user turns on "Save water"). */
+export async function requestHydrationWritePermission(): Promise<boolean> {
+  if (fake?.requestHydrationWritePermission) return fake.requestHydrationWritePermission();
+  return requestWrite(HYDRATION_WRITE);
+}
+
+export interface WeightRecordWrite {
+  /** The weigh-in's clientId: the record's clientRecordId. */
+  clientId: string;
+  /** The exact instant (ISO). */
+  time: string;
+  kg: number;
+  version: number;
+}
+
+/** Inserts or upserts one weigh-in's WeightRecord (by clientRecordId). Throws on any failure. */
+export async function writeWeightRecord(w: WeightRecordWrite): Promise<void> {
+  if (fake?.writeWeightRecord) return fake.writeWeightRecord(w);
+  if (!(await usable())) throw new Error('HealthConnectUnavailable');
+  const record = {
+    recordType: 'Weight',
+    time: w.time,
+    weight: { unit: 'kilograms', value: w.kg },
+    metadata: { clientRecordId: w.clientId, clientRecordVersion: w.version, recordingMethod: MANUAL_ENTRY, device: { type: DEVICE_PHONE } },
+  };
+  await insertRecords([record] as never);
+}
+
+export interface HydrationRecordWrite {
+  /** The drink's clientId: the record's clientRecordId. */
+  clientId: string;
+  /** When it was logged (ISO). Health Connect wants an interval: it ends one second later. */
+  time: string;
+  ml: number;
+  version: number;
+}
+
+/** Inserts or upserts one drink's HydrationRecord (by clientRecordId). Throws on any failure. */
+export async function writeHydrationRecord(w: HydrationRecordWrite): Promise<void> {
+  if (fake?.writeHydrationRecord) return fake.writeHydrationRecord(w);
+  if (!(await usable())) throw new Error('HealthConnectUnavailable');
+  const start = Date.parse(w.time);
+  const record = {
+    recordType: 'Hydration',
+    startTime: new Date(start).toISOString(),
+    endTime: new Date(start + 1000).toISOString(),
+    volume: { unit: 'milliliters', value: w.ml },
+    metadata: { clientRecordId: w.clientId, clientRecordVersion: w.version, recordingMethod: MANUAL_ENTRY, device: { type: DEVICE_PHONE } },
+  };
+  await insertRecords([record] as never);
+}
+
+/** Deletes weigh-in or drink records Nokaru wrote, by clientRecordId. Throws on failure. */
+export async function deleteOwnRecords(type: 'Weight' | 'Hydration', clientIds: readonly string[]): Promise<void> {
+  if (fake?.deleteOwnRecords) return fake.deleteOwnRecords(type, clientIds);
+  if (clientIds.length === 0) return;
+  if (!(await usable())) throw new Error('HealthConnectUnavailable');
+  await deleteRecordsByUuids(type, [], [...clientIds]);
+}

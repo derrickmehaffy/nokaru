@@ -130,7 +130,8 @@ describe('the copy', () => {
     expect(healthCopy['health.gymWrite.why']).toMatch(/started and ended, nothing else/);
     expect(healthCopy['health.gymWrite.why']).toMatch(/Apps you allow in Health Connect can see it/);
     expect(healthCopy['health.gymWrite.why']).toMatch(/you start on this phone after turning this on/);
-    expect(healthCopy['health.connect.write']).toMatch(/unless you turn on Save gym sessions/);
+    // Names every write switch (QA 2 on #1085)
+    expect(healthCopy['health.connect.write']).toMatch(/unless you turn on Save gym sessions, Save weigh-ins or Save water/);
   });
 
   it('the Connect screen carries the write line under the privacy line', () => {
@@ -153,7 +154,7 @@ describe('account delete screen', () => {
     setGymWriteOn(true);
     await del();
     expect(screen.getByTestId('delete-hc-line')).toHaveTextContent(DELETE_HC_LINE);
-    expect(DELETE_HC_LINE).toMatch(/^Nokaru tries to remove the gym sessions this phone added/);
+    expect(DELETE_HC_LINE).toMatch(/^Nokaru tries to remove the gym sessions, weigh-ins and drinks this phone added/);
     expect(DELETE_HC_LINE).toMatch(/you can delete it in Health Connect/);
     expect(DELETE_HC_LINE).not.toMatch(/are removed/);
     // Off, with only marked ids never written: nothing was added, so no line (QA 1's M21 on #730)
