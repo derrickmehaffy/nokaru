@@ -33,6 +33,7 @@ import { copy } from './copy';
 import { candidatesFor, exerciseInfo, FINISHER_MINUTES, liftInfo, liftName, swapInfo, WARMUP_MINUTES, type SlotId } from './library';
 import { draftSlots, planCandidates, planHintOpts, planLiftOf, planSets, selectPlanLift, storedDraftPlan, type DraftPlan, type DraftPlanLift } from './planDraft';
 import { defaultReps, formatWeight, MAX_WEIGHT } from './plan';
+import { holdOf, holdsFor, parseHurtHold, type HurtHold, type IncreaseHold } from './hurtHold';
 import { emptyBarWeight } from './weightBasis';
 import type { PlateSetup } from './plates';
 import { suggestedWarmupWeight, WARMUP_1_REPS } from './warmup';
@@ -367,6 +368,12 @@ export interface GymDraft {
    * pre-filled higher than last time's this session (a swap's included). Absent: false.
    */
   holdIncrease?: true;
+  /**
+   * #994: set at start from the latest "Did anything hurt?" yes (latestHurtHold): increases hold on
+   * that area's lifts only (hurtHold.ts; fail safe: "other", no area or an unknown lift holds). Never
+   * lowers a weight; with holdIncrease, readiness wins (holdOf). Absent: none.
+   */
+  hurtHold?: HurtHold;
   /**
    * The weights were pre-filled from the progression's suggestion (startWeight), so the card
    * explains today's number. Absent in a draft started before that (it pre-filled last time's
@@ -877,7 +884,7 @@ function freshSets(slot: SlotId, planWeek: number, working?: number, lighter = f
 export function prefill(
   last: Record<string, LastWeight>,
   exercise: string,
-  holdIncrease = false,
+  holdIncrease: IncreaseHold = false,
   unit: WeightUnit = 'lb',
   /** A custom plan lift's rep range and progression (planHintOpts): the suggestion follows them. */
   opts?: HintOpts,
@@ -897,7 +904,7 @@ function slotFor(
   sel: Selection,
   planWeek: number,
   last: Record<string, LastWeight>,
-  holdIncrease = false,
+  holdIncrease: IncreaseHold = false,
   repeat?: RepeatPlan,
   lighter = false,
 ): SlotDraft {
@@ -928,11 +935,11 @@ export function takePlanLift(d: GymDraft, slot: SlotId, exercise: string, last: 
   const lift = d.plan?.lifts.find((l) => l.exerciseId === slot);
   const cur = d.exercises[slot];
   if (!lift || !cur || hasDoneSet(cur)) return d;
-  const next = planSlotFor(lift, { exercise, status: exercise === slot ? 'main' : 'swap' }, last, d.holdIncrease === true, d.lighter === true);
+  const next = planSlotFor(lift, { exercise, status: exercise === slot ? 'main' : 'swap' }, last, holdOf(d), d.lighter === true);
   return { ...d, exercises: { ...d.exercises, [slot]: next } };
 }
 
-function planSlotFor(lift: DraftPlanLift, sel: { exercise: string | null; status: SlotDraft['status'] }, last: Record<string, LastWeight>, holdIncrease = false, lighter = false): SlotDraft {
+function planSlotFor(lift: DraftPlanLift, sel: { exercise: string | null; status: SlotDraft['status'] }, last: Record<string, LastWeight>, holdIncrease: IncreaseHold = false, lighter = false): SlotDraft {
   if (sel.exercise === null) return { exercise: null, status: sel.status, weightText: '', unit: 'lb', sets: [] };
   const { requiredSets } = lighter ? lift.lighter : lift.full;
   const sets: DraftSet[] = [];
@@ -969,10 +976,14 @@ export function createPlanDraft(args: {
   lastUsed?: Record<string, string | null>;
   last: Record<string, LastWeight>;
   holdIncrease?: boolean;
+  /** #994: the latest "Did anything hurt?" yes (latestHurtHold): increases hold on that area's lifts only. */
+  hurtHold?: HurtHold | null;
   lighter?: boolean;
   kept?: readonly string[];
 }): GymDraft {
   const hold = args.holdIncrease === true;
+  // Readiness holds every lift; a hurt hold its area's (#994). Readiness wins, so they never unlock one
+  const held: IncreaseHold = hold ? true : (args.hurtHold ?? false);
   const lighter = args.lighter === true;
   const equipment = clone(args.gym ? args.gym.equipment : PRESETS[NO_GYM_EQUIPMENT]);
   const base = { plan: args.plan };
@@ -982,7 +993,7 @@ export function createPlanDraft(args: {
   for (const lift of args.plan.lifts) {
     const key = lift.exerciseId as SlotId;
     const sel = selectPlanLift({ d: base, key, equipment, busy: [], lastUsed: args.lastUsed?.[key] ?? null });
-    ex[key] = planSlotFor(lift, sel, args.last, hold, lighter);
+    ex[key] = planSlotFor(lift, sel, args.last, held, lighter);
     // #1151: the plan's own lift needs only the rack's safeties here (back squat at a gym whose rack
     // isn't known to have them): the slot starts on what it can do, and Start asks the rack question,
     // as a repeat does (#1004). Only an explicit Yes takes the lift (answerRackAsk).
@@ -1012,6 +1023,7 @@ export function createPlanDraft(args: {
     rest: null,
     suggested: true,
     ...(hold ? { holdIncrease: true as const } : {}),
+    ...(args.hurtHold ? { hurtHold: args.hurtHold } : {}),
     ...(lighter ? { lighter: true as const } : {}),
     ...(rackAsk.length > 0 ? { rackAsk } : {}),
     ...(Object.keys(lighterW).length > 0 ? { lighterW } : {}),
@@ -1052,12 +1064,12 @@ export function repeatWeight(
   repeat: Pick<RepeatPlan, 'fill' | 'weights'>,
   last: Record<string, LastWeight>,
   exercise: string,
-  holdIncrease = false,
+  holdIncrease: IncreaseHold = false,
 ): { weightText: string; unit: WeightUnit | null } {
   const usual = prefill(last, exercise, holdIncrease);
   const same = repeat.fill === 'same' ? repeat.weights[exercise] : undefined;
   if (!same) return usual;
-  if (holdIncrease && usual.unit === same.unit && usual.weightText !== '') {
+  if (holdsFor(holdIncrease, exercise) && usual.unit === same.unit && usual.weightText !== '') {
     const held = Number.parseFloat(usual.weightText);
     const assisted = exerciseLoad(exercise) === 'assisted';
     const harder = assisted ? same.weight < held : same.weight > held;
@@ -1077,6 +1089,8 @@ export function createDraft(args: {
   last: Record<string, LastWeight>;
   /** The readiness result says start light (holdsIncrease): never pre-fill an increase. */
   holdIncrease?: boolean;
+  /** #994: the latest "Did anything hurt?" yes (latestHurtHold): increases hold on that area's lifts only. */
+  hurtHold?: HurtHold | null;
   /** Go lighter today (the recovery hint): the plan week's lighter version (setsFor's lighterWeek). */
   lighter?: boolean;
   /**
@@ -1088,13 +1102,15 @@ export function createDraft(args: {
 }): GymDraft {
   const { planWeek } = weekOf(args.sequenceNo);
   const hold = args.holdIncrease === true;
+  // Readiness holds every lift; a hurt hold its area's (#994). Readiness wins, so they never unlock one
+  const held: IncreaseHold = hold ? true : (args.hurtHold ?? false);
   const lighter = args.lighter === true;
   const equipment = clone(args.gym ? args.gym.equipment : PRESETS[NO_GYM_EQUIPMENT]);
   const busy: string[] = [];
   const ex = {} as Record<SlotId, SlotDraft>;
   for (const slot of SLOTS as readonly SlotId[]) {
     const sel = selectExercise({ equipment, slot, busy, lastUsed: args.lastUsed[slot] ?? null });
-    ex[slot] = slotFor(slot, sel, planWeek, args.last, hold, undefined, lighter);
+    ex[slot] = slotFor(slot, sel, planWeek, args.last, held, undefined, lighter);
   }
   const draft: GymDraft = {
     v: 2,
@@ -1111,6 +1127,7 @@ export function createDraft(args: {
     rest: null,
     suggested: true,
     ...(hold ? { holdIncrease: true as const } : {}),
+    ...(args.hurtHold ? { hurtHold: args.hurtHold } : {}),
     ...(lighter ? { lighter: true as const } : {}),
   };
   return withKept(draft, args.kept ?? [], args.last);
@@ -1247,6 +1264,8 @@ export function createRepeatDraft(args: {
   gym: GymRow | null;
   last: Record<string, LastWeight>;
   holdIncrease?: boolean;
+  /** #994: the latest "Did anything hurt?" yes (latestHurtHold): increases hold on that area's lifts only. */
+  hurtHold?: HurtHold | null;
   /**
    * Lift library, only while the server takes added lifts: the repeated session's added lifts come
    * again (`withAdded`), then the user's kept lifts not already there (`kept`). Absent: neither.
@@ -1256,6 +1275,8 @@ export function createRepeatDraft(args: {
 }): GymDraft {
   const { planWeek } = weekOf(args.sequenceNo);
   const hold = args.holdIncrease === true;
+  // Readiness holds every lift; a hurt hold its area's (#994). Readiness wins, so they never unlock one
+  const held: IncreaseHold = hold ? true : (args.hurtHold ?? false);
   const { plan, order } = repeatPlanOf(args.source, args.fill);
   const equipment = clone(args.gym ? args.gym.equipment : PRESETS[NO_GYM_EQUIPMENT]);
   const ex = {} as Record<SlotId, SlotDraft>;
@@ -1270,7 +1291,7 @@ export function createRepeatDraft(args: {
     // can do it; behind the rack question, the slot's own lift until the question says Yes (#1004)
     const { offer, ...sel } = pickFor(equipment, slot, [], pick, { askRack: true });
     if (offer) rackAsk.push({ slot, lift: offer });
-    ex[slot] = slotFor(slot, sel, planWeek, args.last, hold, plan);
+    ex[slot] = slotFor(slot, sel, planWeek, args.last, held, plan);
   }
   // The slots it did, in program order relative to each other: no order of its own (as a plan
   // session; a skipped slot then keeps its program place).
@@ -1292,11 +1313,12 @@ export function createRepeatDraft(args: {
     rest: null,
     ...(args.fill === 'next' ? { suggested: true as const } : {}),
     ...(hold ? { holdIncrease: true as const } : {}),
+    ...(args.hurtHold ? { hurtHold: args.hurtHold } : {}),
     repeatOf: args.source.clientId,
     repeat: plan,
     ...(rackAsk.length > 0 ? { rackAsk } : {}),
   };
-  const mixed = withRepeatVariants(draft, plan, args.last, hold);
+  const mixed = withRepeatVariants(draft, plan, args.last, held);
   if (!args.withAdded) return mixed;
   // Its added lifts again: that session's working-set count, the weight by the fill (repeatWeight);
   // one this gym can't do is "Not set up" (skipped unless set up or done anyway)
@@ -1326,7 +1348,7 @@ export function createRepeatDraft(args: {
  * next (carryVariantToNext). Weights: 'next' as chooseVariant gives them; 'same' each set's own from
  * that session, unless a readiness hold lowered the lift's pre-fill.
  */
-function withRepeatVariants(d: GymDraft, plan: RepeatPlan, last: Record<string, LastWeight>, hold: boolean): GymDraft {
+function withRepeatVariants(d: GymDraft, plan: RepeatPlan, last: Record<string, LastWeight>, hold: IncreaseHold): GymDraft {
   if (!plan.variants) return d;
   const exercises = { ...d.exercises };
   for (const [slot, list] of Object.entries(plan.variants) as [SlotId, NonNullable<RepeatPlan['variants']>[SlotId]][]) {
@@ -1417,7 +1439,7 @@ export function reselect(d: GymDraft, opts: { last?: Record<string, LastWeight> 
     if (sel.exercise !== null && sel.exercise === cur.exercise) continue;
     if (sel.exercise === null && cur.exercise === null && sel.status === cur.status) continue;
     const lift = planLiftOf(d, slot);
-    ex[slot] = lift ? planSlotFor(lift, sel, opts.last ?? {}, d.holdIncrease, d.lighter === true) : slotFor(slot, sel as Selection, planWeek, opts.last ?? {}, d.holdIncrease, d.repeat, d.lighter === true);
+    ex[slot] = lift ? planSlotFor(lift, sel, opts.last ?? {}, holdOf(d), d.lighter === true) : slotFor(slot, sel as Selection, planWeek, opts.last ?? {}, holdOf(d), d.repeat, d.lighter === true);
     changed = true;
   }
   return changed ? { ...d, exercises: ex } : d;
@@ -1474,11 +1496,11 @@ export function changeGym(
         ? pickFor(equipment, slot, [], lastUsed)
         : selectExercise({ equipment, slot, busy: [], lastUsed });
     if (sel.exercise === null || sel.exercise !== cur.exercise) {
-      ex[slot] = lift ? planSlotFor(lift, sel, a.last, d.holdIncrease, d.lighter === true) : slotFor(slot, sel as Selection, planWeek, a.last, d.holdIncrease, d.repeat, d.lighter === true);
+      ex[slot] = lift ? planSlotFor(lift, sel, a.last, holdOf(d), d.lighter === true) : slotFor(slot, sel as Selection, planWeek, a.last, holdOf(d), d.repeat, d.lighter === true);
       continue;
     }
     const fill = (from: Record<string, LastWeight>) =>
-      d.repeat ? repeatWeight(d.repeat, from, cur.exercise!, d.holdIncrease) : prefill(from, cur.exercise!, d.holdIncrease, cur.unit, planHintOpts(d, slot));
+      d.repeat ? repeatWeight(d.repeat, from, cur.exercise!, holdOf(d)) : prefill(from, cur.exercise!, holdOf(d), cur.unit, planHintOpts(d, slot));
     const untouched = a.prevLast !== undefined && cur.weightText === fill(a.prevLast).weightText;
     const fresh = fill(a.last);
     ex[slot] = untouched
@@ -1566,7 +1588,7 @@ export function addLift(
   const sets: DraftSet[] = [];
   if (info.warmupSet) sets.push({ setIndex: 0, warmup: true, reps: WARMUP_1_REPS, done: false });
   for (let i = 1; i <= requiredSets; i++) sets.push({ setIndex: i, warmup: false, reps: defaultReps(info), done: false });
-  const w = prefill(opts.last ?? {}, id, d.holdIncrease === true);
+  const w = prefill(opts.last ?? {}, id, holdOf(d));
   const lift: AddedLift = {
     id,
     weightText: w.weightText,
@@ -2079,6 +2101,7 @@ export function upgradeDraft(raw: unknown): GymDraft | null {
       finisher: isTimer(raw.finisher) ? raw.finisher : idleTimer(),
       rest: isRest(raw.rest) ? raw.rest : null,
       holdIncrease: raw.holdIncrease === true ? true : undefined,
+      hurtHold: parseHurtHold(raw.hurtHold),
       suggested: raw.suggested === true ? true : undefined,
     };
   }
@@ -2233,7 +2256,7 @@ export function variantOfSet(x: SlotDraft, i: number): string | null {
  * that variant's own history (prefill), else (back to the slot's exercise) the lift's weight.
  * A done set, or a warm-up, never changes.
  */
-export function chooseVariant(x: SlotDraft, i: number, id: string, last: Record<string, LastWeight> = {}, holdIncrease = false): SlotDraft {
+export function chooseVariant(x: SlotDraft, i: number, id: string, last: Record<string, LastWeight> = {}, holdIncrease: IncreaseHold = false): SlotDraft {
   const s = x.sets[i];
   if (!s || s.done || s.warmup) return x;
   const { variant: _v, weight: _w, adjusted: _a, ...base } = s;
@@ -2255,7 +2278,7 @@ export function chooseVariant(x: SlotDraft, i: number, id: string, last: Record<
  * Before set `i` is ticked: a set with no variant of its own that is done as the last one used
  * (variantOfSet) takes it, with that variant's weight, so the tap logs what the card showed.
  */
-export function withCarriedVariant(x: SlotDraft, i: number, last: Record<string, LastWeight> = {}, holdIncrease = false): SlotDraft {
+export function withCarriedVariant(x: SlotDraft, i: number, last: Record<string, LastWeight> = {}, holdIncrease: IncreaseHold = false): SlotDraft {
   const s = x.sets[i];
   if (!s || s.done || s.warmup || s.variant) return x;
   const v = variantOfSet(x, i);
@@ -2266,7 +2289,7 @@ export function withCarriedVariant(x: SlotDraft, i: number, last: Record<string,
  * After a set is ticked: the next set to do takes the variant just used (with its weight), so the card
  * shows what the next tap will log. Nothing when the last variant is the slot's exercise.
  */
-export function carryVariantToNext(x: SlotDraft, last: Record<string, LastWeight> = {}, holdIncrease = false): SlotDraft {
+export function carryVariantToNext(x: SlotDraft, last: Record<string, LastWeight> = {}, holdIncrease: IncreaseHold = false): SlotDraft {
   const lastDone = x.sets.reduce((n, s, i) => (s.done && !s.warmup ? i : n), -1);
   if (lastDone < 0) return x;
   const next = x.sets.findIndex((s, i) => i > lastDone && !s.done && !s.warmup);

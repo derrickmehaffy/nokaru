@@ -187,6 +187,7 @@ import {
 import { useProfileToday } from './profileDate';
 import { holdsIncrease, markStopSignsSeen, needsRecheck, stopSignsSeen, useReadiness } from './readiness';
 import { markSetupSeen, setupSeen } from './setupSeen';
+import { holdOf, type IncreaseHold } from './hurtHold';
 import { useNumberPad } from './numberPad';
 import { useOnePage } from './onePage';
 import { isSwipe, lastVoiceSet, nextPageAfter, pageIndex, samePage, swipePages, swipeStep, type PageKey } from './swipePages';
@@ -1305,7 +1306,7 @@ function GymDay({
     // suggestion from it.
     // Mixed variants (owner feedback 2026-12-16): a set ticked with no variant of its own is done as the
     // one the card shows for it (the last used, with its weight), and the next set then takes it too
-    const hold = draftRef.current.holdIncrease;
+    const hold = holdOf(draftRef.current);
     const carried = (x: SlotDraft) => (nowDone ? withCarriedVariant(x, setIdx, last, hold) : x);
     const lifted = setWeight(carried(draftRef.current.exercises[e.slot]), setIdx, platesSetupOf(e.slot));
     patchExercise(e.slot, (x) => {
@@ -2050,7 +2051,7 @@ function GymDay({
         last={last[cardVariant]}
         atGym={otherGymWords(db, lastAt[cardVariant])}
         pairedWith={cardPaired}
-        holdIncrease={draft.holdIncrease === true}
+        holdIncrease={holdOf(draft)}
         suggested={draft.suggested === true}
         onWeightText={(text) => patchExercise(cardEx.slot, (x) => ({ ...x, weightText: text }))}
         onStepWeight={(dir) =>
@@ -2072,7 +2073,7 @@ function GymDay({
         onToggle={(setIdx) => toggleSet(cardIdx, setIdx)}
         variants={slotVariants(draft, cardEx.slot).map((id) => ({ id, name: liftName(id) }))}
         variantOf={(setIdx) => variantOfSet(draft.exercises[cardEx.slot], setIdx)}
-        onVariant={(setIdx, id) => patchExercise(cardEx.slot, (x) => chooseVariant(x, setIdx, id, last, draftRef.current.holdIncrease))}
+        onVariant={(setIdx, id) => patchExercise(cardEx.slot, (x) => chooseVariant(x, setIdx, id, last, holdOf(draftRef.current)))}
         warmupWeights={draft.exercises[cardEx.slot].sets.map((s) => (s.warmup ? warmupWeightOf(cardEx.slot, s) : 0))}
         setWeights={draft.exercises[cardEx.slot].sets.map((_, i) => setWeight(draft.exercises[cardEx.slot], i, platesSetupOf(cardEx.slot)))}
         onAdjustWarmup={(setIdx) => {
@@ -2139,7 +2140,7 @@ function GymDay({
         cardWidth={wide ? width - 2 * PANE_PAD - PANE_GAP - listWidth - 24 : Math.min(width, 720) - 32 - 24}
         last={last[openAdded.id]}
         atGym={otherGymWords(db, lastAt[openAdded.id])}
-        holdIncrease={draft.holdIncrease === true}
+        holdIncrease={holdOf(draft)}
         suggested={draft.suggested === true}
         onWeightText={(text) => patchAdded(openAdded.id, (x) => ({ ...x, weightText: text }))}
         onStepWeight={(dir) =>
@@ -4363,8 +4364,8 @@ function MachineCard({
   atGym: string | null;
   /** The lifts it's paired with this session (supersets), by name: "Paired with …". */
   pairedWith?: string | null;
-  /** The session holds increases (GymDraft.holdIncrease): an increase hint says why the weight stayed. */
-  holdIncrease?: boolean;
+  /** The session holds increases (readiness: every lift; a hurt hold, #994: its area's): an increase hint says why the weight stayed. */
+  holdIncrease?: IncreaseHold;
   /** The draft pre-filled the suggestion (GymDraft.suggested): an increase or back-off line explains today's weight. */
   suggested?: boolean;
   onWeightText: (text: string) => void;

@@ -26,6 +26,7 @@ import { canDo, hasFamily, selectExercise, SLOTS, type EquipmentFamily, type Equ
 
 import { familiesNeededBy, removeFamily } from '@/features/gyms/equipment';
 import type { LastWeight } from './data';
+import { holdOf } from './hurtHold';
 import { hasDoneSet, inSessionIds, parseWeight, prefill, reselect, workingWeightsCleared, type GymDraft, type SlotDraft } from './draft';
 import { ALL_LIFTS, candidatesFor, exerciseInfo, liftAsExercise, liftInfo, type ExerciseInfo, type LiftInfo, type SlotId } from './library';
 import { draftSlots, planCandidates, planHintOpts, selectPlanLift } from './planDraft';
@@ -105,7 +106,7 @@ export function swapTo(d: GymDraft, slot: SlotId, exercise: string, last: Record
   const cur = d.exercises[slot];
   if (hasDoneSet(cur)) return d;
   // A custom plan lift's swap keeps the plan lift's rep range and progression for its suggestion
-  const w = prefill(last, exercise, d.holdIncrease, cur.unit, planHintOpts(d, slot));
+  const w = prefill(last, exercise, holdOf(d), cur.unit, planHintOpts(d, slot));
   const { skippedForSession: _skipped, ...rest } = cur;
   return withSlot(d, slot, {
     ...rest,
@@ -190,7 +191,7 @@ export function finishOn(d: GymDraft, slot: SlotId, id: string, busy: boolean, l
     const { variant: _v, weight: _w, adjusted: _a, ...rest } = s;
     return { ...rest, variant: id };
   });
-  const w = prefill(last, id, d.holdIncrease, cur.unit, planHintOpts(d, slot));
+  const w = prefill(last, id, holdOf(d), cur.unit, planHintOpts(d, slot));
   const sameUnit = (w.unit ?? cur.unit) === cur.unit;
   return withSlot({ ...d, busy: busy && !d.busy.includes(from) ? [...d.busy, from] : d.busy }, slot, {
     ...cur,

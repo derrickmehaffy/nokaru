@@ -9,6 +9,7 @@ import { copy, fmt, type CopyKey } from './copy';
 import type { LastWeight } from './data';
 import { fitsWhole } from './lineFit';
 import { formatWeight, MAX_WEIGHT, stepWeight, weightStep } from './plan';
+import { holdsFor, type IncreaseHold } from './hurtHold';
 import { isProgressSet } from './setCount';
 import { liftSpoken, liftText } from '@/units/lift';
 
@@ -99,13 +100,14 @@ export function raisesWeight(hint: ProgressionHint): hint is Extract<Progression
  * history (the field starts blank):
  *  - the hint's weight when it has one to change to: addWeight, reduceAssist and backOff;
  *  - else last time's weight (hold, repsTo15, bodyweight, band, unassisted).
- * With `holdIncrease` (a readiness result that says start light, see holdsIncrease) an increase
- * is never pre-filled: last time's weight instead. A back-off still applies.
+ * With `holdIncrease` (a readiness result that says start light, see holdsIncrease, or a hurt hold
+ * on this lift, #994) an increase is never pre-filled: last time's weight instead. A back-off still
+ * applies, and a hold never lowers anything.
  */
 export function startWeight(
   last: LastWeight | undefined,
   variantId: string,
-  holdIncrease = false,
+  holdIncrease: IncreaseHold = false,
   opts: HintOpts = {},
 ): { weight: number; unit: WeightUnit } | null {
   if (!last) return null;
@@ -115,7 +117,7 @@ export function startWeight(
   const lighter = lighterFor(last, variantId, opts);
   if (lighter) return { weight: lighter.weight, unit: lighter.unit };
   const hint = hintFor(last, variantId, opts);
-  if (hint.type === 'backOff' || (raisesWeight(hint) && !holdIncrease)) return { weight: hint.nextWeight, unit: hint.unit };
+  if (hint.type === 'backOff' || (raisesWeight(hint) && !holdsFor(holdIncrease, variantId))) return { weight: hint.nextWeight, unit: hint.unit };
   return { weight: last.weight, unit: last.unit };
 }
 
@@ -123,7 +125,7 @@ export function startWeight(
 export function startWeightText(
   last: LastWeight | undefined,
   variantId: string,
-  holdIncrease = false,
+  holdIncrease: IncreaseHold = false,
   opts: HintOpts = {},
 ): { weightText: string; unit: WeightUnit | null } {
   const w = startWeight(last, variantId, holdIncrease, opts);
@@ -246,7 +248,8 @@ export function lastLineFit(
 export function todayHint(a: {
   last: LastWeight | undefined;
   variantId: string;
-  holdIncrease?: boolean;
+  /** Readiness (true, every lift) or a hurt hold (#994, the lifts for its area). */
+  holdIncrease?: IncreaseHold;
   suggested?: boolean;
   spoken?: boolean;
   /** A custom plan lift's rep range and progression (HintOpts); absent: the built-in plan's. */
@@ -260,7 +263,13 @@ export function todayHint(a: {
   const weight = (n: number, unit: WeightUnit) => (spoken ? liftSpoken(n, unit, { storedFirst: true }) : liftText(n, unit, { storedFirst: true }));
   const assisted = exerciseLoad(variantId) === 'assisted';
   // The weight field started at last time's weight instead of this increase: say so, in its place.
-  if (a.holdIncrease && raisesWeight(hint)) return copy[assisted ? 'hint.startLight.assist' : 'hint.startLight'];
+  if (a.holdIncrease === true && raisesWeight(hint)) return copy[assisted ? 'hint.startLight.assist' : 'hint.startLight'];
+  // A hurt hold on this lift (#994): the weight stays, and the card says why (no advice)
+  if (a.holdIncrease && a.holdIncrease !== true && holdsFor(a.holdIncrease, variantId) && raisesWeight(hint)) {
+    const area = a.holdIncrease.area;
+    if (area === null || area === 'other') return copy[assisted ? 'hint.hurtHold.other.assist' : 'hint.hurtHold.other'];
+    return fmt(assisted ? 'hint.hurtHold.assist' : 'hint.hurtHold', { area: copy[`hint.hurtHold.area.${area}`] });
+  }
   // The field started at this suggestion: say why today's number is what it is.
   if (a.suggested && (raisesWeight(hint) || hint.type === 'backOff')) {
     const change = Math.round(Math.abs(hint.nextWeight - last.weight) * 100) / 100;

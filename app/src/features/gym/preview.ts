@@ -12,6 +12,7 @@ import type { Db } from '@/data/db';
 import type { GymRow } from '@/features/gyms/schema';
 import { copy, fmt, plural } from './copy';
 import { lastWeights, nearestLast, nextSequenceNo, type LastWeight, type LastWeightAt } from './data';
+import { holdOf, latestHurtHold, type HurtHold } from './hurtHold';
 import { addedRequired, createDraft, createPlanDraft, isOpenDraft, liveAdded, loadDraft, parseWeight, possibleSlots, slotOrder, slotSets, type GymDraft, type SlotDraft } from './draft';
 import { gymForSession } from './gymToday';
 import { lastUsedBySlot } from './lastUsed';
@@ -38,6 +39,8 @@ export interface StartInputs {
   lastAt: Record<string, LastWeightAt>;
   last: Record<string, LastWeight>;
   holdIncrease: boolean;
+  /** #994: the latest "Did anything hurt?" yes: increases hold on that area's lifts only. */
+  hurtHold?: HurtHold | null;
   /** "Go lighter today" from the recovery hint, for this date only (recoveryDay.ts). */
   lighter: boolean;
 }
@@ -57,6 +60,7 @@ export function startInputs(db: Db, now: number = clockNow()): StartInputs {
     last: nearestLast(lastAt),
     // A readiness result that says start light: no increase is pre-filled (PM).
     holdIncrease: holdsIncrease(getReadiness()),
+    hurtHold: latestHurtHold(db),
     lighter: recoveryDayFor(localDate).lighter,
   };
 }
@@ -212,7 +216,7 @@ export function previewRows({ draft, inputs }: Preview): PreviewRow[] {
     const sets = fmt('plan.sets', { sets: n, lo, hi });
     const last = inputs.last[variantId];
     // A custom plan lift's rep range and progression (planHintOpts): its hint follows them
-    const hint = { last, variantId, holdIncrease: draft.holdIncrease === true, suggested: draft.suggested === true, plan: planHintOpts(draft, key) };
+    const hint = { last, variantId, holdIncrease: holdOf(draft), suggested: draft.suggested === true, plan: planHintOpts(draft, key) };
     // A loaded lift at 0 (QA on #266): no "Same as last time: 0 lb" or "Start at 0 lb"; it reads as a first time.
     const zero = zeroLoad(x, variantId);
     const whyOf = (spoken: boolean) =>
