@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentRef } from 'react';
-import { emaTrend } from '@nokaru/shared';
+import { emaTrend, localDateOf } from '@nokaru/shared';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions, type ScrollViewInstance } from 'react-native';
 import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 
@@ -7,7 +7,7 @@ import { Button } from '@/auth/ui/kit';
 import { now } from '@/data/clock';
 import { useDb } from '@/data/DbProvider';
 import { useLive } from '@/data/live';
-import { lastWeighIns, latestWeighIn, weighInsSince, weighInWindow } from '@/data/queries';
+import { lastWeighIns, latestWeighIn, weighInsRaw, weighInsSince, weighInWindow } from '@/data/queries';
 import { dateLabel, HERO_MAX_SCALE } from '@/features/today/logic';
 import { useLocalDate } from '@/features/today/useTodayData';
 import { unitFor } from '@/features/water/units';
@@ -46,6 +46,7 @@ import {
   trendSummary,
   unitWord,
   weightInput,
+  savedWeighInLine,
 } from './logic';
 import { useUnitPrefs } from '@/units/display';
 import { weightFigureOrBoth, weightOther, weightSpoken, weightText } from '@/units/weight';
@@ -148,6 +149,8 @@ export function ProgressScreen() {
   const [text, setText] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // After a save (#1136): it's saved, and with a second weigh-in that day, which one counts
+  const [saved, setSaved] = useState<{ text: string; spoken: string } | null>(null);
 
   const save = async () => {
     const kg = parseWeight(text, units);
@@ -156,8 +159,12 @@ export function ProgressScreen() {
       return;
     }
     setBusy(true);
+    setSaved(null);
     try {
-      await logWeight(db, { weightKg: kg, tz, at: now() });
+      const at = now();
+      await logWeight(db, { weightKg: kg, tz, at });
+      const day = localDateOf(new Date(at), tz);
+      setSaved(savedWeighInLine(weighInsRaw(db, day, day), new Date(at).toISOString(), prefs));
       setText('');
       setError(null);
     } catch (e) {
@@ -172,14 +179,15 @@ export function ProgressScreen() {
   // labelled as such, never as "Trend weight" (QA).
   const fewWeighIns = summary.trendKg != null && summary.days < TREND_MIN_WEIGH_INS && latest != null;
   const heroKg = fewWeighIns ? latest.weightKg : summary.trendKg;
+  // The day's pick (A2), never "latest": a second weigh-in that day doesn't replace it (#1136)
   const scaleLine = fewWeighIns
     ? latest.localDate === today
-      ? 'Scale today'
-      : `Last weigh-in · ${shortDate(latest.localDate)}`
+      ? "Today's weigh-in"
+      : `Weigh-in · ${shortDate(latest.localDate)}`
     : latest
     ? latest.localDate === today
-      ? `Scale today ${weightFigureOrBoth(latest.weightKg, prefs)}`
-      : `Last weigh-in ${weightFigureOrBoth(latest.weightKg, prefs)} · ${shortDate(latest.localDate)}`
+      ? `Today's weigh-in ${weightFigureOrBoth(latest.weightKg, prefs)}`
+      : `Weigh-in ${weightFigureOrBoth(latest.weightKg, prefs)} · ${shortDate(latest.localDate)}`
     : null;
   // Started today: "since this morning", not "since Dec 7" on Dec 7 (UX deep dive, QA 2 C3)
   const changeLine =
@@ -199,7 +207,7 @@ export function ProgressScreen() {
           heroKg == null
             ? 'No weigh-ins yet'
             : fewWeighIns
-              ? `Latest weigh-in ${weightSpoken(heroKg, prefs)}. Trend needs a few more weigh-ins`
+              ? `${latest.localDate === today ? "Today's weigh-in" : `Weigh-in on ${shortDate(latest.localDate)}`} ${weightSpoken(heroKg, prefs)}. Trend needs a few more weigh-ins`
               : `Trend weight ${weightSpoken(heroKg, prefs)}`
         }
         style={styles.heroNumber}
@@ -235,6 +243,7 @@ export function ProgressScreen() {
             value={text}
             onChangeText={(v) => {
               setError(null);
+              setSaved(null);
               setText(weightInput(v));
             }}
             onSubmitEditing={() => void save()}
@@ -256,6 +265,12 @@ export function ProgressScreen() {
           <Button title="Save" accessibilityLabel="Save weight" busy={busy} onPress={() => void save()} />
         </View>
       </View>
+      {saved ? (
+        <View testID="weigh-in-saved" style={styles.note} accessible accessibilityLabel={saved.spoken} accessibilityLiveRegion="polite">
+          <Icon name="check_circle" size={16} color={t.accent} />
+          <Text style={[caption, { color: t.text, flex: 1 }]}>{saved.text}</Text>
+        </View>
+      ) : null}
       {error ? (
         <View style={styles.note} accessibilityLiveRegion="polite">
           <Icon name="error" size={16} color={t.text} />
