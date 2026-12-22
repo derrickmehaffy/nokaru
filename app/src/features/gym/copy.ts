@@ -840,8 +840,11 @@ export const copy = {
   'setWeight.value': '{weight} {unit}',
   // App copy, new for sign-off: the row's weight spoken, "Set 2, 90 pounds, change weight".
   'setWeight.a11y': 'Set {n}, {weight}, change weight',
+  // An assisted lift's number is the help (#1125): its row and steppers say so
+  'setWeight.a11y.assist': 'Set {n}, {weight}, change help',
   // App copy, new for sign-off
   'setWeight.a11y.hint': "Opens a sheet to change this set's weight",
+  'setWeight.a11y.hint.assist': "Opens a sheet to change this set's help",
   // App copy, new for sign-off: the set's weight sheet.
   'setWeight.sheet.title': '{machine} · Set {n}',
   // App copy, new for sign-off: the typed weight, spoken.

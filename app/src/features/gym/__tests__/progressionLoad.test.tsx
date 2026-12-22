@@ -241,7 +241,7 @@ describe("an assisted lift's per-set weight (QA 1 on #509)", () => {
     const value = screen.getAllByTestId(/^row-weight-value-lat-pulldown-/)[0];
     expect(value).toHaveTextContent('40 lb of help');
     const target = screen.getAllByTestId(/^row-weight-lat-pulldown-\d+$/)[0];
-    expect(target.props.accessibilityLabel).toBe('Set 1, 40 pounds of help, change weight');
+    expect(target.props.accessibilityLabel).toBe('Set 1, 40 pounds of help, change help');
   });
 
   it('no help at all reads "No help"; a loaded lift keeps its plain weight', async () => {
@@ -253,7 +253,7 @@ describe("an assisted lift's per-set weight (QA 1 on #509)", () => {
       );
     await row(true, 0);
     expect(screen.getByTestId('row-weight-value-x-1')).toHaveTextContent('No help');
-    expect(screen.getByTestId('row-weight-x-1').props.accessibilityLabel).toBe('Set 1, no help, change weight');
+    expect(screen.getByTestId('row-weight-x-1').props.accessibilityLabel).toBe('Set 1, no help, change help');
     await screen.unmount();
     await row(false, 40);
     expect(screen.getByTestId('row-weight-value-x-1')).toHaveTextContent(/^40 lb$/);
