@@ -74,6 +74,7 @@ import {
   isOpenDraft,
   loadDraft,
   draftRequired,
+  hasDoneSet,
   hasDoneWorkingSet,
   lighterChanges,
   setLighter,
@@ -150,7 +151,7 @@ import { emptyBarWeight, weightBasisCardText, weightBasisOf, weightBasisText } f
 import { liftAsExercise, liftInfo, liftName, rirFor, SLOT_EXERCISES, swapInfo, type ExerciseInfo, type SlotId } from './library';
 import { dayExercises, planHintOpts, planRestSeconds } from './planDraft';
 import { groupOf, groupRestSec, groupStep, liftRestSec, pairPartner, pairWithNext, unpair } from './supersets';
-import { notHere, pickBusy, skipForSession, swapTo, swapToCatalogue } from './swap';
+import { finishOn, notHere, pickBusy, skipForSession, swapTo, swapToCatalogue } from './swap';
 import { SwapSheet, type SwapReason } from './SwapSheet';
 import { LiftPickerSheet } from './LiftPickerSheet';
 import { gateEquipment, safetiesGated, withEquipmentFor, withNotSetUpEquipment, withRackSafeties } from './liftPicker';
@@ -1505,7 +1506,10 @@ function GymDay({
   const closeSwap = () => setSwapFor(null);
   const swapPick = (slot: SlotId, exercise: string, reason: SwapReason) => {
     closeSwap();
-    update((d) => (reason === 'busy' ? pickBusy(d, slot, exercise, last) : swapTo(d, slot, exercise, last)));
+    update((d) =>
+      // #992: after a done set, the remaining sets only ("Do the rest on…")
+      hasDoneSet(d.exercises[slot]) ? finishOn(d, slot, exercise, reason === 'busy', last) : reason === 'busy' ? pickBusy(d, slot, exercise, last) : swapTo(d, slot, exercise, last),
+    );
   };
   // A catalogue lift from the swap sheet (the PM, 2026-12-16: bench press for chest press). The rack
   // question's Yes marks the gym's rack and this session's copy, as the lift picker does (#773); a
@@ -1523,7 +1527,7 @@ function GymDay({
       }
       update((d) => ({ ...d, equipment: withRackSafeties(d.equipment, null) }));
     }
-    update((d) => markTierNoted(swapToCatalogue(d, slot, id, reason === 'busy', last), id));
+    update((d) => markTierNoted(hasDoneSet(d.exercises[slot]) ? finishOn(d, slot, id, reason === 'busy', last) : swapToCatalogue(d, slot, id, reason === 'busy', last), id));
   };
   const swapCatalogue = (slot: SlotId, id: string, reason: SwapReason, opts: { rackSafeties?: boolean }) => {
     closeSwap();
@@ -4758,6 +4762,9 @@ function MachineCard({
         // Task COVER: "Warm-up" on the row, so it fits on one line beside the steppers; spoken in full.
         const shownName = s.warmup ? copy['lift.warmupSet.short'] : baseName;
         const optional = !s.warmup && s.setIndex > plan.requiredSets;
+        // A set done (or to be done) as another lift than the card's says that lift (#817, #992)
+        const setLift = s.warmup ? variantId : (variantOfSet(draft, i) ?? variantId);
+        const rowName = setLift !== variantId ? liftName(setLift) : name;
         // One row per set: name · − reps + · done. It wraps (never clips) when the text is large.
         return (
           <View
@@ -4806,8 +4813,8 @@ function MachineCard({
             <Stepper
               compact
               // The lift and the count, so each button says itself (deep dive, small gym items)
-              minusLabel={fmt('lift.reps.down.a11y', { machine: name, set: baseName, reps: s.reps })}
-              plusLabel={fmt('lift.reps.up.a11y', { machine: name, set: baseName, reps: s.reps })}
+              minusLabel={fmt('lift.reps.down.a11y', { machine: rowName, set: baseName, reps: s.reps })}
+              plusLabel={fmt('lift.reps.up.a11y', { machine: rowName, set: baseName, reps: s.reps })}
               onMinus={() => onStepReps(i, -1)}
               onPlus={() => onStepReps(i, 1)}
             >
@@ -4829,13 +4836,13 @@ function MachineCard({
               icon={s.done ? 'check_circle' : 'radio_button_unchecked'}
               iconFilled={s.done}
               label={s.done ? copy['lift.done'] : copy['lift.notDone']}
-              accessibilityLabel={`${name} ${setName}`}
+              accessibilityLabel={`${rowName} ${setName}`}
               accessibilityState={{ checked: s.done }}
               onPress={() => onToggle(i)}
             />
             {/* #950: how it felt, under the last ticked working set only; optional, never asked */}
             {onEffort && i === effortRowIndex ? (
-              <EffortChips testID={`effort-${e.id}-${i}`} setName={`${name} ${baseName}`} value={s.effort} onPick={(eff) => onEffort(i, eff)} />
+              <EffortChips testID={`effort-${e.id}-${i}`} setName={`${rowName} ${baseName}`} value={s.effort} onPick={(eff) => onEffort(i, eff)} />
             ) : null}
             {(() => {
               // Mixed variants: a set done as another of the slot's variants says which (owner feedback 2026-12-16)
