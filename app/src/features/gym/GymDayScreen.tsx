@@ -149,7 +149,7 @@ import { PlanPreview } from './PlanPreview';
 import { emptyBarWeight, weightBasisCardText, weightBasisOf, weightBasisText } from './weightBasis';
 import { liftAsExercise, liftInfo, liftName, rirFor, SLOT_EXERCISES, swapInfo, type ExerciseInfo, type SlotId } from './library';
 import { dayExercises, planHintOpts, planRestSeconds } from './planDraft';
-import { groupOf, groupRestSec, liftRestSec, pairPartner, pairWithNext, unpair } from './supersets';
+import { groupOf, groupRestSec, groupStep, liftRestSec, pairPartner, pairWithNext, unpair } from './supersets';
 import { notHere, pickBusy, skipForSession, swapTo, swapToCatalogue } from './swap';
 import { SwapSheet, type SwapReason } from './SwapSheet';
 import { LiftPickerSheet } from './LiftPickerSheet';
@@ -1314,6 +1314,15 @@ function GymDay({
       const grouped = cur.warmup ? undefined : groupRestSec(draftRef.current, e.slot);
       const seconds = cur.warmup ? warmupRestSeconds(cur.step === 2 ? 2 : 1) : (grouped ?? planRestSeconds(draftRef.current, e.slot));
       if (grouped !== 0) startRest(nextLabelAfter(draftRef.current, after.afterSlot, after.afterIndex), after, seconds);
+      // Swipe: a superset's next lift is another page, so the page moves to it (a tap's tick, never voice's)
+      const step = grouped === undefined ? null : groupStep(draftRef.current, e.slot);
+      if (swipeOn && step?.next && step.next !== e.slot && Object.prototype.hasOwnProperty.call(draftRef.current.exercises, step.next)) {
+        // goTo's steps (it's declared with the pages, below)
+        setSwipeFocus((n) => n + 1);
+        setSwipePage({ kind: 'slot', slot: step.next as SlotId });
+        setPick(step.next as SlotId);
+        setAddedPick(null);
+      }
     }
   };
 
