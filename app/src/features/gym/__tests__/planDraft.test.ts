@@ -3,6 +3,7 @@
  * plan lifts as the draft's slots, the sets, reps, rest and warm-ups the plan gives, the save's
  * plan fields and slots, and a stored draft that resumes as it was. Synthetic plan names only.
  */
+import Storage from 'expo-sqlite/kv-store';
 import { canDo, EQUIPMENT_DATA, PRESETS, setsInWeek } from '@nokaru/shared';
 
 import { createMemoryDb } from '@/data/db.memory';
@@ -10,10 +11,11 @@ import { resetAppConfig, useAppConfig } from '@/features/appConfig/appConfig';
 import type { GymRow } from '@/features/gyms/schema';
 import type { LastWeight } from '../data';
 import type { SlotId } from '../library';
-import { createDraft, createPlanDraft, isOpenDraft, possibleSlots, setLighter, slotSets, toSessionInput, upgradeDraft, type GymDraft } from '../draft';
+import { createDraft, createPlanDraft, DRAFT_KEY, isOpenDraft, loadDraft, saveDraft, possibleSlots, setLighter, slotSets, toSessionInput, upgradeDraft, type GymDraft } from '../draft';
 import { dayExercise, draftPlanOf, draftSlots, planCandidates, planRestSeconds, type DraftPlan } from '../planDraft';
 import { startDraft, type StartInputs } from '../preview';
 import { swapOptions } from '../swap';
+import { answerRackAsk, rackAskOffers } from '../repeatRack';
 import type { RunnablePlan } from '../trainingPlans';
 import { trainingPlans } from '../trainingPlansSchema';
 
@@ -234,5 +236,49 @@ describe('startDraft', () => {
     expect(d.sequenceNo).toBe(7);
     useAppConfig.setState({ trainingPlans: false });
     expect(startDraft(db, 's1', inputs).plan).toBeUndefined();
+  });
+});
+
+describe('#1151: a plan lift that needs only the rack\'s safeties asks the rack question at Start', () => {
+  const BENCH: RunnablePlan = { ...PLAN, days: [{ ...PLAN.days[0], lifts: [lift('a-bench', 'barbell-bench-press', { sets: 3, warmup: true }), lift('a-chest', 'chest-press')] }] };
+  const gymWith = (rack: Record<string, unknown> | null): GymRow => {
+    const equipment: Record<string, unknown> = { ...(JSON.parse(JSON.stringify(PRESETS['big-box'])) as Record<string, unknown>), barbell: {} };
+    if (rack) equipment.rack = rack;
+    else delete equipment.rack;
+    return gymWith0(equipment);
+  };
+  const gymWith0 = (equipment: unknown): GymRow => ({ clientId: 'g1', equipment }) as unknown as GymRow;
+  const start = (gym: GymRow) => createPlanDraft({ clientId: 's1', sequenceNo: 7, localDate: '2026-12-17', now: T0, gym, plan: draftPlanOf(BENCH, { day: BENCH.days[0], week: 1, beyondPlan: false }), last: {} });
+
+  it('a rack not known to have safeties: the lift isn\'t taken, the question is offered, and kept across a reload', () => {
+    for (const rack of [{ safeties: false }, {}]) {
+      const d = start(gymWith(rack));
+      expect(d.exercises['barbell-bench-press' as SlotId].exercise).not.toBe('barbell-bench-press');
+      expect(rackAskOffers(d)).toEqual([{ slot: 'barbell-bench-press', lift: 'barbell-bench-press' }]);
+      saveDraft(d);
+      expect(loadDraft()?.rackAsk).toEqual([{ slot: 'barbell-bench-press', lift: 'barbell-bench-press' }]);
+      Storage.removeItemSync(DRAFT_KEY);
+    }
+  });
+
+  it('Yes builds the lift as Start would have (its sets and warm-up) and marks the rack; No or Not sure leaves it', () => {
+    const d = start(gymWith({ safeties: false }));
+    const yes = answerRackAsk(d, true);
+    expect(yes.rackAsk).toBeUndefined();
+    const x = yes.exercises['barbell-bench-press' as SlotId];
+    expect(x).toMatchObject({ exercise: 'barbell-bench-press', status: 'main' });
+    expect(x.sets.filter((s) => !s.warmup)).toHaveLength(3);
+    expect(x.sets.some((s) => s.warmup)).toBe(true);
+    expect((yes.equipment as Record<string, { safeties?: boolean }>).rack?.safeties).toBe(true);
+    const no = answerRackAsk(d, false);
+    expect(no.rackAsk).toBeUndefined();
+    expect(no.exercises['barbell-bench-press' as SlotId]).toEqual(d.exercises['barbell-bench-press' as SlotId]);
+  });
+
+  it('never asked: safeties already Yes (the lift is taken), or no rack at all', () => {
+    const withSafeties = start(gymWith({ safeties: true }));
+    expect(withSafeties.rackAsk).toBeUndefined();
+    expect(withSafeties.exercises['barbell-bench-press' as SlotId].exercise).toBe('barbell-bench-press');
+    expect(start(gymWith(null)).rackAsk).toBeUndefined();
   });
 });

@@ -397,7 +397,8 @@ export interface GymDraft {
   /** How the repeat was built (set with repeatOf): the header, and the re-picks after a gym change. */
   repeat?: RepeatPlan;
   /**
-   * #1004: a repeat's library swaps offered behind the rack question (the gym's rack isn't known to
+   * #1004: a repeat's library swaps offered behind the rack question (and #1151, a plan day's own
+   * lift that needs only the rack's safeties) (the gym's rack isn't known to
    * catch the bar). The slot starts as its own lift, so nothing is done as the swap without an
    * explicit Yes (QA 2 on #1110: a voice log_set could tick it while the question was up). Yes marks
    * the rack and swaps the slot while it has no done set; No or Not sure keeps its own lift
@@ -911,6 +912,19 @@ function slotFor(
  * and the weight from the pick's own history (prefill). With no history for the plan lift itself,
  * the plan's `startWeight` (§6); a swap has its own history or none.
  */
+/**
+ * #1151: a plan day's slot taken as `exercise` after the rack question's Yes: built as Start would
+ * have built it had the gym's rack had safeties (its sets, warm-up and weight). A slot with a done
+ * set never changes.
+ */
+export function takePlanLift(d: GymDraft, slot: SlotId, exercise: string, last: Record<string, LastWeight> = {}): GymDraft {
+  const lift = d.plan?.lifts.find((l) => l.exerciseId === slot);
+  const cur = d.exercises[slot];
+  if (!lift || !cur || hasDoneSet(cur)) return d;
+  const next = planSlotFor(lift, { exercise, status: exercise === slot ? 'main' : 'swap' }, last, d.holdIncrease === true, d.lighter === true);
+  return { ...d, exercises: { ...d.exercises, [slot]: next } };
+}
+
 function planSlotFor(lift: DraftPlanLift, sel: { exercise: string | null; status: SlotDraft['status'] }, last: Record<string, LastWeight>, holdIncrease = false, lighter = false): SlotDraft {
   if (sel.exercise === null) return { exercise: null, status: sel.status, weightText: '', unit: 'lb', sets: [] };
   const { requiredSets } = lighter ? lift.lighter : lift.full;
@@ -949,10 +963,15 @@ export function createPlanDraft(args: {
   const equipment = clone(args.gym ? args.gym.equipment : PRESETS[NO_GYM_EQUIPMENT]);
   const base = { plan: args.plan };
   const ex = {} as Record<SlotId, SlotDraft>;
+  const rackAsk: { slot: SlotId; lift: string }[] = [];
   for (const lift of args.plan.lifts) {
     const key = lift.exerciseId as SlotId;
     const sel = selectPlanLift({ d: base, key, equipment, busy: [], lastUsed: args.lastUsed?.[key] ?? null });
     ex[key] = planSlotFor(lift, sel, args.last, hold, lighter);
+    // #1151: the plan's own lift needs only the rack's safeties here (back squat at a gym whose rack
+    // isn't known to have them): the slot starts on what it can do, and Start asks the rack question,
+    // as a repeat does (#1004). Only an explicit Yes takes the lift (answerRackAsk).
+    if (sel.exercise !== key && rackSafetiesOnly(equipment, key)) rackAsk.push({ slot: key, lift: key });
   }
   const draft: GymDraft = {
     v: 2,
@@ -971,6 +990,7 @@ export function createPlanDraft(args: {
     suggested: true,
     ...(hold ? { holdIncrease: true as const } : {}),
     ...(lighter ? { lighter: true as const } : {}),
+    ...(rackAsk.length > 0 ? { rackAsk } : {}),
   };
   return withKept(draft, args.kept ?? [], args.last);
 }
@@ -2000,9 +2020,15 @@ export function upgradeDraft(raw: unknown): GymDraft | null {
       // #1004: only on a repeat, only slots it has
       ...(() => {
         const ask =
-          Array.isArray(storedRackAsk) && typeof repeatOf === 'string'
+          // A repeat's offer is a library lift; a plan day's (#1151) is the plan lift itself
+          Array.isArray(storedRackAsk) && (typeof repeatOf === 'string' || _plan !== undefined)
             ? (storedRackAsk as unknown[]).filter(
-                (a): a is { slot: SlotId; lift: string } => isObj(a) && typeof a.slot === 'string' && keys.includes(a.slot) && typeof a.lift === 'string' && isCatalogLift(a.lift),
+                (a): a is { slot: SlotId; lift: string } =>
+                  isObj(a) &&
+                  typeof a.slot === 'string' &&
+                  keys.includes(a.slot) &&
+                  typeof a.lift === 'string' &&
+                  (typeof repeatOf === 'string' ? isCatalogLift(a.lift) : a.lift === a.slot),
               ).map((a) => ({ slot: a.slot, lift: a.lift }))
             : [];
         return ask.length > 0 ? { rackAsk: ask } : {};
