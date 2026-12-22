@@ -1,9 +1,11 @@
+import { pausedOn } from '@nokaru/shared';
 import { useState } from 'react';
 import { Text } from 'react-native';
 
 import type { Db } from '@/data/db';
 import { useLive } from '@/data/live';
 import { waterTotalsBetween } from '@/features/history/queries';
+import { livePauses } from '@/features/pauses/data';
 import { useWaterSettings } from '@/features/water/settings';
 import { formatAmount, spokenAmount, type WaterUnit } from '@/features/water/units';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -37,7 +39,9 @@ export function WaterProgress({ db, today, start, unit }: { db: Db; today: strin
   const days = rangeDates(range, today, start).map((d) => ({ localDate: d, value: totals.get(d) ?? null }));
   const avg = averageOf(days);
   const atGoal = daysAtTarget(days, goal);
-  const run = streak((d) => totals.get(d) ?? null, goal, today, start);
+  // A planned break's days neither count nor break the streak (pauses.md §3c)
+  const breaks = useLive(() => livePauses(db), [db], ['pauses']);
+  const run = streak((d) => totals.get(d) ?? null, goal, today, start, (d) => pausedOn(breaks, d));
   const streakText = run === 0 ? waterProgressCopy.noStreak : run === 1 ? waterProgressCopy.streakOne : fill(waterProgressCopy.streak, { n: run });
   const avgText = avg == null ? waterProgressCopy.none : fill(waterProgressCopy.avg, { avg: formatAmount(avg, unit, showBoth), goal: formatAmount(goal, unit, showBoth) });
   const atGoalText = fill(waterProgressCopy.atGoal, { n: atGoal, of: days.length });

@@ -3,70 +3,20 @@
  * calm record of one month on Progress: the days with a workout, the personal bests and the weight
  * trend's change. Computed on the device from data the app already has.
  *
- * Pure (no React, no database, no kv), so Server can lift `monthReview` into `@nokaru/shared` for
- * `get_month_review` on the connector, and both give the same answer.
+ * The review (`monthReview`, `hasReview`) is the shared one (server/src/shared/month-review.ts, #961),
+ * which `get_month_review` on the connector uses too; this file keeps the card's words and lines.
  *
  * A record, never a score: no streaks, no "best month", no comparison with other months, and no
  * most-logged meals (decided 2026-12-03). A part with nothing in it is left out, never "0 workouts".
  */
-import type { Units } from '@nokaru/shared';
+import type { MonthReview, Units } from '@nokaru/shared';
 import { weightFigure, weightText } from '@/units/weight';
 
-/** The trend needs this many weigh-ins in the month before its change is shown (as Progress's hero). */
-export const REVIEW_MIN_WEIGH_INS = 3;
+// The review itself is shared with the connector's get_month_review (#961), so both give the same answer
+export { hasReview, monthReview, REVIEW_MIN_WEIGH_INS, type MonthReview, type MonthReviewInput } from '@nokaru/shared';
+
 /** The card at the top of Progress shows last month's review on days 1 to 7 of a new month. */
 export const REVIEW_TOP_DAYS = 7;
-
-export interface MonthReviewInput {
-  /** "2026-11". */
-  month: string;
-  /** Dates with a workout or an activity (any month; the month's are counted). */
-  moveDays: Iterable<string>;
-  /** Each strength session's date and the exercises it set a personal best on. */
-  bests: readonly { localDate: string; exerciseIds: Iterable<string> }[];
-  /** The weight trend (`emaTrend`), one point per weigh-in day, oldest first, from before the month on. */
-  trend: readonly { localDate: string; trendKg: number }[];
-  /** A day counts when it's shown (on or after the start date, not in the future). */
-  inRange: (date: string) => boolean;
-}
-
-export interface MonthReview {
-  month: string;
-  /** Days in the month with a workout or an activity; null when none. */
-  workoutDays: number | null;
-  /** Personal bests in the month: how many (one per session and exercise) and which exercises, first first. */
-  bests: { count: number; exerciseIds: string[] } | null;
-  /** The trend's change over the month in kg (negative is down); null with too few weigh-ins. */
-  trendChangeKg: number | null;
-}
-
-const inMonth = (date: string, month: string) => date.slice(0, 7) === month;
-
-export function monthReview({ month, moveDays, bests, trend, inRange }: MonthReviewInput): MonthReview {
-  const days = new Set([...moveDays].filter((d) => inMonth(d, month) && inRange(d)));
-
-  let count = 0;
-  const ids: string[] = [];
-  for (const b of [...bests].filter((x) => inMonth(x.localDate, month) && inRange(x.localDate)).sort((a, z) => a.localDate.localeCompare(z.localDate))) {
-    for (const id of b.exerciseIds) {
-      count += 1;
-      if (!ids.includes(id)) ids.push(id);
-    }
-  }
-
-  // The change from where the trend stood going into the month (its last point before, else its
-  // first point in the month) to its last point in the month
-  const inside = trend.filter((p) => inMonth(p.localDate, month) && inRange(p.localDate));
-  const before = trend.filter((p) => p.localDate < `${month}-01`);
-  const from = before.length ? before[before.length - 1] : inside[0];
-  const to = inside[inside.length - 1];
-  const trendChangeKg = inside.length >= REVIEW_MIN_WEIGH_INS && from && to ? to.trendKg - from.trendKg : null;
-
-  return { month, workoutDays: days.size || null, bests: count ? { count, exerciseIds: ids } : null, trendChangeKg };
-}
-
-/** Whether there's anything to show. */
-export const hasReview = (r: MonthReview) => r.workoutDays != null || r.bests != null || r.trendChangeKg != null;
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 export const monthName = (month: string) => MONTHS[Number(month.slice(5, 7)) - 1];

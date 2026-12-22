@@ -50,7 +50,11 @@
         "saved_meal",
         "my_food",
         "day_tag",
-        "setup_note"
+        "setup_note",
+        "recipe_list",
+        "food_profile",
+        "goal",
+        "pause"
       ],
       "required": true
     },

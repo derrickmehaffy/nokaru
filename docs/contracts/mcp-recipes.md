@@ -144,6 +144,31 @@ cut, `draft-E-areas-2026-12-05` / `draft-E-areas-write-2026-12-05` ([`mcp-write.
 §7); the recipes-only `draft-D-areas-write-2026-12-05` was never served. All of them still name
 activities, so they're in `ACTIVITY_CONSENT_VERSIONS`.
 
+## 4a. Favourites and "Not for me" (#960)
+
+The app's star and "Not for me" through the connector (MCP parity), one recipe at a time, at
+`recipes: write`:
+
+| Tool | Input | Does |
+|---|---|---|
+| `set_recipe_favorite` | `{ documentId, favorite }` | adds the recipe to the profile's `favoriteRecipes`, or takes it out |
+| `set_recipe_hidden` | `{ documentId, hidden }` | the same for `hiddenRecipes`; `find_recipes` already leaves a hidden recipe out |
+
+- **Which recipes:** a library recipe or one of the user's own live ones, by the `documentId` that
+  `find_recipes` or `get_recipe` gave. Anything else (unknown, another user's, tombstoned) gets the one
+  "No recipe with that id" answer and nothing is written.
+- **The same state again** answers `status: "unchanged"` and writes nothing. A list is capped at 500
+  ids, as the app's schema caps it.
+- **Locking:** a change reads, edits and writes the list under `profile-recipe-lists:<user>`. The
+  app's profile PATCH that sends either list, every profile PUT, and the undo take the same lock, so
+  no change is lost in between.
+- **Changes by Claude:** type `recipe_list`, listed only with `?include=recipe_lists`, as
+  `recipeList: { list, recipeId, on }` (ids only, never a title). The snapshot is
+  `{ list, recipeId, before, written }`. Undo restores the membership before, while it's the newest
+  change for that recipe and list and the list still holds what Claude wrote; otherwise
+  `changed_since`.
+- **Annotations:** `readOnlyHint: false`, `destructiveHint: false`, `idempotentHint: true`.
+
 ## 5. Later
 
 - `favorite_recipe` / `hide_recipe`.

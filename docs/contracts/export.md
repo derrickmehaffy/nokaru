@@ -10,16 +10,56 @@ food-profile.md §8.5, both rewritten in this PR).
 
 ## 1. The endpoint
 
-`POST /api/me/export` or `POST /api/me/export?photos=1` (role **Member**). These are the only two
-forms: POST only, and `photos` is either absent or `1`. Any other value, or any other query key, is
-400 `ValidationError` with `error.details.code: "invalid_query"`.
+`POST /api/me/export` or `POST /api/me/export?photos=1` (role **Member**), and since #1039 the same
+as a **`GET`**: `GET /api/me/export` or `GET /api/me/export?photos=1`. These are the only forms:
+`photos` is either absent or `1`. Any other value, or any other query key, is 400 `ValidationError`
+with `error.details.code: "invalid_query"`. Any other method is refused, as today.
+
+- **The GET** (#1039) is for the app's native file download (expo-file-system's
+  `File.downloadFileAsync`, which only makes GETs), so a large export streams to a file instead of JS
+  memory.
+  - It's the POST's handler, so everything in this section applies to both: the auth, the limits, the
+    caps, the abort, the 5-minute cut and the audit row.
+  - **The limits count both methods together:** 2 POSTs and 1 GET are the day's 3.
+  - **Auth is the `Authorization: Bearer` header only,** as for every call. There's no token in a URL
+    and no cookie, so a link, a prefetch or a crawler is refused as unauthenticated and nothing is
+    recorded. That's why a
+    GET with side effects (an audit row, and counting toward the limits) is safe here (Security on
+    #1039).
+  - **No `Content-Length`:** the zip is built in one streamed pass and the server keeps no copy, so
+    the answer is chunked. The native download reports an unknown total, and the app's
+    indeterminate spinner stays.
+  - **Security's conditions (#1039),** each tested:
+    1. **HEAD never runs the handler.** koa-router answers HEAD for a GET route by default, so the
+       route refuses it: 404 or 405, with no export row and no limit counted.
+    2. **No credential in the query string:** `?access_token`, `?token` or `?jwt` is a 400
+       `invalid_query`, as any other key is. It never authenticates (only the header does) and
+       leaves no export row. Without the header, a query credential gets exactly the answer a
+       request with no credential gets (the end-users policy's refusal, `AUTHENTICATION_REQUIRED`),
+       and so does a GET with only a cookie (QA 3 on #1103).
+    3. **The web-session guard** refuses `GET /api/me/export` too (pinned in `web-session.test`).
+    4. **CORS is unchanged:** no new origin, method or header is allowed for this route.
+    5. **Headers:** `Vary: Authorization` with `private, no-store` (below).
+    6. **The limits count both methods together** (above), and so does "one at a time": a GET while
+       a POST is running, or the other way round, is 409 `export_in_progress` (QA 3).
+  - **An aborted GET** (a client gone, the 5-minute cut, a mid-stream overrun) is counted and audited
+    exactly as an aborted POST: the row is `failed` or `too_large`, it counts toward the 10 attempts,
+    and it doesn't use one of the 3.
+  - **No automatic retry:** the app never retries the native download by itself. Each retry is a new
+    export, and a finished one uses up one of the day's 3 (QA 3).
+  - **Announced:** app-config `exportStream: true` (one line in the flag list), sent once the GET is
+    served. The app uses the GET only then, and the POST otherwise, so an app on the new path never
+    calls a server without it (App 2).
 
 - **The app's end-user JWT only.** Every other credential is refused, each with a test:
-  - an MCP access token: 401;
+  - an MCP access token: 401 or 403 (the end-users auth layer's answer; nothing is recorded);
   - any later token kind (a home-screen widget's, if one is added): 401;
   - a web session (web-session.md already lists "Data export, once it exists" as refused).
 - **Limits:**
-  - 3 exports a day per user (UTC). Over the limit it's 429 with `error.details.code:
+  - 3 exports a day per user (UTC), counting those that finished or are running: a failed or
+    cut-off export doesn't use one up, so "Try again" is true (App 2 on #1032). Every attempt,
+    whatever its outcome, counts toward a cap of 10 a day, so failures can't be repeated without
+    end. Over either limit it's 429 with `error.details.code:
     "export_rate_limited"` and `error.details.retryAfter` in seconds (also the `Retry-After`
     header).
   - One at a time per user (a per-user lock). A second export while one is running is 409 with
@@ -28,12 +68,14 @@ forms: POST only, and `photos` is either absent or `1`. Any other value, or any 
     `error.details.code`), as the other `/api/me` answers do.
 - **The answer:** `200 application/zip`.
   - Headers: `Content-Disposition: attachment; filename="nokaru-export-YYYY-MM-DD.zip"` (the
-    server's UTC date) and `Cache-Control: private, no-store`.
+    server's UTC date), `Cache-Control: private, no-store` and `Vary: Authorization`, so no shared
+    cache can store or serve it.
   - It's built in one pass, streamed, reading 500 rows at a time. The server writes it to no disk
     and keeps no copy.
 - **Size limit:** 100 MB uncompressed.
-  - **Before the first byte:** the server counts each type's rows and estimates the size. An export
-    already over the limit is 413 with `error.details.code: "export_too_large"`.
+  - **Before the first byte:** the server counts the live rows it will read (and the photos, with
+    `?photos=1`). Past 250,000 rows (`EXPORT_MAX_ROWS`, an estimate of the byte cap) it's 413 with
+    `error.details.code: "export_too_large"`.
   - **While streaming:** no status can follow bytes already sent. A write that would pass the limit,
     or any failure partway through (a database error, the lock lost), **aborts the connection**
     without the zip's central directory.
@@ -41,14 +83,25 @@ forms: POST only, and `photos` is either absent or `1`. Any other value, or any 
     it before sharing), and says "The export didn't finish. Try again."
   - Real accounts are far below the limit: several years of meals with items is about 10–30 MB
     before compression.
+- **A client that goes away** stops the build at its next write, and the row is marked `failed`. An
+  export still running after 5 minutes is cut the same way, so no export holds rows or the lock.
 - **How long it takes:** a typical account is under 10 s. The worst case allowed (100 MB, photos
   on) should be under 120 s. The app sets its own timeout for this call to 180 s, not its 20 s
   default, and shows progress as an indeterminate spinner.
-- **The audit row:** one per export, holding the user, the time, the row count of each file, the
-  total bytes and the status. It never holds contents, and nothing about an export is logged
-  besides counts.
+- **The audit row:** one `data-export` row per export (owner-only, in `OWNED_UIDS` so it goes with
+  the account, never in the Content API), holding the time, `status` (`running`, `done`, `failed`,
+  `too_large`), `photos`, the bytes, the row count of each file and `finishedAt`. It never holds
+  contents, and nothing about an export is logged besides counts. The daily limits count these rows
+  (UTC day): `done` and `running` for the 3, all of them for the 10. "One at a time" is a `running` row under 15 minutes old, checked under a per-user
+  shared lock, so it holds across server instances.
+- **The caps in tests:** `api.export.maxBytes` and `api.export.maxRows` (Strapi config) lower them.
+  Unset, they're the contract's.
 - **The zip writer:** the server's own, on Node's `zlib` (deflate-raw, CRC-32). There is no new
   dependency, and it has its own tests (§5).
+  - **No ZIP64:** at most 65,535 entries and 4 GB, well past the 100 MB cap. An export with more
+    entries (tens of thousands of photos) is `too_large` the same way.
+  - **Memory:** the per-user rows are read 500 at a time but held until the CSVs are written, which
+    the 100 MB cap bounds. Photos, the bulk, are written a page at a time and never all held.
   - **Entry names** are only fixed names plus documentIds (`json/meal-entries.json`,
     `photos/meals/<documentId>.jpg`). No user text is ever part of a path.
 
@@ -58,7 +111,7 @@ forms: POST only, and `photos` is either absent or `1`. Any other value, or any 
 |---|---|
 | `manifest.json` | `exportVersion`, `createdAt`, the server version, each file with its row count, and `excluded` (§3) |
 | `README.txt` | Plain words: what each file is, the units, what's left out and where it lives, and that **the file holds your health data, so share it with care** |
-| `json/<type>.json` | One per per-user type (`PER_USER_UIDS`): every **live** row (no tombstones), in the sync API's shape (the shared entity schemas, `documentId`, timestamps, Claude's markers) |
+| `json/<type>.json` | One per per-user type (`PER_USER_UIDS`): every **live** row (no tombstones), in the sync API's shape (the shared entity schemas, `documentId`, timestamps, Claude's markers). Strapi-private attributes, server bookkeeping the API never returns, are left out (Security and QA 3 on #1032), as are the internal `id` and `deletedAt` (only live rows are in it): a test pins each file's keys to the sync GET's |
 | `json/profile.json` | Exactly `PROFILE_READ_FIELDS` (lib/profile.ts), described below; a test pins the key list |
 | `json/food-profile.json` | Exactly what `GET /api/me/food-profile` answers, or `null` when there's none |
 | `json/claude.json` | The connections and Claude's changes, described below |
@@ -157,8 +210,24 @@ Each entry has a key and a plain reason:
    - 413 before the first byte past the cap, and **a mid-stream overrun aborts with no central
      directory** (a test forces a small cap and checks the body has no valid end record);
    - `?photos=` with any value but `1`, or another query key, is 400 `invalid_query`;
-   - `no-store`;
-   - an audit row with counts only.
+   - `no-store` and `Vary: Authorization`;
+   - an audit row with counts only;
+   - **the GET (#1039):**
+     - each case above holds for the GET too: the auth refusals, `invalid_query`, 409, 413, a valid
+       zip, and the headers;
+     - the limits are shared (2 POSTs and 1 GET, then either method is 429);
+     - a GET with only a cookie, and no Bearer header, gets the no-credential answer, with no audit
+       row;
+     - `?access_token=`, `?token=` and `?jwt=` are 400 `invalid_query` with the header; without it,
+       each gets the same status, error name and code as a request with no credential; and none
+       leaves an export row;
+     - **HEAD** is 404 or 405, with no export row and no limit counted;
+     - the web-session guard refuses the GET (`web-session.test`);
+     - the CORS answer for the route is unchanged;
+     - another method (`PUT`, `DELETE`) is still refused.
+     - app-config answers `exportStream: true`.
+     - the 409 is shared: a GET while a POST runs, and a POST while a GET runs;
+     - an aborted GET leaves a `failed` row counted as an aborted POST's is.
 5. **The zip:**
    - it opens with a standard unzip (CRC and sizes right);
    - entry names are fixed names and documentIds only;

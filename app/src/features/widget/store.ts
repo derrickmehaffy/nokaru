@@ -5,10 +5,12 @@
  * when the auth status changes and redraws the widget.
  */
 import Storage from 'expo-sqlite/kv-store';
+import { AppState } from 'react-native';
 import { requestWidgetUpdate } from 'react-native-android-widget';
 
 import type { AuthStatus } from '@/auth/state';
 
+import { widgetPalettes } from './dynamicColours';
 import { QUICK_LOG_WIDGET, renderQuickLog, type WidgetMode } from './QuickLogWidget';
 import { ensureWidgetToken, rotateWidgetToken } from './token';
 
@@ -35,12 +37,18 @@ export function widgetDrawState(): { mode: WidgetMode; token: string | null } {
   return { mode, token: mode === 'ready' ? ensureWidgetToken() : null };
 }
 
+/** The colours the widget was last drawn in (#1020), to redraw on resume only when they changed. */
+let drawnColours: string | null = null;
+const coloursKey = (p: ReturnType<typeof widgetPalettes>) => JSON.stringify([p.light.surface, p.light.surface2, p.light.accent, p.light.text, p.dark.surface, p.dark.surface2, p.dark.accent, p.dark.text]);
+
 /** Redraws every placed quick-log widget from the store. Never throws (no widget: nothing). */
 export async function updateQuickLogWidget(): Promise<void> {
   try {
+    const palettes = widgetPalettes();
+    drawnColours = coloursKey(palettes);
     await requestWidgetUpdate({
       widgetName: QUICK_LOG_WIDGET,
-      renderWidget: ({ width, height }) => renderQuickLog({ ...widgetDrawState(), width, height }),
+      renderWidget: ({ width, height }) => renderQuickLog({ ...widgetDrawState(), width, height }, palettes),
     });
   } catch (e) {
     console.warn('widget: could not update the quick-log widget', e);
@@ -80,5 +88,19 @@ export function installWidgetSync(subscribe: (listener: (status: AuthStatus) => 
     if (mode) setWidgetMode(mode);
   };
   apply(current);
-  return subscribe(apply);
+  const unsubscribe = subscribe(apply);
+  // #1020: a new wallpaper changes the system colours; the widget follows at the next open
+  const onState = AppState.addEventListener('change', (state) => {
+    if (state === 'active') redrawIfColoursChanged();
+  });
+  return () => {
+    unsubscribe();
+    onState.remove();
+  };
+}
+
+/** Redraws the widget when the system colours differ from the ones it was last drawn in (#1020). */
+export function redrawIfColoursChanged(): void {
+  if (drawnColours !== null && coloursKey(widgetPalettes()) === drawnColours) return;
+  void updateQuickLogWidget();
 }

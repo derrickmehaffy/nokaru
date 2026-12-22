@@ -4,6 +4,9 @@
  * Origin; 12 h idle and 7 days; a web session works only through its cookie; app-only routes are
  * refused (deny by default under /api/me and /api/auth); sign-out; two-step; CORS; the app's list.
  */
+import { randomUUID } from 'node:crypto';
+
+import { isWebState } from '../../src/auth/web-session';
 import { installWebSessionGuard } from '../../src/auth/web-session-guard';
 import { ME_ROUTES_ALLOWED, sessionTokenCookies, WEB_COOKIE, WEB_CHALLENGE_COOKIE } from '../../src/middlewares/web-session';
 import { resolveServerOrigin } from '../../src/plugins/end-users/server/src/engine/better-auth/server-origin';
@@ -321,7 +324,35 @@ describe('app-only routes are refused for a web session (deny by default)', () =
     ['POST', '/api/me/live-commands/abc/result'],
     ['GET', '/api/me/live-start-request'],
     ['DELETE', '/api/me/live-start-request'],
+    // export.md §1
+    ['POST', '/api/me/export'],
+    // export.md §1 (#1039)
+    ['GET', '/api/me/export'],
   ];
+
+  it('isWebState reads both of the middleware’s marks (the auth and the content-route one)', () => {
+    expect([isWebState({ nokaruWeb: true }), isWebState({ nokaruWebSession: true }), isWebState({}), isWebState(undefined)]).toEqual([true, true, false, false]);
+  });
+
+  it('the lift-history import (gym.md "Imported sessions") answers 403 WEB_NOT_ALLOWED, outside /api/me', async () => {
+    const { user, cookie } = await webUser();
+    const date = '2024-06-01';
+    const valid = {
+      clientId: randomUUID(),
+      localDate: date,
+      startedAt: `${date}T09:00:00.000Z`,
+      endedAt: `${date}T10:00:00.000Z`,
+      sequenceNo: 1,
+      planWeek: 1,
+      sets: [{ exerciseId: 'leg-press', swapId: null, setIndex: 0, warmup: false, weight: 90, unit: 'lb', reps: 8, done: true }],
+      cardio: [],
+      notes: null,
+      importedFrom: 'strong',
+    };
+    const res = await web('post', '/api/workout-sessions/import', cookie).send({ sessions: [valid] });
+    expect([res.status, res.body.error?.details?.code]).toEqual([403, 'WEB_NOT_ALLOWED']);
+    expect(await getStrapi().db.query('api::workout-session.workout-session').count({ where: { owner: { documentId: user.documentId } } })).toBe(0);
+  });
 
   it('each answers 403 WEB_NOT_ALLOWED', async () => {
     const { cookie } = await webUser();
@@ -351,6 +382,8 @@ describe('app-only routes are refused for a web session (deny by default)', () =
     'meal-entries',
     'my-foods',
     'notices',
+    // pauses.md §1 (Security on #1098): planned breaks, dates only, per user like day-offs
+    'pauses',
     'recipes',
     'saved-meals',
     'sleep-nights',
@@ -360,6 +393,22 @@ describe('app-only routes are refused for a web session (deny by default)', () =
     'weight-entries',
     'workout-sessions',
   ];
+
+  it('pauses (Security on #1098): a web session reads and writes its own, under the origin and header rules', async () => {
+    const { cookie } = await webUser();
+    const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+    const data = { clientId: randomUUID(), fromDate: day(1), toDate: day(3) };
+    const made = await web('post', '/api/pauses', cookie).send({ data });
+    expect(made.status).toBe(201);
+    const id = made.body.data.documentId as string;
+    expect((await web('put', `/api/pauses/${id}`, cookie).send({ data: { toDate: day(2) } })).status).toBe(200);
+    const pulled = await web('get', '/api/pauses', cookie);
+    expect(pulled.status).toBe(200);
+    expect(pulled.body.data.map((p: { documentId: string; toDate: string }) => [p.documentId, p.toDate])).toEqual([[id, day(2)]]);
+    // The usual rules: no header, or another origin, is refused
+    expect((await web('post', '/api/pauses', cookie, { header: false }).send({ data: { ...data, clientId: randomUUID(), fromDate: day(10), toDate: day(10) } })).status).toBe(403);
+    expect((await web('post', '/api/pauses', cookie, { origin: 'https://elsewhere.example.test' }).send({ data: { ...data, clientId: randomUUID(), fromDate: day(11), toDate: day(11) } })).status).toBe(403);
+  });
 
   it('the whole route table is classified: every project API family is in the web list, every plugin route is refused', async () => {
     const families = new Set<string>();

@@ -2,7 +2,7 @@ import type { Core } from '@strapi/strapi';
 import createError from 'http-errors';
 
 import { consumeRate } from '../../../lib/shared-attempts';
-import { BarcodeLookupInput } from '../../../shared/schemas';
+import { BarcodeLookupInput, toGtin14, type BarcodeMyFoodResult } from '../../../shared/schemas';
 import type { Lookup } from '../services/food-lookup';
 
 type Ctx = {
@@ -17,6 +17,10 @@ export const USER_LIMITS = [
   { scope: 'barcode-minute', max: 10, windowMs: 60_000 },
   { scope: 'barcode-day', max: 200, windowMs: 86_400_000 },
 ] as const;
+
+const MY_FOOD = 'api::my-food.my-food';
+/** The most foods a user keeps (my-foods.md §2): the own-foods check reads at most these. */
+const MAX_FOODS = 300;
 
 const fail = (status: number, code: string, message: string): never => {
   throw createError(status, message, { details: { code } });
@@ -33,7 +37,9 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
     const input = BarcodeLookupInput.safeParse(ctx.request.body?.data);
     if (!input.success) return fail(400, 'invalid_barcode', 'code is 8, 12, 13 or 14 digits with a valid check digit');
     const lookups = strapi.service('api::food-lookup.food-lookup') as unknown as { enabled(): boolean; lookup(code: string): Promise<Lookup> };
-    if (!lookups.enabled()) {
+    const mine = input.data.myFoods === true;
+    // Without the own-foods check, today's order: the feature first, before anything is counted
+    if (!mine && !lookups.enabled()) {
       ctx.set('Retry-After', '3600');
       return fail(503, 'lookup_unavailable', 'Barcode lookup is off on this server');
     }
@@ -44,6 +50,26 @@ export default ({ strapi }: { strapi: Core.Strapi }) => ({
       if (!used.ok) {
         ctx.set('Retry-After', String(used.retryAfter));
         return fail(429, 'too_many_lookups', 'Too many lookups: try again later');
+      }
+    }
+    // package-photos.md §3a: the caller's own live foods first, by GTIN-14, the newest edit winning
+    if (mine) {
+      const want = toGtin14(input.data.code);
+      const foods = (await strapi.db.query(MY_FOOD).findMany({
+        where: { owner: { documentId: user }, deletedAt: null, barcode: { $notNull: true } },
+        select: ['documentId', 'barcode'],
+        orderBy: { updatedAt: 'desc' },
+        limit: MAX_FOODS,
+      })) as Array<{ documentId: string; barcode: string | null }>;
+      const hit = foods.find((f) => typeof f.barcode === 'string' && toGtin14(f.barcode) === want);
+      if (hit) {
+        const body: BarcodeMyFoodResult = { found: true, barcode: input.data.code, myFood: { documentId: hit.documentId } };
+        ctx.body = body;
+        return;
+      }
+      if (!lookups.enabled()) {
+        ctx.set('Retry-After', '3600');
+        return fail(503, 'lookup_unavailable', 'Barcode lookup is off on this server');
       }
     }
     const result = await lookups.lookup(input.data.code);

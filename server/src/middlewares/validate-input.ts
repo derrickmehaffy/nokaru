@@ -7,7 +7,8 @@ import { RECORD_DATE_FIELDS, dateWindow, inDateWindow } from '../lib/date-window
 import { GYM_ROW_LOCK, acquireLocalLock, rowLockKey, sharedLockInTransaction } from '../lib/owner-lock';
 import { verifiedNotes } from '../lib/food-memory';
 import { labelRows, limitAmountGuesses, mergeItems, nutrientsOffLabel, removedAfter, tidyItem, type Item, type PerServing } from '../lib/item-merge';
-import { GymPlates, sortedPlates, UserRecipeInput, ActivitySessionInput, WorkoutSessionPatches, activityIssues, MyFoodInput, CheckInInput, Correction, DailyStepsInput, WaterEntryInput, DayOffInput, DayTagInput, IsoDateTime, MealEntryInput, SavedMealInput, WeightEntryInput, WorkoutSessionInput, GymInput, SleepNightInput, sleepIssues, BodyMeasurementInput, bodyIssues, KeptLiftInput, sessionRepeatIssues, USER_RECIPE_LIMITS } from '../shared/schemas';
+import { PauseFields } from '../shared/pauses';
+import { GymPlates, sortedPlates, UserRecipeInput, ActivitySessionInput, WorkoutSessionPatches, activityIssues, MyFoodInput, CheckInInput, Correction, DailyStepsInput, WaterEntryInput, DayOffInput, DayTagInput, IsoDateTime, MealEntryInput, SavedMealInput, WeightEntryInput, WorkoutSessionInput, GymInput, SleepNightInput, sleepIssues, BodyMeasurementInput, bodyIssues, KeptLiftInput, sessionRepeatIssues, USER_RECIPE_LIMITS, pruneSupersets, supersetLiftsNotDone, type SessionSuperset } from '../shared/schemas';
 import { PLAN_CONTENT_FIELDS, TrainingPlanFieldsSchema, planIssues } from '../shared/gym/plans';
 import { plainText } from '../services/off';
 
@@ -18,6 +19,8 @@ const INPUTS: Record<string, z.ZodObject> = {
   'api::saved-meal.saved-meal': SavedMealInput,
   'api::day-off.day-off': DayOffInput,
   'api::day-tag.day-tag': DayTagInput,
+  // pauses.md §1: the fields; the length, dates, overlap and caps are document/pause-rules.ts
+  'api::pause.pause': PauseFields,
   'api::sleep-night.sleep-night': SleepNightInput,
   'api::body-measurement.body-measurement': BodyMeasurementInput,
   'api::kept-lift.kept-lift': KeptLiftInput,
@@ -71,7 +74,7 @@ const SESSION = 'api::workout-session.workout-session';
  * - gym.md "Set effort and tags" (#950): a warm-up carries no `effort` or `tag`, and a set that isn't
  *   done carries no `effort`.
  */
-const clearEasedWarmups = (row: Record<string, unknown>) => {
+export const clearEasedWarmups = (row: Record<string, unknown>) => {
   if (!Array.isArray(row.sets)) return;
   row.sets = (row.sets as Array<Record<string, unknown>>).map((set) => {
     if (!set || typeof set !== 'object') return set;
@@ -127,6 +130,13 @@ type Ctx = {
 /** A refusal with a code the app branches on; never echoes what was sent. */
 const refuse = (code: string, path: string, message: string): never => {
   throw new errors.ValidationError('Invalid input', { code, issues: [{ path: [path], message, code: 'custom' }] });
+};
+
+/** supersets.md §3: every id of a sent group has a done working set in `sets` (one code for the rule). */
+const checkSupersets = (groups: unknown, sets: unknown) => {
+  if (!Array.isArray(groups) || groups.length === 0) return;
+  const bad = supersetLiftsNotDone(groups as SessionSuperset[], Array.isArray(sets) ? sets : []);
+  if (bad.length > 0) refuse('superset_lift_not_done', `supersets.${bad[0]}.exerciseIds`, 'Each lift in a superset has a done working set');
 };
 
 /** 400 with the activity rules' issues (they name the field, never the value). */
@@ -254,6 +264,25 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
    * - `sets[].doneAt` and `sets[].hr`: the set with the same `exerciseId` and `setIndex`, only while
    *   the sent set is still done (an un-tick by an old app drops them).
    */
+  /**
+   * supersets.md §3, under the session's lock: a sent `supersets` is checked against the sets as they
+   * will be stored (the sent ones, else the stored ones), 400 `superset_lift_not_done`. Sets sent
+   * without `supersets` keep the stored groups, pruned against the new sets: never refused (QA 3 on
+   * #1056), so an older app's PUT always goes through.
+   */
+  const supersetRules = async (ctx: Ctx, kept: Record<string, unknown>, sent: ReadonlySet<string>) => {
+    if (sent.has('supersets')) {
+      if (!Array.isArray(kept.supersets)) return;
+      const sets = Array.isArray(kept.sets) ? kept.sets : ((await ownRow(ctx, ['sets']))?.sets ?? []);
+      checkSupersets(kept.supersets, Array.isArray(sets) ? sets : []);
+      return;
+    }
+    if (!Array.isArray(kept.sets)) return;
+    const row = await ownRow(ctx, ['supersets']);
+    if (!row || !Array.isArray(row.supersets)) return;
+    kept.supersets = pruneSupersets(row.supersets, kept.sets as Array<Record<string, unknown>>);
+  };
+
   const keepSessionExtras = async (ctx: Ctx, raw: Record<string, unknown>, kept: Record<string, unknown>) => {
     const omits = (list: unknown, i: number, key: string) => {
       const item = Array.isArray(list) ? list[i] : undefined;
@@ -476,6 +505,10 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
       if (config.uid === SLEEP) checkSleep(created);
       if (config.uid === BODY) checkBody(created);
       if (config.uid === SESSION) checkSessionRepeat(created);
+      // supersets.md §3: a sent group's lifts each have a done working set
+      if (config.uid === SESSION) checkSupersets(created.supersets, created.sets);
+      // gym.md "Imported sessions": only the import endpoint marks a session imported
+      if (config.uid === SESSION && created.importedFrom != null) refuse('imported_from_import_only', 'importedFrom', 'importedFrom is set by the import only');
       if (config.uid === PLAN) checkPlan(created);
       if (config.uid === ACTIVITY) checkDistanceSource(created);
       // A food: nutrients only from a label; an empty object is none (my-foods.md §1–§2)
@@ -583,6 +616,11 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
       }
       // gym-repeats.md §1: the rules across the repeat fields, on the row as it will be stored. A PUT
       // that omits them keeps them (and doesn't reach this check)
+      // gym.md "Imported sessions": write-once. Left out keeps it; the stored value is fine; anything else is refused
+      if (config.uid === SESSION && sent.has('importedFrom')) {
+        const stored = await ownRow(ctx, ['importedFrom']);
+        if (stored && (stored.importedFrom ?? null) !== (kept.importedFrom ?? null)) refuse('imported_from_fixed', 'importedFrom', 'importedFrom can’t change');
+      }
       if (config.uid === SESSION && SESSION_REPEAT_FIELDS.some((key) => key !== 'clientId' && sent.has(key))) {
         const stored = await ownRow(ctx, [...SESSION_REPEAT_FIELDS]);
         if (stored) checkSessionRepeat({ ...stored, ...kept, clientId: stored.clientId });
@@ -595,7 +633,7 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
         });
       }
       // A gym session's arrays (sent whole, or patched): read and written under the session's lock
-      if (config.uid === SESSION && ['sets', 'cardio', 'setHeartRates', 'cardioEnrichment'].some((key) => sent.has(key))) {
+      if (config.uid === SESSION && ['sets', 'cardio', 'setHeartRates', 'cardioEnrichment', 'supersets'].some((key) => sent.has(key))) {
         if ((sent.has('setHeartRates') || sent.has('cardioEnrichment')) && (sent.has('sets') || sent.has('cardio'))) {
           refuse('heart_rate_patch_with_arrays', 'setHeartRates', 'Heart-rate patches are sent without sets and cardio');
         }
@@ -617,6 +655,7 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
           }
           await applyHeartRatePatches(ctx, kept);
           if (Array.isArray(kept.cardio) || Array.isArray(kept.sets)) await keepSessionExtras(ctx, data as Record<string, unknown>, kept);
+          await supersetRules(ctx, kept, sent);
           clearEasedWarmups(kept);
           body.data = kept;
           await next();

@@ -65,6 +65,12 @@
       "enum": [
         "mcp"
       ]
+    },
+    "kind": {
+      "type": "enumeration",
+      "enum": [
+        "package"
+      ]
     }
   },
   "indexes": [

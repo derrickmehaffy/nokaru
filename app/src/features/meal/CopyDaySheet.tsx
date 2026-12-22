@@ -20,16 +20,19 @@ export function CopyDaySheet({
   meals,
   onClose,
   onCopy,
+  title,
 }: {
   open: boolean;
   /** "Tue, Nov 24": the day being copied. */
   day: string;
+  /** The sheet's title when only one meal of the day is offered ("Copy breakfast to today", #973). */
+  title?: string;
   meals: readonly Copyable[];
   onClose(): void;
   onCopy(meals: Copyable[]): void;
 }) {
   return (
-    <AdaptiveSheet open={open} onClose={onClose} cover="bottom" inner="pane" title={`Copy ${day} to today`} testID="copy-day-sheet">
+    <AdaptiveSheet open={open} onClose={onClose} cover="bottom" inner="pane" title={title ?? `Copy ${day} to today`} testID="copy-day-sheet">
       {/* Keyed by each open: the list starts with every copyable meal ticked */}
       {open ? <PickList key={String(open)} meals={meals} onClose={onClose} onCopy={onCopy} /> : null}
     </AdaptiveSheet>

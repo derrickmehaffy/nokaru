@@ -147,7 +147,19 @@ describe('the Nokaru tools', () => {
     const token = await issue(alice);
     const targets = await call(token, 'get_targets');
     expect(targets.structuredContent).toEqual({
-      targets: { calories: expect.any(Number), proteinGoalG: 140, proteinFloorG: 115, proteinG: 140, proteinDayG: 115, stepsTarget: 9000 },
+      targets: {
+        calories: expect.any(Number),
+        proteinGoalG: 140,
+        proteinFloorG: 115,
+        proteinG: 140,
+        proteinDayG: 115,
+        stepsTarget: 9000,
+        // maintenance.md §4: the goal, lose here, so the maintain fields are null
+        goal: 'lose',
+        maintainWeightKg: null,
+        maintainSince: null,
+        maintainBandKg: null,
+      },
       units: 'metric',
       // preferences.md §5: beside units, off until the user turns on Show both
       showBothUnits: false,
