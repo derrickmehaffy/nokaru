@@ -121,6 +121,14 @@ describe('padKey', () => {
     expect(padKey('weight', '22.5', '.', false)).toBe('22.5');
   });
 
+  it('a point on an empty value starts "0." after Delete too', () => {
+    const cleared = padKey('weight', '9', 'del', false);
+    expect(cleared).toBe('');
+    const point = padKey('weight', cleared, '.', false);
+    expect(point).toBe('0.');
+    expect(padKey('weight', point, '5', false)).toBe('0.5');
+  });
+
   it('reps: whole numbers up to 50, no point', () => {
     expect(padKey('reps', '8', '1', true)).toBe('1');
     expect(padKey('reps', '1', '2', false)).toBe('12');
