@@ -331,7 +331,7 @@ it("an assisted lift's sets read as help in the edit too (QA 1 on #509)", async 
     .run();
   await openEdit();
   expect(screen.getByTestId('row-weight-value-edit-o4')).toHaveTextContent('30 lb of help');
-  expect(screen.getByTestId('row-weight-edit-o4').props.accessibilityLabel).toBe('Set 1, 30 pounds of help, change weight, more options');
+  expect(screen.getByTestId('row-weight-edit-o4').props.accessibilityLabel).toBe('Set 1, 30 pounds of help, change help, more options');
   // A loaded lift's stay plain
   expect(screen.getByTestId('row-weight-value-edit-o2')).toHaveTextContent(/^90 lb$/);
 });
