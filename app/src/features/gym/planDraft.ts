@@ -22,6 +22,7 @@ import {
   SLOTS,
   canDo,
   isPlanLift,
+  repsInWeek,
   setsInWeek,
   type PlanDay, type PlanPosition, type SetsPrescription, type WeightUnit } from '@nokaru/shared';
 
@@ -70,9 +71,14 @@ export interface DraftPlan {
   finisherMin: number;
 }
 
-/** The plan's next day as a session copies it at Start: sets for the position's week. */
-export function draftPlanOf(plan: RunnablePlan, position: Pick<PlanPosition, 'day' | 'week' | 'beyondPlan'>): DraftPlan {
+/**
+ * The plan's next day as a session copies it at Start: sets for the position's week. With `weekReps`
+ * (app-config `planWeekReps`, plan-week-values.md §1) each lift's rep range is the week's
+ * (`repsInWeek`); without it, the lift's own range, as an older server's plans have only that.
+ */
+export function draftPlanOf(plan: RunnablePlan, position: Pick<PlanPosition, 'day' | 'week' | 'beyondPlan'>, opts: { weekReps?: boolean } = {}): DraftPlan {
   const day: PlanDay = position.day;
+  const reps = (l: PlanDay['lifts'][number]) => (opts.weekReps ? repsInWeek(plan, l, position.week) : { repMin: l.repMin, repMax: l.repMax });
   return {
     planId: plan.documentId,
     planName: plan.name,
@@ -89,8 +95,7 @@ export function draftPlanOf(plan: RunnablePlan, position: Pick<PlanPosition, 'da
       exerciseId: l.exerciseId,
       full: setsInWeek(plan, l, position.week, { lighter: false }),
       lighter: setsInWeek(plan, l, position.week, { lighter: true }),
-      repMin: l.repMin,
-      repMax: l.repMax,
+      ...reps(l),
       restSec: l.restSec,
       warmup: l.warmup,
       progression: l.progression,

@@ -17,7 +17,7 @@ import { gymForSession } from './gymToday';
 import { lastUsedBySlot } from './lastUsed';
 import { exerciseInfo, FINISHER_MINUTES, liftInfo, WARMUP_MINUTES, type SlotId } from './library';
 import { liveKeptLifts } from './keptLifts';
-import { serverHasLiftLibrary } from '@/features/appConfig/appConfig';
+import { serverHasLiftLibrary, serverHasPlanWeekReps } from '@/features/appConfig/appConfig';
 import { profileToday } from './profileDate';
 import { firstTimeLine, todayHint } from './progress';
 import { getReadiness, holdsIncrease } from './readiness';
@@ -85,7 +85,7 @@ export function startDraft(db: Db, clientId: string, inputs: StartInputs): GymDr
   const kept = serverHasLiftLibrary() ? liveKeptLifts(db).map((r) => r.exerciseId) : [];
   const plan = activePlan(db);
   if (plan) {
-    const day = draftPlanOf(plan, planPosition(db, plan));
+    const day = draftPlanOf(plan, planPosition(db, plan), { weekReps: serverHasPlanWeekReps() });
     return createPlanDraft({ ...rest, clientId, sequenceNo: Math.max(1, inputs.sequenceNo - 1), plan: day, kept });
   }
   return createDraft({ clientId, ...rest, kept });
