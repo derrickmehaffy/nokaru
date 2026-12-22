@@ -124,6 +124,8 @@ export const FLAGS = [
   /** The server stores a session's `effort` (session-effort.md §3: `sessionEffort`): only then the app asks for it. */
   'sessionEffort',
   /** The server checks Edit sets' `ifSetsRev` and answers `setsRev` (gym.md workout-sessions: `setsPrecondition`, a literal true). */
+  /** The server stores a set's effort and tag (gym.md "Set effort and tags": `setEffort`, a literal true; #950): only then the app offers them and sends them. */
+  'setEffort',
   'setsPrecondition',
   /** The server stores a gym's `setupNotes` (gym.md "Setup notes": `setupNotes`, a literal true): only then the app shows and sends them. */
   'setupNotes',
@@ -285,6 +287,8 @@ export const serverHasPackagePhoto = (): boolean => useAppConfig.getState().pack
 export const serverHasDayTags = (): boolean => useAppConfig.getState().dayTags;
 /** Whether the server stores a gym's setup notes (app-config `setupNotes: true`), as last read. */
 export const serverHasSetupNotes = (): boolean => useAppConfig.getState().setupNotes;
+/** Whether the server stores set effort and tags (app-config `setEffort: true`), as last read. */
+export const serverHasSetEffort = (): boolean => useAppConfig.getState().setEffort;
 /** Whether the server imports recipes from a link (app-config `recipeImportUrl: true`, with `userRecipes`), as last read. */
 export const serverHasRecipeImportUrl = (): boolean => {
   const s = useAppConfig.getState();
