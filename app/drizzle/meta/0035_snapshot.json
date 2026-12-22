@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "88c5ee43-2523-412f-ba86-7efba1dbee2b",
+  "id": "13c641c9-b1e7-4627-8607-c26a388d94ac",
   "prevId": "5f3b6e07-0c0f-4625-97bf-8aefba8d3a5f",
   "tables": {
     "day_offs": {
@@ -853,6 +853,13 @@
         "planWeekNo": {
           "name": "planWeekNo",
           "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "supersets": {
+          "name": "supersets",
+          "type": "text",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
@@ -2265,13 +2272,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true,
-          "autoincrement": false
-        },
-        "lighterLoadPct": {
-          "name": "lighterLoadPct",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
           "autoincrement": false
         },
         "active": {

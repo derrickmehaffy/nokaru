@@ -192,3 +192,14 @@ describe('a custom plan session (QA 2 on #871)', () => {
     expect(r.items.filter((i) => i.kind === 'skipped')).toHaveLength(SLOTS.length - 1);
   });
 });
+
+it('#950: a set with an effort or a tag says so, on screen and in words', () => {
+  const said = (o: Partial<WorkoutSet>) => {
+    const r = buildReview(row([set('leg-press', 1, o)]));
+    const e = r.items.find((i) => i.kind === 'exercise');
+    return e?.kind === 'exercise' ? [e.sets[0].text, e.sets[0].spoken] : null;
+  };
+  expect(said({ weight: 90, reps: 10, effort: 'hard' })).toEqual(['90 lb × 10 · hard', '90 pounds, 10 reps, hard']);
+  expect(said({ weight: 90, reps: 8, effort: 'ok', tag: 'drop' })).toEqual(['90 lb × 8 · OK · drop', '90 pounds, 8 reps, OK, drop set']);
+  expect(said({ weight: 90, reps: 10 })).toEqual(['90 lb × 10', '90 pounds, 10 reps']);
+});

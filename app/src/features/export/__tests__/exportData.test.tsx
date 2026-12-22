@@ -9,6 +9,7 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { ApiError } from '@/api/client';
+import { device } from '@/setup/profile';
 import { createMemoryDb, memoryChangeSource } from '@/data/db.memory';
 import { setDbChangeSource } from '@/data/live';
 import { DbProvider } from '@/data/DbProvider';
@@ -18,7 +19,7 @@ import { ThemeProvider } from '@/theme/ThemeProvider';
 import { exportCopy } from '../copy';
 import { useAppConfig } from '@/features/appConfig/appConfig';
 
-import { EXPORT_TIMEOUT_MS, exportErrorOf, exportMyData, isCompleteZip, isCompleteZipParts, streamErrorOf } from '../exportData';
+import { EXPORT_TIMEOUT_MS, exportErrorOf, exportFileName, exportMyData, isCompleteZip, isCompleteZipParts, streamErrorOf } from '../exportData';
 import { exportLine, ExportScreen } from '../ExportScreen';
 
 const mockFs = { files: new Map<string, Uint8Array>(), deleted: [] as string[], download: jest.fn() };
@@ -188,6 +189,21 @@ describe('the streamed export (#1039, app-config exportStream)', () => {
 });
 
 describe('the export', () => {
+  it("is named by the phone's date: a late evening in the Americas is still today, not UTC's tomorrow", () => {
+    // 21:30 in Los Angeles on Dec 21 is 05:30 UTC on Dec 22
+    const evening = Date.parse('2026-12-21T21:30:00-08:00');
+    expect(new Date(evening).toISOString().slice(0, 10)).toBe('2026-12-22');
+    expect(exportFileName(evening, 'America/Los_Angeles')).toBe('nokaru-export-2026-12-21.zip');
+    expect(exportFileName(Date.parse('2026-12-21T23:59:00-05:00'), 'America/New_York')).toBe('nokaru-export-2026-12-21.zip');
+    // And the default reads the phone's zone
+    const spy = jest.spyOn(device, 'resolvedTimeZone').mockReturnValue('America/Los_Angeles');
+    try {
+      expect(exportFileName(evening)).toBe('nokaru-export-2026-12-21.zip');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('POST, no photos by default, its own 180 s timeout; the zip is shared from share/ and deleted after', async () => {
     client.apiFetch.mockResolvedValue(ZIP);
     sharing.shareAsync.mockImplementation(async (uri: string) => {

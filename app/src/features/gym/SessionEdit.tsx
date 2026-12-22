@@ -161,6 +161,7 @@ export function SessionEdit({
         machine={wLift.name}
         n={namesOf(wLift).get(wSet.key)!.n}
         warmup={wSet.warmup}
+        assisted={exerciseLoad(wSet.swapId ?? wSet.exerciseId) === 'assisted'}
         weight={wSet.weight}
         unit={wSet.unit}
         onStep={(dir) => change((e) => setEditWeight(e, wSet.key, stepWeight(setOfIn(e, wSet.key).weight, dir, wSet.unit, MAX_WEIGHT)))}

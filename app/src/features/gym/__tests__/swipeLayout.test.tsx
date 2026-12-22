@@ -12,6 +12,7 @@ import Storage from 'expo-sqlite/kv-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { createDb, type Db } from '@/data/db';
+import { NO_FLAGS, useAppConfig } from '@/features/appConfig/appConfig';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { copy, fmt } from '../copy';
 import { addLift, DRAFT_KEY, loadDraft, saveDraft, type GymDraft } from '../draft';
@@ -316,5 +317,20 @@ describe('Swipe on the cover', () => {
     await openDay();
     expect(screen.getByTestId('gym-panes')).toBeTruthy();
     expect(screen.queryByTestId('gym-swipe')).toBeNull();
+  });
+
+  it('supersets: a working set of a paired lift moves the page to its partner (a tap, #956)', async () => {
+    useAppConfig.setState({ supersets: true });
+    await withDraft((d) => ({ ...d, groups: [{ lifts: ['leg-press', 'chest-press'], restBetweenSec: 0, restAfterSec: 90 }] }));
+    await openDay();
+    expect(openSlots()).toEqual(['leg-press']);
+    const first = loadDraft()!.exercises['leg-press'].sets.findIndex((x) => !x.warmup);
+    // Warm-ups stay on their own lift's page
+    for (let i = 0; i < first; i++) await fireEvent.press(screen.getByTestId(`toggle-leg-press-${i}`));
+    expect(openSlots()).toEqual(['leg-press']);
+    await fireEvent.press(screen.getByTestId(`toggle-leg-press-${first}`));
+    expect(openSlots()).toEqual(['chest-press']);
+    expect(screen.getByTestId('paired-chest-press')).toHaveTextContent('Paired with Leg press', { exact: true });
+    useAppConfig.setState({ ...NO_FLAGS });
   });
 });

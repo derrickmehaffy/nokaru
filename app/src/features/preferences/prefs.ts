@@ -35,6 +35,7 @@ import { runGuarded, type Api } from '@/data/sync';
 import { serverHasPreferences } from '@/features/appConfig/appConfig';
 import { MUSIC_BUTTONS_KEY, musicButtonsOn, setMusicButtons } from '@/features/gym/musicButtons';
 import { ONE_PAGE_KEY, onePageOn, setOnePage } from '@/features/gym/onePage';
+import { RATE_SETS_KEY, rateSetsOn, setRateSets } from '@/features/gym/rateSets';
 import { setTickVibrate, TICK_VIBRATE_KEY, tickVibrateOn } from '@/features/gym/tickVibrate';
 import { setWarmupMode, warmupMode, WARMUP_SETS_KEY } from '@/features/gym/warmupSetting';
 import { setWorkoutLayout, WORKOUT_LAYOUT_KEY, workoutLayout } from '@/features/gym/workoutLayout';
@@ -112,6 +113,7 @@ const device: { [K in PrefKey]: { read: () => PrefValues[K]; write: (v: PrefValu
   tickVibrate: { read: tickVibrateOn, write: setTickVibrate },
   musicButtons: { read: musicButtonsOn, write: setMusicButtons },
   checkInLine: { read: checkInReminderOn, write: setCheckInReminder },
+  rateSets: { read: rateSetsOn, write: setRateSets },
 };
 
 function readDevice<K extends PrefKey>(key: K): PrefValues[K] {
@@ -132,6 +134,7 @@ function legacyTouched(): SyncState['touched'] {
   if (rawGet(TICK_VIBRATE_KEY) === '0') t.tickVibrate = null;
   if (rawGet(MUSIC_BUTTONS_KEY) === '1') t.musicButtons = null;
   if (rawGet(CHECK_IN_REMINDER_KEY) === '1') t.checkInLine = null;
+  if (rawGet(RATE_SETS_KEY) === '1') t.rateSets = null;
   return t;
 }
 

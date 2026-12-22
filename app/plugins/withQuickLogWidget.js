@@ -57,6 +57,9 @@ const LEFT_WIDGET = {
   maxResizeHeight: '220dp',
   resizeMode: 'horizontal|vertical',
   widgetFeatures: 'reconfigurable',
+  // The picker's preview: a drawn picture of the 2 × 1 dark widget with a made-up number ("38 g
+  // protein left"), not a device screenshot; redo it if the layout changes (QA 2 on #1022).
+  previewImage: './assets/widget-lefttoday-preview.png',
   // The app redraws it when the numbers change. Also every 30 minutes (Android's shortest period),
   // so a day's number never stays up overnight: each draw checks the snapshot's date and shows
   // "Open Nokaru" once it isn't today (QA 2 on #1022). The draw reads only kv.

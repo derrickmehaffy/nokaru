@@ -3,6 +3,8 @@ export const BARCODE_COPY = {
   title: 'Scanned food',
   reading: 'Looking it up…',
   notFound: "That barcode isn't in Open Food Facts yet. Read the label instead.",
+  // With package photos the next line offers photos "instead", and Read the label is a button (QA 2 on #1078)
+  notFoundPhotos: "That barcode isn't in Open Food Facts yet.",
   invalid: "That doesn't look like a product barcode. Try again, or read the label.",
   offline: 'Needs a connection to look barcodes up. Read the label, or try again online.',
   limited: 'Too many lookups for now. Read the label, or try again in a minute.',
