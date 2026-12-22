@@ -26,7 +26,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
   };
 
   /** What `include` may name (comma-separated, each once). */
-  const INCLUDES = ['gym', 'water', 'recipes', 'pushup_rung', 'workout_sets', 'saved_meals', 'my_foods', 'day_tags', 'setup_notes'];
+  const INCLUDES = ['gym', 'water', 'recipes', 'pushup_rung', 'workout_sets', 'saved_meals', 'my_foods', 'day_tags', 'setup_notes', 'recipe_lists', 'food_profile', 'goal', 'pauses'];
 
   return {
     /**
@@ -42,7 +42,7 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
       const include = ctx.query.include;
       const names = include === undefined ? [] : typeof include === 'string' ? include.split(',') : null;
       if (!names || names.some((n) => !INCLUDES.includes(n)) || new Set(names).size !== names.length) {
-        throw new errors.ValidationError('include takes gym, water, recipes, pushup_rung, workout_sets, saved_meals, my_foods, day_tags and setup_notes, comma-separated', { issues: [{ path: ['include'], code: 'invalid_value' }] });
+        throw new errors.ValidationError('include takes gym, water, recipes, pushup_rung, workout_sets, saved_meals, my_foods, day_tags, setup_notes, recipe_lists, food_profile, goal and pauses, comma-separated', { issues: [{ path: ['include'], code: 'invalid_value' }] });
       }
       ctx.body = await listChanges(strapi, userId, {
         before: ctx.query.before,
@@ -55,10 +55,18 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
         // mcp-food-tools.md §5
         savedMeals: names.includes('saved_meals'),
         myFoods: names.includes('my_foods'),
+        // #960
+        recipeLists: names.includes('recipe_lists'),
         // day-tags.md §4
         dayTags: names.includes('day_tags'),
         // gym.md "Setup notes"
         setupNotes: names.includes('setup_notes'),
+        // mcp-food-profile.md §4
+        foodProfile: names.includes('food_profile'),
+        // mcp-set-goal.md §4
+        goal: names.includes('goal'),
+        // mcp-plan-break.md §4
+        pauses: names.includes('pauses'),
       });
     },
 
@@ -75,7 +83,14 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
         if (!(error instanceof UndoRefused)) throw error;
         if (error.code === 'not_found') throw new errors.NotFoundError('Not found');
         const message =
-          error.code === 'changed_since' ? 'The entry was changed after this' : error.code === 'leftover_expired' ? 'That leftover has expired, so this can’t be undone' : 'This change was already undone';
+          error.code === 'changed_since'
+            ? 'The entry was changed after this'
+            : error.code === 'leftover_expired'
+              ? 'That leftover has expired, so this can’t be undone'
+              : error.code === 'already_undone'
+                ? 'This change was already undone'
+                : // mcp-plan-break.md §4: a pause rule refuses the undo now
+                  'A break’s rule refuses this undo now'; 
         const conflict = createError(409, message, { details: { code: error.code } });
         conflict.name = 'ConflictError';
         throw conflict;

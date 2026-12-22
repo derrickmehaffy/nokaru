@@ -153,6 +153,7 @@ import { notHere, pickBusy, skipForSession, swapTo, swapToCatalogue } from './sw
 import { SwapSheet, type SwapReason } from './SwapSheet';
 import { LiftPickerSheet } from './LiftPickerSheet';
 import { gateEquipment, safetiesGated, withEquipmentFor, withNotSetUpEquipment, withRackSafeties } from './liftPicker';
+import { answerRackAsk, rackAskOffers } from './repeatRack';
 import { keepLift, keptRowFor, restoreKept, stopKeeping, TooManyKeptLifts, type KeptLiftRow } from './keptLifts';
 import { gymPlatesOf, plateSetupFor } from './plates';
 import { PlatesSheet } from './PlatesSheet';
@@ -2677,6 +2678,37 @@ function GymDay({
           onPick={(id, opts) => pickWithNote(id, opts ?? {})}
         />
       ) : null}
+      {/* #1004: a repeat kept its library swap pending the rack question; asked once, at the start */}
+      {(() => {
+        const asking = rackAskOffers(draft);
+        if (asking.length === 0) return null;
+        const lift = liftAsExercise(asking[0]!.lift)?.name ?? '';
+        const answer = (yes: boolean) => {
+          if (yes) {
+            const live = findGym(db, draftRef.current.gymClientId);
+            if (live) {
+              try {
+                updateGym(db, live.clientId, { equipment: withRackSafeties(live.equipment, live.preset ?? null) });
+                bumpGymEdits((n) => n + 1);
+              } catch {
+                useGymsNotice.getState().show({ message: gymsCopy['gyms.saveFailed'] });
+              }
+            }
+          }
+          update((d) => answerRackAsk(d, yes, last));
+        };
+        return (
+          // Closed without an answer: as Not sure, the slot's own lift (never left waiting)
+          <AdaptiveSheet open onClose={() => answer(false)} cover="bottom" inner="side" title={gymsCopy['equip.rack.label']} testID="repeat-rack">
+            <View testID="repeat-rack-body" style={{ gap: 12 }}>
+              <Text style={[body, { color: t.text }]}>{fmt('picker.safeties.ask', { lift })}</Text>
+              <GymButton testID="repeat-rack-yes" label={gymsCopy['equip.rack.yes']} onPress={() => answer(true)} />
+              <GymButton testID="repeat-rack-no" label={gymsCopy['equip.rack.no']} onPress={() => answer(false)} />
+              <GymButton testID="repeat-rack-notSure" label={gymsCopy['equip.attr.notSure']} onPress={() => answer(false)} />
+            </View>
+          </AdaptiveSheet>
+        );
+      })()}
       <AdaptiveSheet
         open={tierNoteFor !== null}
         onClose={() => setTierNoteFor(null)}

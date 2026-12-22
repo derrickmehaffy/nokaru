@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "cd60324f-a6df-4171-a380-86d366d77224",
+  "id": "fadb7805-c3ef-4306-9b89-b092c5c7dd79",
   "prevId": "297d8ba6-cd40-4e4c-9af9-4f62d43a297a",
   "tables": {
     "day_offs": {
@@ -1106,13 +1106,6 @@
         },
         "plates": {
           "name": "plates",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "setupNotes": {
-          "name": "setupNotes",
           "type": "text",
           "primaryKey": false,
           "notNull": false,
@@ -2285,6 +2278,66 @@
       "indexes": {
         "training_plans_documentId_unique": {
           "name": "training_plans_documentId_unique",
+          "columns": [
+            "documentId"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "pauses": {
+      "name": "pauses",
+      "columns": {
+        "clientId": {
+          "name": "clientId",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "documentId": {
+          "name": "documentId",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "updatedAt": {
+          "name": "updatedAt",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "deletedAt": {
+          "name": "deletedAt",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "fromDate": {
+          "name": "fromDate",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "toDate": {
+          "name": "toDate",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "pauses_documentId_unique": {
+          "name": "pauses_documentId_unique",
           "columns": [
             "documentId"
           ],

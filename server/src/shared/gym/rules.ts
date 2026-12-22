@@ -106,12 +106,18 @@ export interface LoggedSet {
   warmup: boolean;
   /** eased-sets.md: a lighter set on a sore day; left out of progression like a warm-up. */
   eased?: boolean;
+  /** #950: how the set felt; a hard last working set holds the weight (never speeds it up). */
+  effort?: 'easy' | 'ok' | 'hard' | null;
+  /** #950: a drop set is left out of progression like an eased one; `failure` holds like `hard`. */
+  tag?: 'drop' | 'failure' | null;
 }
 
 export type ProgressionHint =
   | { type: 'firstTime'; copyKey: 'lift.firstTime' }
   | { type: 'hold'; reason: 'noCompletedWorkingSets'; copyKey: 'hint.none' }
   | { type: 'hold'; nextWeight: number; unit: WeightUnit; targetReps: number; copyKey: 'hint.holdWeight' }
+  /** #950: every set reached the top, but the last working set was hard or taken to failure. */
+  | { type: 'hold'; nextWeight: number; unit: WeightUnit; targetReps: number; copyKey: 'hint.holdHard' }
   | { type: 'backOff'; nextWeight: number; unit: WeightUnit; copyKey: 'hint.backOff' }
   | { type: 'repsTo15'; nextWeight: number; unit: WeightUnit; targetReps: number; copyKey: 'hint.repsTo15' }
   | { type: 'addWeight'; nextWeight: number; unit: WeightUnit; copyKey: 'hint.addWeight' }
@@ -123,9 +129,15 @@ export type ProgressionHint =
   | { type: 'repsTo12'; targetReps: number; copyKey: 'hint.repsTo12' }
   /** Bodyweight or band: 12 on every set, so make the move a little harder. */
   | { type: 'harder'; copyKey: 'hint.harder' };
+/**
+ * plan-week-values.md §2a (#1003): a scheduled lighter week's reduced weight, never an add. Its own
+ * type, answered only when `lighterPct` is passed (the overloads below), so a caller that never
+ * passes it (today's app) keeps the plain `ProgressionHint` and needs no `hint.lighter` copy yet.
+ */
+export type LighterHint = { type: 'lighter'; nextWeight: number; unit: WeightUnit; targetReps: number; copyKey: 'hint.lighter' };
 
-/** The completed working sets: not warm-ups, and not eased (eased-sets.md §3). */
-const working = (sets: LoggedSet[]) => sets.filter((s) => s.done && !s.warmup && s.eased !== true);
+/** The completed working sets: not warm-ups, not eased (eased-sets.md §3), and not drop sets (#950). */
+const working = (sets: LoggedSet[]) => sets.filter((s) => s.done && !s.warmup && s.eased !== true && s.tag !== 'drop');
 
 /**
  * eased-sets.md §3: an exercise's past sessions (newest first, each that session's sets for it)
@@ -163,12 +175,36 @@ export function topWorkingWeight(sets: LoggedSet[], load: ExerciseLoad = 'extern
  * - `bodyweight` and `band`: no weight is ever suggested. Under 12 on any working set → repsTo12;
  *   12 on every set → harder (a lower bench, a stronger band).
  */
-export function progressionHint({
+export interface ProgressionHintInput {
+  lastSessionSets: LoggedSet[] | null;
+  increment: { value: number; unit: WeightUnit };
+  previousTopWeight: { weight: number; unit: WeightUnit } | null;
+  load?: ExerciseLoad;
+  repRange?: RepRange;
+  previousRange?: RepRange;
+  lighterPct?: number;
+  [extra: string]: unknown;
+}
+/**
+ * The hint, typed by what's passed: with `lighterPct` it may be a {@link LighterHint}; without it,
+ * the plain `ProgressionHint` as before (the last overload, so `Parameters<typeof progressionHint>`
+ * stays today's). A caller passing `lighterPct` only sometimes uses {@link progressionHintFor}.
+ */
+export function progressionHint(input: ProgressionHintInput & { lighterPct: number }): ProgressionHint | LighterHint;
+export function progressionHint(input: ProgressionHintInput & { lighterPct?: undefined }): ProgressionHint;
+export function progressionHint(input: ProgressionHintInput): ProgressionHint | LighterHint {
+  return progressionHintFor(input);
+}
+
+/** The hint for any input (plan-week-values.md §2a): `lighterPct` optional, either answer type. */
+export function progressionHintFor({
   lastSessionSets,
   increment,
   previousTopWeight,
   load = 'external',
   repRange = DEFAULT_REP_RANGE,
+  previousRange,
+  lighterPct,
 }: {
   lastSessionSets: LoggedSet[] | null;
   increment: { value: number; unit: WeightUnit };
@@ -176,9 +212,32 @@ export function progressionHint({
   load?: ExerciseLoad;
   /** training-plans.md §6: the rep range of the plan lift being started; the built-in 8–12 when absent. */
   repRange?: RepRange;
+  /**
+   * plan-week-values.md §2a (#1003): the range the last full session was done under. When its
+   * `max` is above `repRange.max` (a block change), the top check uses it: one weight step only if
+   * that session topped its old range. Absent: today's rule.
+   */
+  previousRange?: RepRange;
+  /**
+   * plan-week-values.md §2: a scheduled lighter week's load (50–95) for a lift that drops on one
+   * (`dropsOnLighterWeek`). The answer is `lighter`, stepped down from today's `nextWeight`, never an
+   * add. Absent: today's hint, unchanged.
+   */
+  lighterPct?: number;
   [extra: string]: unknown;
-}): ProgressionHint {
+}): ProgressionHint | LighterHint {
+  if (lighterPct !== undefined) {
+    // §2a: W is today's hint without lighterPct; a lighter week steps down from it, never adds
+    const base = progressionHintFor({ lastSessionSets, increment, previousTopWeight, load, repRange, previousRange }) as ProgressionHint;
+    if (!('nextWeight' in base) || load !== 'external') return base;
+    const lighter = lighterWeight(base.nextWeight, lighterPct, round1(increment.value));
+    const W = base.type === 'addWeight' && lastSessionSets ? round1(base.nextWeight - increment.value) : base.nextWeight;
+    if (lighter === null) return { type: 'hold', nextWeight: W, unit: increment.unit, targetReps: repRange.max, copyKey: 'hint.holdWeight' };
+    return { type: 'lighter', nextWeight: lighter, unit: increment.unit, targetReps: repRange.max, copyKey: 'hint.lighter' };
+  }
   const { min, max } = repRange;
+  // §2a: at a block change (a lower top), the last full session is judged against its own range
+  const topMax = previousRange && previousRange.max > max ? previousRange.max : max;
   const high = Math.min(max + 3, 50);
   if (!lastSessionSets || lastSessionSets.length === 0) return { type: 'firstTime', copyKey: 'lift.firstTime' };
 
@@ -208,7 +267,11 @@ export function progressionHint({
     }
   }
 
-  if (reps.every((r) => r >= max)) {
+  if (reps.every((r) => r >= topMax)) {
+    // #950: a hard (or to-failure) last working set holds the weight or the help: effort only ever
+    // slows progression, never speeds it, and a session without effort follows the rule as before
+    const last = done[done.length - 1];
+    if (last.effort === 'hard' || last.tag === 'failure') return { type: 'hold', nextWeight: at(topKg), unit, targetReps: max, copyKey: 'hint.holdHard' };
     const incrementKg = toKg(increment.value, increment.unit);
     if (assisted) {
       const nextKg = topKg - incrementKg;
@@ -224,6 +287,18 @@ export function progressionHint({
   }
 
   return { type: 'hold', nextWeight: at(topKg), unit, targetReps: max, copyKey: 'hint.holdWeight' };
+}
+
+/**
+ * plan-week-values.md §2: a lighter week's weight: down from the working weight `W` in whole
+ * increments, the fewest that reach `W × pct/100` or below and always at least one. Null when
+ * `W ≤ inc` or the result would be 0 or less (the floor: no drop, sets-only).
+ */
+export function lighterWeight(W: number, pct: number, inc: number): number | null {
+  if (!(W > inc) || !(inc > 0)) return null;
+  const steps = Math.max(1, Math.ceil(Math.round(((W * (1 - pct / 100)) / inc) * 1e9) / 1e9));
+  const out = Math.round((W - steps * inc) * 1000) / 1000;
+  return out > 0 ? out : null;
 }
 
 // --- 4. Incline-walk progression -----------------------------------------------------------------

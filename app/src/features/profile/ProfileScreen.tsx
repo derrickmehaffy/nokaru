@@ -6,7 +6,7 @@ import type { FormulaBasis, Profile } from '@nokaru/shared';
 import { Button, Field } from '@/auth/ui/kit';
 import { useDb } from '@/data/DbProvider';
 import { useLive } from '@/data/live';
-import { lastWeighIns } from '@/data/queries';
+import { latestWeighIn } from '@/data/queries';
 import { saveProfileChange, type SaveResult } from '@/features/settings/targets';
 import { groupThousands } from '@/features/today/logic';
 import { Row, Section, SettingsScreen, Sheet, Toast } from '@/features/settings/ui';
@@ -44,7 +44,8 @@ export function ProfileScreen() {
   const db = useDb();
   const router = useRouter();
   const profile = useProfile((s) => s.profile);
-  const latest = useLive(() => lastWeighIns(db, 1)[0] ?? null, [db], ['weight_entries']);
+  // The newest day's weigh-in by the shared pick, as Progress (#1036)
+  const latest = useLive(() => latestWeighIn(db), [db], ['weight_entries']);
   const [open, setOpen] = useState<Open>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);

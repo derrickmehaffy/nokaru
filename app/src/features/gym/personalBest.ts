@@ -10,36 +10,20 @@
  * - Strictly greater: matching the best isn't a new one.
  */
 import { and, isNull, sql } from 'drizzle-orm';
-import { exerciseLoad, lbToKg } from '@nokaru/shared';
+import { personalBests as sharedPersonalBests } from '@nokaru/shared';
 
 import type { Db } from '@/data/db';
-import { workoutSessions, type WorkoutSessionRow, type WorkoutSet } from './schema';
+import { workoutSessions, type WorkoutSessionRow } from './schema';
 
 type Row = Pick<WorkoutSessionRow, 'clientId' | 'startedAt' | 'sequenceNo' | 'sets'>;
 
-const score = (s: WorkoutSet) => (s.unit === 'kg' ? s.weight : lbToKg(s.weight)) * (s.reps ?? 0);
-
-/** For each session (clientId), the exercises it set a personal best on. Sessions without one aren't keys. */
+/**
+ * For each session (clientId), the exercises it set a personal best on. Sessions without one aren't
+ * keys. The rule is the shared one (server/src/shared/month-review.ts, #961), so the connector's
+ * month review counts the same bests.
+ */
 export function personalBests(rows: readonly Row[]): Map<string, Set<string>> {
-  const sorted = [...rows].sort((a, b) => a.startedAt.localeCompare(b.startedAt) || a.sequenceNo - b.sequenceNo);
-  const best = new Map<string, number>();
-  const out = new Map<string, Set<string>>();
-  for (const row of sorted) {
-    const top = new Map<string, number>();
-    for (const s of row.sets ?? []) {
-      // Done working sets only (the same rule as the set count: warm-ups never count)
-      if (!s.done || s.warmup || s.reps == null) continue;
-      const id = s.swapId ?? s.exerciseId;
-      if (exerciseLoad(id) !== 'external') continue;
-      top.set(id, Math.max(top.get(id) ?? 0, score(s)));
-    }
-    for (const [id, value] of top) {
-      const before = best.get(id);
-      if (before !== undefined && value > before + 1e-9) out.set(row.clientId, new Set([...(out.get(row.clientId) ?? []), id]));
-      if (before === undefined || value > before) best.set(id, value);
-    }
-  }
-  return out;
+  return sharedPersonalBests(rows);
 }
 
 /** Every live strength session, for personalBests. */

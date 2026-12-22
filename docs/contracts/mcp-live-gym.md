@@ -279,7 +279,8 @@ They're on a **separate connector** (§7; on the main connector from 1.9, [`mcp-
 - **A plausibility check, `confirm`** (Research §4; Security: a usability check, not a security
   control):
   - `log_set` answers **`needs_confirmation`**, and writes nothing, when:
-    - the weight is 25% or more away from the planned weight;
+    - the weight is 25% or more away from the planned weight, except below it on a set sent with
+      `tag: drop` (#1033, mcp-voice-control.md §13);
     - the reps are outside 1–30;
     - the weight is a tenfold slip of the plan, such as 9 for 90.
   - Its `say` reads the values back ("90 pounds, not 9?"). Calling again with `confirm: true` logs
@@ -435,8 +436,9 @@ the user sees what the voice connector did, in the same list as Claude's other c
 - **Older servers:** without the flag, the app never publishes or polls.
 - **The account:**
   - both types are in `OWNED_UIDS`, so they're removed with the account;
-  - they're **not in the export**, because they're transient (a snapshot closes within hours, and
-    commands go after 7 days). The export already has the finished session.
+  - they're **not in the export** ([export.md](export.md) §3, `excluded.live_gym`), because
+    they're transient (a snapshot closes within hours, and commands go after 7 days). The export
+    already has the finished session.
 - **Privacy page (Site, before P1 ships):** a line saying a connected assistant, if allowed, can log
   sets in an open workout and can see whether you're working out right now.
 

@@ -1,6 +1,6 @@
 import type { Core } from '@strapi/strapi';
 
-import { notWebSessions, SESSION_UID, webSessionLive } from './web-session';
+import { isWebState, notWebSessions, SESSION_UID, webSessionLive } from './web-session';
 
 /**
  * The web session's backstop (docs/contracts/web-session.md §2; Security on #856). Every consumer of
@@ -19,7 +19,7 @@ const guarded = new WeakSet<object>();
 /** Whether the request being served is the web path (the middleware's mark). */
 const onWebPath = (strapi: Core.Strapi): boolean => {
   const state = (strapi.requestContext?.get?.() as { state?: Record<string, unknown> } | undefined)?.state;
-  return state?.nokaruWebSession === true || state?.nokaruWeb === true;
+  return isWebState(state);
 };
 
 const guard = (strapi: Core.Strapi, engine: Engine): Engine => {

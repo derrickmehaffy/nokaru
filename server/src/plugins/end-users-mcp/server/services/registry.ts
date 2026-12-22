@@ -130,6 +130,13 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
    * grant's server altogether (an opt-in area at none). Default: every tool is listed.
    */
   let listed: (tool: ToolDefinition, grant: AccessGrant) => boolean = () => true;
+  /**
+   * The app's per-user areas filter (setAreasFilter, mcp-food-profile.md §2): run on every token
+   * check, before anything else sees the grant, it may drop areas for this user right now (an area
+   * the user's own settings hide). The answer is the grant's areas from then on, so a dropped area
+   * is exactly `none` everywhere: the list, the area check and the readers. Default: unchanged.
+   */
+  let areasFilter: (userId: number, areas: Record<string, string> | null) => Promise<Record<string, string> | null> = async (_userId, areas) => areas;
   /** The app's areas for each connector's per-area consent screen (setConsentAreas); none means the old screen. */
   const areas = new Map<McpConnector, ConsentArea[] | (() => ConsentArea[])>();
   /** The app's wording version pair for a connector's per-area screen (setConsentWording); none means the plugin's own. */
@@ -329,6 +336,16 @@ export default ({ strapi }: { strapi: Core.Strapi }) => {
     /** The app's per-grant listing: a tool it says no to is left out of that grant's server altogether. */
     setListCheck(check: (tool: ToolDefinition, grant: AccessGrant) => boolean) {
       listed = check;
+    },
+
+    /** The app's per-user areas filter, run on every token check (mcp-food-profile.md §2). */
+    setAreasFilter(filter: (userId: number, areas: Record<string, string> | null) => Promise<Record<string, string> | null>) {
+      areasFilter = filter;
+    },
+
+    /** The grant's areas after the app's per-user filter. */
+    filterAreas(userId: number, areas: Record<string, string> | null): Promise<Record<string, string> | null> {
+      return areasFilter(userId, areas);
     },
 
     /** The app's per-grant area check (its areas), run on every call before the tool's arguments are checked. */

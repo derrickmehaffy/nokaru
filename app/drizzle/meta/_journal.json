@@ -229,8 +229,15 @@
     {
       "idx": 32,
       "version": "6",
-      "when": 1797725488278,
-      "tag": "0032_gym_setup_notes",
+      "when": 1797783450368,
+      "tag": "0032_pauses",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "6",
+      "when": 1797899629528,
+      "tag": "0033_gym_setup_notes",
       "breakpoints": true
     }
   ]

@@ -17,10 +17,15 @@
  */
 import { and, between, isNull } from 'drizzle-orm';
 import {
+  goalCheckInDecision,
+  type GoalCheckInDecision,
   completeWeeksAt,
   dateOfTrackingDay,
   emaTrend,
   ifThenReduce,
+  insidePause,
+  overlapsPause,
+  pausedOn,
   lossRateExact,
   proteinDayFor,
   proteinDays,
@@ -45,6 +50,7 @@ import * as queries from '@/data/queries';
 import { dayOffs, mealEntries } from '@/data/schema';
 import { activitiesBetween } from '@/features/activity/minutes';
 import { workoutSessions } from '@/features/gym/schema';
+import { livePauses } from '@/features/pauses/data';
 import { addDays, mondayOf } from './week';
 
 /** The trend (hero and "since you started") reads at most this many days, ending with the week. */
@@ -136,6 +142,12 @@ export interface CheckInInputs {
   /** For `lossRate` / `lossRateExact` (pass the exact one to the decision). */
   lossRate: LossRateInput;
   decision: Omit<CheckInDecisionInput, 'rate'>;
+  /**
+   * maintenance.md §3 (#958): the goal check-in's extra facts. `prevTrendKg` is the trend at
+   * `statsTo − 7` from the same series as `trendKg`; `maintainSinceDay` is the tracking day of the
+   * profile's `maintainSince`. Null when not known.
+   */
+  goalFacts: { prevTrendKg: number | null; maintainSinceDay: number | null };
   /** Both null without a steps source (never connected, no stored day): no steps lines, no steps offer. */
   steps: { baseline: Parameters<typeof stepsBaseline>[0] | null; ramp: StepRampInput | null };
   stats: CheckInStats;
@@ -316,10 +328,16 @@ export function assembleInputs(db: Db, a: AssembleArgs): CheckInInputs {
     .all();
   for (const o of offs) factsOf(o.localDate).dayOff = true;
 
+  const breaks = livePauses(db);
   const isLogged = (d: string) => {
     const f = days.get(d);
     return !!f && (f.meals > 0 || f.dayOff);
   };
+  // Planned breaks (pauses.md §3a): for the decision and the if-then gaps a paused day counts as
+  // logged, as a day off does (A15), so a week around a break is never notEnoughLogging. The
+  // "Days logged" stat the user reads stays what they logged.
+  const loggedOrPaused = (w: number) => weekDates(w).filter((d) => isLogged(d) || pausedOn(breaks, d)).length;
+  const weekPaused = (w: number) => w >= 1 && insidePause(breaks, date(7 * (w - 1) + 1), date(7 * w));
   const loggedIn = (w: number) => weekDates(w).filter(isLogged).length;
   const avgKcal = (w: number): number | null => {
     if (w < 1) return null;
@@ -328,7 +346,7 @@ export function assembleInputs(db: Db, a: AssembleArgs): CheckInInputs {
       .filter((f): f is DayFacts => !!f && f.meals > 0 && !f.dayOff && f.kcalKnown);
     return counted.length < 3 ? null : counted.reduce((s, f) => s + f.kcal, 0) / counted.length;
   };
-  const loggedDaysPerWeek = Array.from({ length: windowWeeks }, (_, i) => loggedIn(firstWindowWeek + i));
+  const loggedDaysPerWeek = Array.from({ length: windowWeeks }, (_, i) => loggedOrPaused(firstWindowWeek + i));
   const last7AvgKcal = avgKcal(n);
   // A22, with estimating meals: a day whose total isn't known yet is left out of both numbers,
   // unless its known protein already reaches the protein day
@@ -343,7 +361,7 @@ export function assembleInputs(db: Db, a: AssembleArgs): CheckInInputs {
   });
 
   // Weigh-ins: the trend lookback (it holds the rate window), through the one read Today's trend
-  // uses too (`weighInWindow`, QA PR 16): one per date, the later entry wins (A1)
+  // uses too (`weighInWindow`, QA PR 16): one per date by the shared pick (A2, #1036)
   const weighIns = queries.weighInWindow(db, statsTo);
   const rateFrom = date(7 * (n - 3) + 1);
   const trend = emaTrend(weighIns);
@@ -385,6 +403,9 @@ export function assembleInputs(db: Db, a: AssembleArgs): CheckInInputs {
   const stepsTarget = a.steps ? (profile.stepsTarget ?? null) : null;
   let baseline: CheckInInputs['steps']['baseline'] = null;
   let ramp: StepRampInput | null = null;
+  // The eating-disorder setting (profile.md `eatingDisorderSafe`; #1049): the check-in and the steps
+  // ramp hold back every push to eat less or move more
+  const edSafe = profile.eatingDisorderSafe === true;
   let avgSteps: number | null = null;
   const past = [...a.history.before(weekOf)].sort((x, y) => (x.weekOf < y.weekOf ? -1 : x.weekOf > y.weekOf ? 1 : 0));
   const th = targetHistory(past, start, n);
@@ -392,8 +413,10 @@ export function assembleInputs(db: Db, a: AssembleArgs): CheckInInputs {
     const wantBaseline = stepsTarget === null && n >= 2;
     const stepsFrom = 7 * Math.max(0, n - 2) + 1;
     const stepsBy = new Map(a.steps.daysBetween(date(stepsFrom), statsTo).map((s) => [s.localDate, s.steps] as const));
+    // pauses.md §3b: paused days are left out of the averages (neither the sum nor the day count)
     const stepWeek = (w: number): StepWeek => {
       const have = weekDates(w)
+        .filter((d) => !pausedOn(breaks, d))
         .map((d) => stepsBy.get(d))
         .filter((s): s is number => s !== undefined);
       return { avg: have.length ? have.reduce((x, y) => x + y, 0) / have.length : 0, daysWithData: have.length };
@@ -403,9 +426,11 @@ export function assembleInputs(db: Db, a: AssembleArgs): CheckInInputs {
     // A18, rolling (PM ruling 2026-11-29, vectors v1.1): shared `stepsBaseline` takes the last 2
     // complete weeks of `dailySteps` (days 1…7n) itself. Only those 14 days are read (narrow);
     // the earlier days are passed as null, which the shared window never looks at.
-    if (wantBaseline) {
+    // pauses.md §3b: a week inside a break doesn't count toward the baseline's 2 complete weeks, so
+    // the baseline waits; paused days are left out of it
+    if (wantBaseline && !weekPaused(n) && !weekPaused(n - 1)) {
       baseline = {
-        dailySteps: Array.from({ length: 7 * n }, (_, i) => (i + 1 < stepsFrom ? null : (stepsBy.get(date(i + 1)) ?? null))),
+        dailySteps: Array.from({ length: 7 * n }, (_, i) => (i + 1 < stepsFrom || pausedOn(breaks, date(i + 1)) ? null : (stepsBy.get(date(i + 1)) ?? null))),
         completeWeeks: n,
       };
     }
@@ -413,8 +438,13 @@ export function assembleInputs(db: Db, a: AssembleArgs): CheckInInputs {
       ramp = {
         stepsTarget,
         completeWeeks: n,
-        weeksAtCurrentTarget: th.weeksAtCurrentTarget,
+        // pauses.md §3b: weeks inside a break don't count as weeks at the target
+        weeksAtCurrentTarget: Math.max(0, th.weeksAtCurrentTarget - Array.from({ length: th.weeksAtCurrentTarget }, (_, i) => n - i).filter(weekPaused).length),
+        // pauses.md §3b: a break in the last 2 complete weeks holds the ramp, up or down
+        ...(overlapsPause(breaks, date(7 * Math.max(0, n - 2) + 1), statsTo) ? { paused: true } : {}),
         medicationMode: a.medicationMode,
+        // #1049: with the eating-disorder setting on the ramp never raises by itself (step backs still work)
+        eatingDisorderSafe: edSafe,
         lastTwoWeeks: n >= 2 ? [stepWeek(n - 1), thisWeek] : [thisWeek],
         // The user's ceiling (Research #522 S3, profile.md `stepRampCap`); left out, the default 8,000
         ...(profile.stepRampCap != null ? { cap: profile.stepRampCap } : {}),
@@ -457,6 +487,14 @@ export function assembleInputs(db: Db, a: AssembleArgs): CheckInInputs {
       // Research #525 A1: at or below the goal, a slow or gaining week never offers a cut or more steps
       goalWeightKg: profile.goalWeightKg,
       trendKg: current,
+      // #1049: with the eating-disorder setting on, no offer to eat less or move more to lose
+      eatingDisorderSafe: edSafe,
+      // pauses.md §3a: a break in the rate window holds every offer (left out otherwise, as before)
+      ...(overlapsPause(breaks, date(Math.max(1, 7 * (n - 3) + 1)), statsTo) ? { paused: true } : {}),
+    },
+    goalFacts: {
+      prevTrendKg: previous,
+      maintainSinceDay: typeof profile.maintainSince === 'string' ? trackingDay(profile.startDate, profile.maintainSince) : null,
     },
     steps: { baseline, ramp },
     stats: {
@@ -483,7 +521,7 @@ export function assembleInputs(db: Db, a: AssembleArgs): CheckInInputs {
     ifThen: {
       plans,
       area: {
-        loggedDays,
+        loggedDays: loggedOrPaused(n),
         proteinDays: protein.reached,
         stepsAvg: avgSteps,
         // never a steps gap in the baseline weeks (A31)
@@ -503,4 +541,32 @@ export function assembleInputs(db: Db, a: AssembleArgs): CheckInInputs {
  */
 export function decisionInput(inputs: CheckInInputs): CheckInDecisionInput {
   return { ...inputs.decision, rate: lossRateExact(inputs.lossRate) };
+}
+
+/**
+ * #1049: whether the eating-disorder setting held back the week's offer. `checkInDecision`'s older
+ * types report it as `noOptionLeft`; the goal check-in in lose mode (no `prevTrendKg`, so it decides
+ * exactly as `checkInDecision` does) gives the real reason. The setting's name stays in this file
+ * (foodIdeasGuard.test.ts): it's read from the profile here and passed only to the shared rules.
+ * With app-config `maintenanceGoal` the model passes its goal decision, whose reason is the real one.
+ */
+/**
+ * pauses.md §3a: a planned break is in the check-in's 3-week window, so no change is suggested; the
+ * sheet says so calmly, whatever the hold reason (a break without a scale is often notEnoughData).
+ */
+export const breakHeldOf = (input: Pick<CheckInDecisionInput, 'paused'>): boolean => input.paused === true;
+
+/**
+ * pauses.md §3a: whether week `w` of tracking (from `startDate`) is entirely inside a break, so its
+ * check-in isn't due; the week after the break is due as usual.
+ */
+export function weekInsideBreak(db: Db, startDate: string, w: number): boolean {
+  if (w < 1) return false;
+  return insidePause(livePauses(db), dateOfTrackingDay(startDate, 7 * (w - 1) + 1), dateOfTrackingDay(startDate, 7 * w));
+}
+
+export function edHeldOf(input: CheckInDecisionInput, goalDecision?: GoalCheckInDecision): boolean {
+  if (input.eatingDisorderSafe !== true) return false;
+  // The maintenance check-in (#958) answers with its own reason; otherwise ask it in lose mode
+  return (goalDecision ?? goalCheckInDecision({ ...input, goal: null })).noOfferReason === 'eatingDisorderSafe';
 }

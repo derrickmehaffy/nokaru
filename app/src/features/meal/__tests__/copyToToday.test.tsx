@@ -240,6 +240,31 @@ describe('Copy this day to today (History)', () => {
     expect(originals).toHaveLength(2);
   });
 
+  it('copies one meal of a past day: only that meal\'s entries are offered (#973)', async () => {
+    await meal(WED, 350, 25, '08:00', 'Oats', 'breakfast');
+    await meal(WED, 120, 3, '08:10', 'Orange juice', 'breakfast');
+    await meal(WED, 600, 45, '12:30', 'Wrap', 'lunch');
+    await renderRouter(routes, { initialUrl: `/history/${WED}` });
+    await screen.findByTestId('history-day');
+    await fireEvent.press(screen.getByLabelText('Day menu'));
+    await fireEvent.press(await screen.findByRole('menuitem', { name: 'Copy breakfast to today' }));
+    expect(await screen.findByRole('checkbox', { name: /^Breakfast: Oats/ })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: /^Breakfast: Orange juice/ })).toBeChecked();
+    expect(screen.queryByRole('checkbox', { name: /^Lunch: Wrap/ })).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Copy 2 meals' }));
+    await waitFor(() => expect(todays()).toHaveLength(2));
+    expect(todays().every((m) => m.slot === 'breakfast')).toBe(true);
+  });
+
+  it('a past day with one meal offers only the whole-day copy (#973)', async () => {
+    await meal(WED, 600, 45, '12:30', 'Wrap', 'lunch');
+    await renderRouter(routes, { initialUrl: `/history/${WED}` });
+    await screen.findByTestId('history-day');
+    await fireEvent.press(screen.getByLabelText('Day menu'));
+    expect(await screen.findByRole('menuitem', { name: 'Copy this day to today' })).toBeOnTheScreen();
+    expect(screen.queryByRole('menuitem', { name: 'Copy lunch to today' })).toBeNull();
+  });
+
   it('offers no copy for a past day with nothing logged', async () => {
     await renderRouter(routes, { initialUrl: `/history/${WED}` });
     await screen.findByTestId('history-day');

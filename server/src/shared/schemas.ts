@@ -8,8 +8,9 @@ import { SYNCED_DAY_TAGS } from './day-tags';
 import { EquipmentProfile, PRESET_IDS, SLOTS } from './gym/equipment';
 import { isCatalogLift } from './gym/library';
 import { isLiftId } from './gym/lift-ids';
+import { EQUIPMENT } from './kitchen';
 import { FOOD_UNITS, MAX_QUANTITY } from './portion';
-import { CALORIE_FLOOR } from './targets';
+import { CALORIE_FLOOR, GOALS } from './targets';
 
 /** The calorie formula's basis (a formula basis, not an identity; see targets.ts). */
 export const FormulaBasisSchema = z.enum(['male', 'female', 'average']);
@@ -52,7 +53,7 @@ export const IanaTimeZone = z
   .pipe(TimeZone);
 
 export const SlotSchema = z.enum(['breakfast', 'lunch', 'dinner', 'snack']);
-const WeightKg = z.number().gt(20).lt(400);
+export const WeightKg = z.number().gt(20).lt(400);
 const Nullable = <T extends z.ZodType>(schema: T) => schema.nullable().optional();
 
 /** Server-owned fields on every per-user entity. */
@@ -234,7 +235,7 @@ export type MealEntry = z.infer<typeof MealEntry>;
  * What the photo endpoints are asked to read. `auto`: the model decides. `receipt` (v1.5, photo.md
  * "Receipt photos"): the order receipt; `auto` answers `receipt` only with `allowReceipt=1`.
  */
-export const PhotoMode = z.enum(['auto', 'meal', 'label', 'scale', 'receipt', 'recipe']);
+export const PhotoMode = z.enum(['auto', 'meal', 'label', 'scale', 'receipt', 'recipe', 'package']);
 export type PhotoMode = z.infer<typeof PhotoMode>;
 export const Confidence = z.enum(['high', 'medium', 'low']);
 const PhotoNotes = z.string().max(2000).nullable();
@@ -432,7 +433,14 @@ export type MyFood = z.infer<typeof MyFood>;
  * `POST /api/foods/barcode`'s body (foods-barcode.md §1): the digits only. `.strict()`: another key is
  * 400 `invalid_barcode`, unlike per-user inputs, whose unknown keys are dropped (QA on #404).
  */
-export const BarcodeLookupInput = z.object({ code: Gtin }).strict();
+/**
+ * `myFoods` (package-photos.md §3a): the caller's own My foods are checked first. Sent only with
+ * app-config `packagePhoto`; an older server's strict input refuses it.
+ */
+export const BarcodeLookupInput = z.object({ code: Gtin, myFoods: z.literal(true).optional() }).strict();
+/** package-photos.md §3a: a hit among the caller's own My foods, by its id only. */
+export const BarcodeMyFoodResult = z.object({ found: z.literal(true), barcode: Gtin, myFood: z.object({ documentId: z.string().min(1).max(64) }) });
+export type BarcodeMyFoodResult = z.infer<typeof BarcodeMyFoodResult>;
 
 const per = (kcalMax: number, proteinMax: number) =>
   z.object({
@@ -908,6 +916,13 @@ export const SetHeartRate = z
   .refine((h) => h.avg == null || h.max == null || h.max >= h.avg, { path: ['max'], message: 'max is at least avg' });
 export type SetHeartRate = z.infer<typeof SetHeartRate>;
 
+/** gym.md "Set effort and tags" (#950): how a set felt, in three words (not RIR). */
+export const SET_EFFORTS = ['easy', 'ok', 'hard'] as const;
+export type SetEffort = (typeof SET_EFFORTS)[number];
+/** gym.md "Set effort and tags" (#950): a drop set, or a set taken to failure. A warm-up stays `warmup`. */
+export const SET_TAGS = ['drop', 'failure'] as const;
+export type SetTag = (typeof SET_TAGS)[number];
+
 /** One set as logged. `swapId`: the exercise done instead; `reps` null: not logged yet. */
 export const WorkoutSet = z.object({
   exerciseId: ExerciseId,
@@ -927,6 +942,13 @@ export const WorkoutSet = z.object({
    * time", records and e1RM ignore it. Cleared on a warm-up by the server; omitted on a PUT keeps it.
    */
   eased: z.boolean().optional(),
+  /**
+   * #950, additive (gym.md "Set effort and tags"): how the set felt. Omitted on a PUT keeps it;
+   * cleared by the server on a warm-up and on a set that isn't done. Sent only with `setEffort`.
+   */
+  effort: z.enum(SET_EFFORTS).nullable().optional(),
+  /** #950, additive: a drop set or a set to failure. Omitted on a PUT keeps it; cleared on a warm-up. */
+  tag: z.enum(SET_TAGS).nullable().optional(),
 });
 export type WorkoutSet = z.infer<typeof WorkoutSet>;
 
@@ -1063,6 +1085,69 @@ export const RoutineName = z
   .refine((v) => !UNSAFE_TEXT.test(v), { message: 'No control characters' });
 
 /**
+ * supersets.md §3 (#956): the lifts done paired in a session, by each set's `exerciseId` (never a
+ * `swapId`, so a swap keeps the group). At most 11 groups (22 live exercises, paired); each 2–3
+ * distinct ids, each id in one group. Every id of a **sent** group needs a done working set in the
+ * session (`supersetLiftsNotDone`); stored groups a write doesn't send are pruned instead
+ * (`pruneSupersets`), never refused.
+ */
+export const SESSION_SUPERSETS_MAX = 11;
+export const SessionSuperset = z.object({
+  exerciseIds: z
+    .array(ExerciseId)
+    .min(2)
+    .max(3)
+    .refine((ids) => new Set(ids).size === ids.length, { message: 'Each lift once in a group' }),
+});
+export type SessionSuperset = z.infer<typeof SessionSuperset>;
+export const SessionSupersets = z
+  .array(SessionSuperset)
+  .max(SESSION_SUPERSETS_MAX)
+  .superRefine((groups, ctx) => {
+    const seen = new Set<string>();
+    groups.forEach((g, i) => {
+      for (const id of g.exerciseIds) {
+        if (seen.has(id)) ctx.addIssue({ code: 'custom', path: [i, 'exerciseIds'], message: 'A lift in one group only' });
+        seen.add(id);
+      }
+    });
+  });
+
+type SetLike = { exerciseId?: unknown; warmup?: unknown; done?: unknown } | null | undefined;
+/** The `exerciseId`s that have a done working set. */
+const doneLifts = (sets: readonly SetLike[]): Set<string> =>
+  new Set(sets.filter((x): x is NonNullable<SetLike> => !!x && x.done === true && x.warmup !== true && typeof x.exerciseId === 'string').map((x) => x.exerciseId as string));
+
+/** supersets.md §3: the index of each sent group with an id that has no done working set (400 `superset_lift_not_done`). */
+export function supersetLiftsNotDone(groups: readonly SessionSuperset[], sets: readonly SetLike[]): number[] {
+  const done = doneLifts(sets);
+  return groups.flatMap((g, i) => (g.exerciseIds.every((id) => done.has(id)) ? [] : [i]));
+}
+
+/**
+ * supersets.md §3: stored groups against the sets a write leaves: each id with no done working set
+ * is dropped, then each group under 2. Anything that isn't a valid group is dropped. Never refuses.
+ */
+export function pruneSupersets(groups: unknown, sets: readonly SetLike[]): SessionSuperset[] {
+  if (!Array.isArray(groups)) return [];
+  const done = doneLifts(sets);
+  const seen = new Set<string>();
+  const out: SessionSuperset[] = [];
+  for (const g of groups) {
+    const ids = g && typeof g === 'object' && Array.isArray((g as { exerciseIds?: unknown }).exerciseIds) ? ((g as { exerciseIds: unknown[] }).exerciseIds as unknown[]) : [];
+    const kept = ids.filter((id): id is string => typeof id === 'string' && ExerciseId.safeParse(id).success && done.has(id) && !seen.has(id)).slice(0, 3);
+    if (kept.length < 2 || out.length >= SESSION_SUPERSETS_MAX) continue;
+    kept.forEach((id) => seen.add(id));
+    out.push({ exerciseIds: kept });
+  }
+  return out;
+}
+
+/** supersets.md §5: each grouped `exerciseId`'s 1-based group number, from groups already pruned. */
+export const supersetGroupOf = (groups: readonly SessionSuperset[]): Map<string, number> =>
+  new Map(groups.slice(0, SESSION_SUPERSETS_MAX).flatMap((g, i) => g.exerciseIds.map((id) => [id, i + 1] as const)));
+
+/**
  * A gym session. `sequenceNo` is the Nth session (the plan follows the sequence, not the
  * calendar); `planWeek` is the app's week of the 12-week plan. A PUT replaces `sets` and `cardio`
  * as a whole.
@@ -1101,7 +1186,17 @@ export const WorkoutSessionInput = z.object({
   planDay: Nullable(z.string().regex(/^[a-z0-9-]{1,16}$/, 'Lowercase letters, digits and hyphens, 1–16')),
   planRevision: Nullable(z.int().min(1).max(1_000_000)),
   planWeekNo: Nullable(z.int().min(1).max(24)),
+  /**
+   * gym.md "Imported sessions" (#955), additive: the app the session was imported from. Write-once:
+   * only POST /api/workout-sessions/import sets it; a PUT that leaves it out keeps it.
+   */
+  importedFrom: Nullable(z.enum(['strong', 'hevy'])),
+  /** supersets.md §3 (#956), additive: the lifts done paired. A PUT that leaves it out keeps it (pruned); null clears it. */
+  supersets: Nullable(SessionSupersets),
 });
+
+/** gym.md "Imported sessions": the apps a session may be imported from. */
+export const IMPORT_SOURCES = ['strong', 'hevy'] as const;
 
 /** training-plans.md §5: the session plan fields, set together. */
 export const SESSION_PLAN_FIELDS = ['planId', 'planDay', 'planRevision', 'planWeekNo'] as const;
@@ -1315,6 +1410,27 @@ export const UserRecipeIngredient = z.object({
  * on every per-user input; the values are strict. `estimate` is the server's and isn't sent;
  * `reestimate` is a write-only flag on a `PUT`, handled by the server.
  */
+/**
+ * recipe-equipment.md §1 (#959), additive: what a recipe needs (`[]` no cooking, null not known), how
+ * many days it keeps in the fridge (0 eat fresh) and whether it freezes. Writes take the list only.
+ */
+export const RECIPE_KEEPS_MAX_DAYS = 7;
+export const RecipeEquipment = z
+  .array(z.enum(EQUIPMENT))
+  .max(EQUIPMENT.length)
+  .refine((e) => new Set(e).size === e.length, 'Each once');
+const RecipeKeepingFields = {
+  equipment: Nullable(RecipeEquipment),
+  keepsDays: Nullable(z.int().min(0).max(RECIPE_KEEPS_MAX_DAYS)),
+  freezes: Nullable(z.boolean()),
+};
+/** The read side (§1): any string in `equipment`, all three nullish, so a newer value or a cached row never fails a parse. */
+export const RecipeKeepingRead = {
+  equipment: z.array(z.string().max(40)).max(EQUIPMENT.length * 2).nullish(),
+  keepsDays: z.number().nullish(),
+  freezes: z.boolean().nullish(),
+};
+
 export const UserRecipeInput = z.object({
   clientId: ClientId,
   title: z.string().trim().min(1).max(L.title),
@@ -1338,13 +1454,14 @@ export const UserRecipeInput = z.object({
       .max(L.proteinPerServing)
       .refine((n) => Math.abs(Math.round(n * 10) / 10 - n) < 1e-9, 'At most 1 decimal')
   ),
+  ...RecipeKeepingFields,
 });
 export type UserRecipeInput = z.input<typeof UserRecipeInput>;
 
 /** The last estimate of a user recipe's numbers (server-owned). */
 export const UserRecipeEstimate = z.object({ status: z.enum(['done', 'low', 'failed']), at: IsoDateTime });
 
-export const UserRecipe = UserRecipeInput.extend({ ...Synced, estimate: UserRecipeEstimate.nullable().optional() });
+export const UserRecipe = UserRecipeInput.extend({ ...Synced, estimate: UserRecipeEstimate.nullable().optional(), ...RecipeKeepingRead });
 export type UserRecipe = z.infer<typeof UserRecipe>;
 
 /**
@@ -1371,6 +1488,75 @@ export const RecipePhotoEstimate = z.discriminatedUnion('kind', [
 ]);
 export type RecipePhotoEstimate = z.infer<typeof RecipePhotoEstimate>;
 
+/**
+ * package-photos.md §2 (#952): the fields a package read may flag for the user to check, the closed
+ * set of `unclear`: the name, brand, serving, kcal, protein and the `Nutrients` keys.
+ */
+export const PACKAGE_UNCLEAR = ['name', 'brand', 'servingSize', 'kcal', 'proteinG', ...NUTRIENT_KEYS] as const;
+export type PackageUnclear = (typeof PACKAGE_UNCLEAR)[number];
+/** package-photos.md §2: one printed column, per serving or per 100 g. */
+export const PackageColumn = z.object({
+  kcal: z.int().min(0).max(5000),
+  proteinG: z.number().min(0).max(500),
+  nutrients: Nutrients.optional(),
+});
+export type PackageColumn = z.infer<typeof PackageColumn>;
+/**
+ * `POST /api/estimate/photo` with `mode=package` (package-photos.md §2): a nutrition panel, and
+ * optionally the front of the pack, read into a draft My food for the user to review. Each column
+ * read as printed; `unclear` names what to check; `unknown` when the panel image shows no panel.
+ */
+export const PackagePhotoEstimate = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('package'),
+    name: z.string().min(1).max(200).nullable(),
+    brand: z.string().min(1).max(100).nullable(),
+    packageSize: z.string().min(1).max(100).nullable(),
+    servingSize: LabelValues.shape.servingSize,
+    servingGrams: z.number().positive().max(2000).nullable(),
+    perServing: PackageColumn,
+    per100g: PackageColumn.nullable(),
+    confidence: Confidence,
+    unclear: z
+      .array(z.enum(PACKAGE_UNCLEAR))
+      .max(PACKAGE_UNCLEAR.length)
+      .refine((u) => new Set(u).size === u.length, 'Each once'),
+    notes: PhotoNotes,
+  }),
+  z.object({ kind: z.literal('unknown'), wanted: z.literal('package'), reason: z.string().max(500).optional() }),
+]);
+export type PackagePhotoEstimate = z.infer<typeof PackagePhotoEstimate>;
+
+/**
+ * The app's read of a package answer (App 2 on #1064): the same shape, tolerant where a later server
+ * may add values, so an older app never fails to parse a good read. `unclear` is any short key, and
+ * a column's nutrients any short key with a number; the app ignores keys it doesn't know (and sends
+ * only known `Nutrients` keys when it saves the food). The server checks its own output with the
+ * strict {@link PackagePhotoEstimate}.
+ */
+const ReadColumn = z.object({
+  kcal: z.number().min(0),
+  proteinG: z.number().min(0),
+  nutrients: z.record(z.string().max(32), z.number().min(0)).optional(),
+});
+export const PackagePhotoRead = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('package'),
+    name: z.string().max(200).nullable(),
+    brand: z.string().max(100).nullable(),
+    packageSize: z.string().max(100).nullable(),
+    servingSize: z.string().max(100),
+    servingGrams: z.number().positive().nullable(),
+    perServing: ReadColumn,
+    per100g: ReadColumn.nullable(),
+    confidence: z.string().max(16),
+    unclear: z.array(z.string().max(32)).max(64),
+    notes: z.string().max(2000).nullable(),
+  }),
+  z.object({ kind: z.literal('unknown'), wanted: z.string().max(32).optional(), reason: z.string().max(500).optional() }),
+]);
+export type PackagePhotoRead = z.infer<typeof PackagePhotoRead>;
+
 /** `POST /api/recipes/import`'s body (recipe-import.md §5.1): the address only. */
 export const RecipeImportInput = z.object({ url: z.string().min(1).max(2_048) }).strict();
 
@@ -1393,6 +1579,7 @@ export const Recipe = z.object({
   caloriesPerServing: z.int().positive(),
   proteinPerServing: z.number().min(0),
   tags: z.array(RecipeTag),
+  ...RecipeKeepingRead,
 });
 export type Recipe = z.infer<typeof Recipe>;
 
@@ -1483,6 +1670,12 @@ const ProfileBase = z.object({
    * `pushupRung` flag.
    */
   pushupRung: Nullable(PushupRungSchema),
+  /**
+   * maintenance.md §1 (#958): the goal (absent or null reads as `'lose'`) and the steady band's
+   * centre. Left out of a PUT: unchanged. The app sends them only with `maintenanceGoal`.
+   */
+  goal: Nullable(z.enum(GOALS)),
+  maintainWeightKg: Nullable(WeightKg),
 });
 
 /** The stored profile's fields: `formulaBasis` is always set. */
@@ -1636,6 +1829,10 @@ export const Profile = ProfileFields.extend({
    */
   preferences: PreferencesAnswer.optional().catch(undefined),
   preferencesUpdatedAt: PreferencesUpdatedAtAnswer.optional().catch(undefined),
+  /** maintenance.md §1: lenient, so a later goal never fails an older app's parse (it reads as lose). */
+  goal: z.enum(GOALS).nullable().optional().catch(null),
+  /** maintenance.md §1: server-set on each switch to maintain; not writable. */
+  maintainSince: LocalDate.nullable().optional(),
 })
   .partial({ favoriteRecipes: true })
   .superRefine(calorieTargetAboveFloor);

@@ -17,7 +17,7 @@ import { SessionRows } from '@/features/gym/SessionRows';
 import { useIsDayOff } from '@/features/dayoff/useDayOff';
 import { logWeight } from '@/features/progress/logic';
 import { WeighInSheet } from '@/features/progress/WeighInSheet';
-import { dailyTargets, deleteMeal, groupThousands, heroState, logTextMeal, nextSlot, SLOT_LABEL, totals } from '@/features/today/logic';
+import { dailyTargets, deleteMeal, groupThousands, heroState, logTextMeal, nextSlot, SLOT_LABEL, SLOTS, totals } from '@/features/today/logic';
 import { MealList } from '@/features/today/MealList';
 import { usePendingDelete } from '@/features/today/pendingDelete';
 import { ProteinBar } from '@/features/today/ProteinBar';
@@ -141,7 +141,11 @@ export function HistoryDayScreen({
 
   // "Copy this day to today" (#384 P2, Build: App 3's features/meal): a past day's meals, picked
   const today = useLocalDate(tz);
-  const [copying, setCopying] = useState(false);
+  // The whole day, or one meal of it (#973: "Copy breakfast to today", that slot's entries only)
+  const [copying, setCopying] = useState<false | 'day' | Slot>(false);
+  const copyMeals = copying === false || copying === 'day' ? meals : meals.filter((m) => m.slot === copying);
+  const copyTitle = copying === false || copying === 'day' ? undefined : `Copy ${SLOT_LABEL[copying].toLowerCase()} to today`;
+  const slotsWithMeals = SLOTS.filter((s) => meals.some((m) => m.slot === s));
   const copyDay = (picked: Copyable[]) => {
     setCopying(false);
     copyToToday(db, picked, { tz, at: now() })
@@ -160,7 +164,11 @@ export function HistoryDayScreen({
       onToggleDayOff={() => setDayOff(!isDayOff)}
       extra={[
         { key: 'weigh', icon: 'scale', title: hfmt('menu.weighIn', { day }), onPress: () => setWeighing(true) },
-        ...(date < today && meals.length > 0 ? [{ key: 'copy', icon: 'content_copy', title: 'Copy this day to today', onPress: () => setCopying(true) }] : []),
+        ...(date < today && meals.length > 0 ? [{ key: 'copy', icon: 'content_copy', title: 'Copy this day to today', onPress: () => setCopying('day') }] : []),
+        // One meal of a past day (#973), when the day has more than one: each keeps its own meal and numbers
+        ...(date < today && slotsWithMeals.length > 1
+          ? slotsWithMeals.map((s) => ({ key: `copy-${s}`, icon: 'content_copy', title: `Copy ${SLOT_LABEL[s].toLowerCase()} to today`, onPress: () => setCopying(s) }))
+          : []),
       ]}
     />
   );
@@ -235,7 +243,7 @@ export function HistoryDayScreen({
           <Button variant="secondary" title={hfmt('day.markOff', { day })} onPress={() => setDayOff(true)} />
         ) : null}
       </ScrollView>
-      <CopyDaySheet open={copying} day={day} meals={meals} onClose={() => setCopying(false)} onCopy={copyDay} />
+      <CopyDaySheet open={copying !== false} day={day} title={copyTitle} meals={copyMeals} onClose={() => setCopying(false)} onCopy={copyDay} />
       <UndoToast toast={toast} onUndo={undo} />
       <WaterDayList
         db={db}

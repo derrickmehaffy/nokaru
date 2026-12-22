@@ -60,6 +60,27 @@ export const PrivateTruth = z.object({
       }),
     )
     .default([]),
+  /**
+   * package-photos.md §4 (#952): the owner's package captures, a panel and optionally a front, with
+   * the values printed. Added unrun: the photo runner doesn't read them yet, and a run needs the
+   * owner's OK (it spends money). `per100g` only when the panel prints that column.
+   */
+  packages: z
+    .array(
+      z.object({
+        panel: z.string().regex(/^[\w.-]+\.(jpe?g|png)$/i),
+        front: z.string().regex(/^[\w.-]+\.(jpe?g|png)$/i).nullable().optional(),
+        product: z.string(),
+        servingSize: z.string().min(1),
+        kcalPerServing: z.number().min(0),
+        proteinPerServing: z.number().min(0),
+        per100g: z.object({ kcal: z.number().min(0), proteinG: z.number().min(0) }).nullable().optional(),
+        /** What the case exercises: `kj-only`, `salt-only`, `per100g-only`, `both-columns`, `no-front`. */
+        exercises: z.enum(['kj-only', 'salt-only', 'per100g-only', 'both-columns', 'no-front']),
+        hard: z.string().nullable().optional(),
+      }),
+    )
+    .optional(),
   scales: z
     .array(
       z.object({

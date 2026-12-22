@@ -4,12 +4,12 @@ import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Button } from '@/auth/ui/kit';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
-import { body, fonts, label } from '@/theme/type';
+import { body, caption, fonts, label } from '@/theme/type';
 import { AdaptiveSheet } from '@/ui/AdaptiveSheet';
 import { Icon } from '@/ui/Icon';
 
 import { BROWSE_COPY } from './copy';
-import { GOOD_FOR, KCAL_BANDS, MEALS, MINE, NO_FILTERS, PROTEIN_MINS, TIMES, proteinLabel, timeLabel, type BrowseFilters } from './model';
+import { EQUIPMENT_CHOICES, FREEZES_LABEL, GOOD_FOR, KCAL_BANDS, KEEPS_MINS, MEALS, MINE, NO_FILTERS, PROTEIN_MINS, TIMES, keepsLabel, proteinLabel, timeLabel, type BrowseFilters } from './model';
 
 const toggle = <T,>(list: readonly T[], v: T): T[] => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
 
@@ -108,6 +108,20 @@ export function FiltersSheet({
             <Choice key={x.tag} label={x.label} on={f.goodFor.includes(x.tag)} onPress={() => set({ goodFor: toggle(f.goodFor, x.tag) })} />
           ))}
         </Group>
+        <Group title={g.equipment} hint={BROWSE_COPY.equipmentHint}>
+          {EQUIPMENT_CHOICES.map((x) => (
+            <Choice key={x.key} label={x.label} on={f.equipment.includes(x.key)} onPress={() => set({ equipment: toggle(f.equipment, x.key) })} />
+          ))}
+        </Group>
+        <Group title={g.keeps} radio hint={BROWSE_COPY.keepsHint}>
+          {KEEPS_MINS.map((n) => (
+            <Choice key={n} radio label={keepsLabel(n)} on={f.keeps === n} onPress={() => set({ keeps: n })} />
+          ))}
+          <Choice radio label={BROWSE_COPY.any} on={f.keeps === null} onPress={() => set({ keeps: null })} />
+        </Group>
+        <Group title={g.freezer}>
+          <Choice label={FREEZES_LABEL} on={f.freezes} onPress={() => set({ freezes: !f.freezes })} />
+        </Group>
         <Group title={g.mine}>
           {MINE.filter((m) => mineOn || m.key !== 'mine').map((m) => (
             <Choice key={m.key} label={m.label} on={f.mine.includes(m.key)} onPress={() => set({ mine: toggle(f.mine, m.key) })} />
@@ -118,13 +132,14 @@ export function FiltersSheet({
   );
 }
 
-function Group({ title, radio, children }: { title: string; radio?: boolean; children: ReactNode }) {
+function Group({ title, radio, hint, children }: { title: string; radio?: boolean; hint?: string; children: ReactNode }) {
   const { t } = useTheme();
   return (
     <View accessibilityRole={radio ? 'radiogroup' : undefined} accessibilityLabel={title} style={styles.group}>
       <Text accessibilityRole="header" style={[label, { color: t.muted, fontFamily: fonts.body600 }]}>
         {title}
       </Text>
+      {hint ? <Text style={[caption, { color: t.muted }]}>{hint}</Text> : null}
       <View style={styles.choices}>{children}</View>
     </View>
   );

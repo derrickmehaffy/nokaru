@@ -154,6 +154,11 @@ switch later; the server stores it now.
   Without it, the app doesn't offer the switch or send the field, because an older server's `PATCH`
   refuses an unknown key and its `PUT` drops it silently.
 - **No migration:** it's a new boolean column with a default of `false`.
+- **The weekly check-in** (#1049, the PM's decision, 2026-12-20): with it on, the check-in never
+  offers eating less, moving more to lose, or going back to losing (maintenance.md §3b). **The steps
+  ramp never raises the target by itself** either: `stepRamp` holds with reason
+  `eatingDisorderSafe` where it would raise. A step back and the user's own changes still work. The
+  app passes it to both as an optional input; left out, it's off.
 - **Never on the Claude connector** (Security's build notes on #575):
   - no area covers it, and no tool reads or writes it;
   - the connector's profile reader refuses it for every grant (`PROFILE_NEVER_ON_CONNECTOR`);

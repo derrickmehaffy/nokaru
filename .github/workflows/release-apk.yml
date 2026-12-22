@@ -394,12 +394,19 @@ jobs:
           sparse-checkout: scripts/release
           persist-credentials: false
 
-      - name: The built commit is a full sha
+      # A full sha, and in a release (called with inputs.ref) exactly the commit asked for, so the
+      # allow-list read below is the release's own even if build reported something else
+      - name: The built commit is a full sha, and the release's
         env:
           COMMIT: ${{ needs.build.outputs.commit }}
+          REF: ${{ inputs.ref }}
         run: |
           if ! [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
             echo "::error::build didn't report the commit it built (${COMMIT:-none})."
+            exit 1
+          fi
+          if [ -n "$REF" ] && [ "$COMMIT" != "$REF" ]; then
+            echo "::error::build reported $COMMIT, but this release is $REF."
             exit 1
           fi
 

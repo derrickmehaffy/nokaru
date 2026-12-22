@@ -64,8 +64,15 @@ export function parseAreaTable(v: unknown): AreaRow[] | null {
   return rows;
 }
 
-/** The levels an area's toggle offers: none up to its highest. */
-export const choicesFor = (row: AreaRow): Level[] => (['none', 'read', 'write'] as const).filter((l) => !above(l, row.highest));
+/**
+ * Areas with no read level: a write-only tool and nothing to read (mcp-set-goal.md §1, `goal`: none
+ * or write). The table can't say so yet, so the app knows these by id.
+ */
+export const WRITE_ONLY_AREAS: ReadonlySet<string> = new Set(['goal']);
+
+/** The levels an area's toggle offers: none up to its highest (none and write only, for a write-only area). */
+export const choicesFor = (row: AreaRow): Level[] =>
+  (['none', 'read', 'write'] as const).filter((l) => !above(l, row.highest) && !(l === 'read' && WRITE_ONLY_AREAS.has(row.id)));
 
 /**
  * A preset's levels for every non-health area: read, capped at the area's `presetHighest`, for

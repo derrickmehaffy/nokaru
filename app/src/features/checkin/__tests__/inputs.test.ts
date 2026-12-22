@@ -5,13 +5,14 @@
  * nothing here reads the clock or the time zone.
  */
 import type Database from 'better-sqlite3';
-import { checkInDecision, dateOfTrackingDay, lbToKg, lossRate, lossRateExact, stepsBaseline, type IfThenEventRecord, type Profile } from '@nokaru/shared';
+import { checkInDecision, dateOfTrackingDay, emaTrend, lbToKg, lossRate, lossRateExact, stepsBaseline, type IfThenEventRecord, type Profile } from '@nokaru/shared';
 
 import { createDb, type Db } from '@/data/db';
 import { dayOffs, mealEntries, weightEntries } from '@/data/schema';
 import { activitySessions } from '@/features/activity/schema';
 import { workoutSessions, type WorkoutCardio, type WorkoutSet } from '@/features/gym/schema';
-import { assembleInputs, decisionInput, targetHistory, type CheckInHistory, type PastCheckIn, type StepsSource } from '../inputs';
+import { pauses } from '@/features/pauses/schema';
+import { assembleInputs, breakHeldOf, decisionInput, targetHistory, weekInsideBreak, type CheckInHistory, type PastCheckIn, type StepsSource } from '../inputs';
 import { isCheckInDue, mondayOf, trackingDay } from '../week';
 
 const START = '2026-12-07';
@@ -186,14 +187,31 @@ describe('the tracking week', () => {
   });
 });
 
+describe('the goal facts (maintenance.md §3, #958)', () => {
+  it('prevTrendKg is the trend a week before the week\'s end, from the same series as trendKg; maintainSinceDay is the switch\'s tracking day', () => {
+    for (let n = 1; n <= 28; n++) addWeight(day(n), 72 - n * 0.1);
+    const a = assemble(day(29), { profile: { ...SAMPLE, goal: 'maintain', maintainWeightKg: 69.5, maintainSince: day(15) } });
+    const trend = emaTrend(Array.from({ length: 28 }, (_, i) => ({ localDate: day(i + 1), weightKg: 72 - (i + 1) * 0.1 })));
+    const at = (d: string) => trend.filter((p) => p.localDate <= d).at(-1)?.trendKg ?? null;
+    expect(a.decision.trendKg).toBe(at(day(28)));
+    expect(a.goalFacts).toEqual({ prevTrendKg: at(day(21)), maintainSinceDay: 15 });
+  });
+
+  it('no switch date and no weigh-ins a week back: both null', () => {
+    addWeight(day(27), 70);
+    addWeight(day(28), 70);
+    const a = assemble(day(29));
+    expect(a.goalFacts).toEqual({ prevTrendKg: null, maintainSinceDay: null });
+  });
+});
+
 describe('the rate inputs', () => {
-  it('weigh-ins in lb are converted with lbToKg before the slope (A6); the later entry wins a duplicate date (A1)', () => {
+  it('weigh-ins in lb are converted with lbToKg before the slope (A6); the earlier entry wins a duplicate date (A2, #1036)', () => {
     const lbs = Array.from({ length: 21 }, (_, i) => 150 - i * 0.3);
     lbs.forEach((lb, i) => addWeight(day(8 + i), lbToKg(lb))); // stored as entered: lbToKg (3 dp)
-    // day 10 twice: the later one (19:00) wins, though it was written first
+    // day 10 twice, both manual: the earlier one (07:00) wins, though it was written last (A2, #1036)
     addWeight(day(10), lbToKg(160), '19:00');
     addWeight(day(10), lbToKg(lbs[2]), '07:00');
-    lbs[2] = 160;
 
     const a = assemble(day(29));
     expect(a.lossRate.weighIns).toEqual(lbs.map((lb, i) => ({ localDate: day(8 + i), weightKg: lbToKg(lb) })));
@@ -514,6 +532,7 @@ describe('steps', () => {
     expect(b.steps.ramp).toEqual({
       stepsTarget: 5000,
       completeWeeks: 3,
+      eatingDisorderSafe: false,
       weeksAtCurrentTarget: 3,
       medicationMode: false,
       lastTwoWeeks: [
@@ -652,4 +671,72 @@ it('inputs read only the window date range (narrow queries)', () => {
     expect(dates[1] <= day(28)).toBe(true);
     expect(dates[0] >= dateOfTrackingDay(START, 28 - 89)).toBe(true);
   }
+});
+
+describe('planned breaks (pauses.md §3, #981)', () => {
+  const addBreak = (fromDate: string, toDate: string, deletedAt: string | null = null) =>
+    db.insert(pauses).values({ clientId: id(), updatedAt: NOW, deletedAt, fromDate, toDate }).run();
+  const stepsOf = (days: Map<string, number>): StepsSource => ({
+    daysBetween: (from, to) => [...days].filter(([d]) => d >= from && d <= to).map(([localDate, steps]) => ({ localDate, steps })),
+  });
+
+  it('no break, or a removed one: the inputs are exactly as before (no paused key)', () => {
+    addBreak(day(22), day(24), NOW);
+    const a = assemble(day(29));
+    expect(a.decision).not.toHaveProperty('paused');
+    expect(breakHeldOf(decisionInput(a))).toBe(false);
+  });
+
+  it('a break in the 3-week window holds the offer, and paused days count as logged for the decision only', () => {
+    for (const n of [8, 9, 10, 11, 12, 15, 16, 17, 18, 19]) addMeal(day(n), 1800, 105);
+    addMeal(day(22), 1800, 105);
+    addBreak(day(23), day(28)); // the rest of week 4
+    const a = assemble(day(29));
+    expect(a.decision.paused).toBe(true);
+    expect(a.decision.loggedDaysPerWeek).toEqual([5, 5, 7]);
+    // What the user reads stays what they logged
+    expect(a.stats.loggedDays).toBe(1);
+    expect(a.ifThen.area.loggedDays).toBe(7);
+    expect(breakHeldOf(decisionInput(a))).toBe(true);
+  });
+
+  it('the hold lasts while the break is in the last 3 weeks (PM, option a), and ends after', () => {
+    addBreak(day(8), day(14)); // week 2
+    expect(assemble(day(29)).decision.paused).toBe(true); // week 4's check-in: window weeks 2–4
+    // The window starts at day 7(n−3)+1: week 5's is days 15–35, so the break is out of it
+    expect(assemble(day(36)).decision).not.toHaveProperty('paused');
+  });
+
+  it('a week entirely inside a break is not due; a week only partly inside is', () => {
+    addBreak(day(15), day(28)); // weeks 3 and 4
+    expect(weekInsideBreak(db, START, 3)).toBe(true);
+    expect(weekInsideBreak(db, START, 4)).toBe(true);
+    expect(weekInsideBreak(db, START, 5)).toBe(false);
+    addBreak(day(36), day(38)); // part of week 6
+    expect(weekInsideBreak(db, START, 6)).toBe(false);
+  });
+
+  it('the steps ramp: holds over a break, leaves paused days out of the averages and paused weeks out of its weeks at the target', () => {
+    const days = new Map<string, number>();
+    for (let n = 1; n <= 28; n++) days.set(day(n), n >= 22 && n <= 24 ? 100 : 7000);
+    addBreak(day(22), day(24));
+    const a = assemble(day(29), { steps: stepsOf(days), profile: { ...SAMPLE, stepsTarget: 6000 } });
+    expect(a.steps.ramp).toMatchObject({
+      paused: true,
+      lastTwoWeeks: [
+        { avg: 7000, daysWithData: 7 },
+        { avg: 7000, daysWithData: 4 },
+      ],
+    });
+    addBreak(day(8), day(21)); // weeks 2 and 3, whole
+    const b = assemble(day(29), { steps: stepsOf(days), profile: { ...SAMPLE, stepsTarget: 6000 } });
+    expect(b.steps.ramp?.weeksAtCurrentTarget).toBe(2); // weeks 1 and 4 of 4
+  });
+
+  it('the steps baseline waits while either of its 2 weeks is inside a break', () => {
+    const days = new Map<string, number>();
+    for (let n = 1; n <= 21; n++) days.set(day(n), 6000);
+    addBreak(day(15), day(21)); // week 3, whole
+    expect(assemble(day(22), { steps: stepsOf(days) }).steps.baseline).toBeNull();
+  });
 });

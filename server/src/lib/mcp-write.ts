@@ -18,7 +18,9 @@ import { isLiftId } from '../shared/gym/lift-ids';
 import { withFoodMemory } from './food-memory';
 import type { MemoryFrom } from '../shared/food-memory';
 import { recipeWriters } from './mcp-recipe-write';
+import { breakWriters } from './mcp-breaks';
 import { foodWriters } from './mcp-food-write';
+import { setRecipeListed } from './mcp-recipe-lists';
 
 /**
  * The Claude connector's writes (M7b, docs/contracts/mcp-write.md §4–§6). A write tool gets only
@@ -69,7 +71,7 @@ const NO_SUCH_MEAL = 'No such meal.';
 export const MAX_DAYS_BACK = 30;
 
 /** The type of each marked uid, as the change log and the app's history name it. */
-export type ChangeType = 'meal' | 'weight' | 'day_off' | 'water' | 'recipe' | 'saved_meal' | 'my_food' | 'day_tag';
+export type ChangeType = 'meal' | 'weight' | 'day_off' | 'water' | 'recipe' | 'saved_meal' | 'my_food' | 'day_tag' | 'pause';
 export const CHANGE_TYPE: Record<MarkedUid, ChangeType> = {
   'api::meal-entry.meal-entry': 'meal',
   'api::weight-entry.weight-entry': 'weight',
@@ -83,6 +85,7 @@ export const CHANGE_TYPE: Record<MarkedUid, ChangeType> = {
   'api::my-food.my-food': 'my_food',
   // day-tags.md §4: listed only with `include=day_tags`
   'api::day-tag.day-tag': 'day_tag',
+  'api::pause.pause': 'pause',
 };
 
 /**
@@ -111,6 +114,8 @@ export const rungAnswer = (rung: unknown): { rung: PushupRung | null; step: numb
 export const TOOL_WRITERS = {
   log_weight: { method: 'logWeight', area: 'weights' },
   mark_day_off: { method: 'markDayOff', area: 'days_off' },
+  // mcp-plan-break.md §3: add, end or cancel a planned break (behind BREAK_WRITES_LIVE)
+  plan_break: { method: 'planBreak', area: 'days_off' },
   log_meal: { method: 'logMeal', area: 'meals' },
   update_meal: { method: 'updateMeal', area: 'meals' },
   delete_meal: { method: 'deleteMeal', area: 'meals' },
@@ -121,6 +126,9 @@ export const TOOL_WRITERS = {
   delete_recipe: { method: 'deleteRecipe', area: 'recipes' },
   // profile.md `pushupRung`: the one gym write on the main connector
   set_pushup_rung: { method: 'setPushupRung', area: 'gym' },
+  // #960: the favourites and "Not for me" lists, one recipe at a time
+  set_recipe_favorite: { method: 'setRecipeFavorite', area: 'recipes' },
+  set_recipe_hidden: { method: 'setRecipeHidden', area: 'recipes' },
   // gym.md "Setup notes": one lift's note on the default gym
   set_setup_note: { method: 'setSetupNote', area: 'gym' },
   // mcp-food-tools.md §2–§3: usuals (meals) and My foods (foods); log_food needs both (lib/mcp-tool-areas.ts)
@@ -262,7 +270,7 @@ const notAllowed = () => new ToolError('Not allowed: this connection can’t mak
 const invalid = (what: string) => new ToolError(`That ${what} isn't valid. Nothing was saved.`);
 
 /** The M7b writers (the live gym commands are lib/mcp-live.ts's). */
-type M7Writers = Required<Omit<OwnedWriters, 'logSet' | 'doLater' | 'undoLast' | 'startWorkout' | 'endWorkout' | 'skipLift' | 'setNextWeight' | 'addLift' | 'addPastSet' | 'updatePastSet' | 'removePastSet'>>;
+type M7Writers = Required<Omit<OwnedWriters, 'logSet' | 'doLater' | 'undoLast' | 'startWorkout' | 'endWorkout' | 'skipLift' | 'setNextWeight' | 'addLift' | 'rateSet' | 'addPastSet' | 'updatePastSet' | 'removePastSet' | 'updateFoodProfile' | 'setGoal'>>;
 
 function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: () => Date): M7Writers {
   const must = (area: Area) => {
@@ -274,6 +282,8 @@ function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: (
   return {
     ...recipeWriters(strapi, grant, areas, now),
     ...foodWriters(strapi, grant, areas, now),
+    // mcp-plan-break.md §3
+    ...breakWriters(strapi, grant, areas, now),
     async logWeight(input): Promise<WriteAnswer> {
       must('weights');
       const timezone = await timezoneOf(strapi, grant);
@@ -528,6 +538,9 @@ function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: (
      * rung again writes nothing.
      */
     setSetupNote,
+
+    setRecipeFavorite: (input) => setRecipeListed(strapi, grant, areas, 'favorite', input?.recipeId, input?.favorite),
+    setRecipeHidden: (input) => setRecipeListed(strapi, grant, areas, 'hidden', input?.recipeId, input?.hidden),
 
     async setPushupRung(input): Promise<PushupRungAnswer> {
       must('gym');

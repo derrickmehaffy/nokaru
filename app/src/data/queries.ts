@@ -3,6 +3,7 @@
  * columns the screen shows. Never a whole table.
  */
 import { and, asc, between, desc, eq, gt, isNull, or, sql } from 'drizzle-orm';
+import { dailyWeighIns, isManualWeighIn } from '@nokaru/shared';
 
 import { AHEAD_OF_SERVER, NOT_ON_SERVER_STATUSES } from './ahead';
 import type { Db } from './db';
@@ -135,26 +136,51 @@ const daysBefore = (date: string, days: number): string => {
  * The one weigh-in read behind every trend (QA, PR 16): Today's trend chip and the check-in's
  * hero, rate and "since you started" all call this, so for the same end date they see the same
  * rows and can never disagree. Date-bounded: the `days` days ending with `endDate` (inclusive),
- * live rows only, one per date (the later `measuredAt` wins, A1), oldest first.
+ * live rows only, one per date by the shared pick ({@link weighInsSince}), oldest first.
  */
 export function weighInWindow(db: Db, endDate: string, days: number = WEIGH_IN_WINDOW_DAYS): { localDate: string; weightKg: number }[] {
   return weighInsSince(db, daysBefore(endDate, days - 1), endDate);
 }
 
 /**
- * Live weigh-ins from `from` to `to` (inclusive), one per date (the later `measuredAt` wins, A1),
- * oldest first. Progress's "All" range and its best-so-far read it from the profile's start date.
+ * Live weigh-ins from `from` to `to` (inclusive), one per date, oldest first. The day's weigh-in is
+ * the shared pick (weight-trend.md A2, `dailyWeighIns`): a manual entry beats a Health Connect
+ * import, then the earliest of the day. The month review and the connector use the same pick, so
+ * Progress, Today and the check-in agree with them (#1036). Progress's "All" range and its
+ * best-so-far read it from the profile's start date.
  */
 export function weighInsSince(db: Db, from: string, to: string): { localDate: string; weightKg: number }[] {
-  const rows = db
-    .select({ localDate: weightEntries.localDate, weightKg: weightEntries.weightKg })
+  return dailyWeighIns(weighInsRaw(db, from, to)).map(({ localDate, weightKg }) => ({ localDate, weightKg }));
+}
+
+/**
+ * Every live weigh-in from `from` to `to` (inclusive), as the shared trend reads them: the trend
+ * picks one per day itself (weight-trend.md A2: a manual entry, then the earliest), so the month
+ * review matches the connector's get_month_review (#961). No per-day pick here.
+ */
+export function weighInsRaw(db: Db, from: string, to: string): { localDate: string; weightKg: number; measuredAt: string; manual: boolean }[] {
+  return db
+    .select({ localDate: weightEntries.localDate, weightKg: weightEntries.weightKg, measuredAt: weightEntries.measuredAt, source: weightEntries.source })
     .from(weightEntries)
     .where(and(isNull(weightEntries.deletedAt), between(weightEntries.localDate, from, to)))
     .orderBy(asc(weightEntries.localDate), asc(weightEntries.measuredAt))
-    .all();
-  const byDate = new Map<string, number>();
-  for (const r of rows) byDate.set(r.localDate, r.weightKg);
-  return [...byDate].map(([localDate, weightKg]) => ({ localDate, weightKg }));
+    .all()
+    .map((r) => ({ localDate: r.localDate, weightKg: r.weightKg, measuredAt: r.measuredAt, manual: isManualWeighIn(r.source) }));
+}
+
+/**
+ * The newest date's weigh-in by the shared pick (A2, #1036), or null with none: the Progress hero's
+ * scale line and Profile's "Current weight", so they show the same weigh-in as the trend and chart.
+ */
+export function latestWeighIn(db: Db): { localDate: string; weightKg: number } | null {
+  const newest = db
+    .select({ localDate: weightEntries.localDate })
+    .from(weightEntries)
+    .where(isNull(weightEntries.deletedAt))
+    .orderBy(desc(weightEntries.localDate))
+    .limit(1)
+    .get();
+  return newest ? (weighInsSince(db, newest.localDate, newest.localDate)[0] ?? null) : null;
 }
 
 /** The last `limit` live weigh-ins, newest first, for the Progress list. documentId null = not synced yet. */

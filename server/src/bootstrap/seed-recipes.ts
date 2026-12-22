@@ -150,3 +150,57 @@ export async function applyIngredientRenames(
   if (changed > 0) strapi.log.info(`[seed] updated ${changed} recipe ingredient names`);
   return changed;
 }
+
+/**
+ * recipe-equipment.md §3 (#959): the seed never updates a recipe it already created, so the three
+ * keeping fields reach existing library rows once, here. A row gets the file's values only while all
+ * three are still null (an administrator's own values are never overwritten). Idempotent: a row
+ * already filled is skipped, so it costs one read per title on later boots. Returns how many it filled.
+ */
+export async function backfillRecipeKeeping(strapi: Core.Strapi, data: readonly SeedRecipe[] = readSeedFile(strapi)): Promise<number> {
+  let filled = 0;
+  for (const recipe of data) {
+    const values = { equipment: recipe.equipment ?? null, keepsDays: recipe.keepsDays ?? null, freezes: recipe.freezes ?? null };
+    if (values.equipment === null && values.keepsDays === null && values.freezes === null) continue;
+    const { count } = (await strapi.db.query('api::recipe.recipe').updateMany({
+      where: { title: recipe.title, equipment: null, keepsDays: null, freezes: null },
+      data: values,
+    })) as { count: number };
+    filled += count;
+  }
+  if (filled > 0) strapi.log.info(`[seed] filled equipment and keeping on ${filled} recipes`);
+  return filled;
+}
+
+/**
+ * Step wording changed in data/recipes.json after it was seeded (the seed never updates a recipe it
+ * created). Each edit replaces one exact step on the library row with that title, only while the row
+ * still has the old wording, so it applies once and never overwrites an administrator's edit.
+ * Research on #959: two pasta salads said "keeps 4 days"; their keepsDays is 3 (err short).
+ */
+export const RECIPE_STEP_EDITS: ReadonlyArray<{ title: string; from: string; to: string }> = [
+  {
+    title: 'Tuna pasta salad with peas',
+    from: 'Fold in the pasta, peas, celery and tuna. Split into 4 containers; keeps 4 days chilled.',
+    to: 'Fold in the pasta, peas, celery and tuna. Split into 4 containers; keeps 3 days chilled.',
+  },
+  {
+    title: 'Italian turkey pasta salad',
+    from: 'Chill at least 30 minutes; keeps 4 days. Five portions.',
+    to: 'Chill at least 30 minutes; keeps 3 days. Five portions.',
+  },
+];
+
+export async function applyRecipeStepEdits(strapi: Core.Strapi, edits = RECIPE_STEP_EDITS): Promise<number> {
+  let changed = 0;
+  for (const edit of edits) {
+    const rows = (await strapi.db.query('api::recipe.recipe').findMany({ where: { title: edit.title }, select: ['id', 'steps'] })) as Array<{ id: number; steps: unknown }>;
+    for (const row of rows) {
+      if (!Array.isArray(row.steps) || !row.steps.includes(edit.from)) continue;
+      await strapi.db.query('api::recipe.recipe').update({ where: { id: row.id }, data: { steps: row.steps.map((st) => (st === edit.from ? edit.to : st)) } });
+      changed += 1;
+    }
+  }
+  if (changed > 0) strapi.log.info(`[seed] updated the wording of ${changed} recipe steps`);
+  return changed;
+}
