@@ -55,6 +55,7 @@ import { skipForSession } from '../swap';
 import { newRest } from '../timer';
 import { warmupRestSeconds } from '../warmup';
 import { planRestSeconds } from '../planDraft';
+import { holdOf } from '../hurtHold';
 import { asLogged, convertWeight, findLiveSet, heldLifts, isSlotKey, liftExerciseId, liftOf, liveQueue, liveRef, withLiftSets, type PlatesOf } from './snapshot';
 
 export interface ApplyContext {
@@ -241,7 +242,7 @@ function applySetDone(d: GymDraft, c: LiveCommand, ctx: ApplyContext): Step {
   sets = sets.map((s, i) => (i === row ? after : s));
   let next = withLiftSets(d, slot, sets);
   // The next set takes the variant just used, as after a tap
-  if (isSlotKey(d, slot) && ctx.variants === true) next = { ...next, exercises: { ...next.exercises, [slot]: carryVariantToNext(next.exercises[slot], ctx.last ?? {}, next.holdIncrease) } };
+  if (isSlotKey(d, slot) && ctx.variants === true) next = { ...next, exercises: { ...next.exercises, [slot]: carryVariantToNext(next.exercises[slot], ctx.last ?? {}, holdOf(next)) } };
   // The rest starts at `at`, as if tapped then; one already over is skipped. A rest already
   // running that started later (a tap since) stays. After an added lift's set, as the tap path:
   // its "next" is the same lift or the one after, and no slot is named.
