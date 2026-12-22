@@ -85,3 +85,31 @@ it('Pair with next lift pairs it for this session and the card says so; Unpair u
   expect(screen.queryByTestId('paired-leg-press')).toBeNull();
   expect(screen.queryByTestId('superset-leg-press')).toBeNull();
 });
+
+it('none between (0 s): a working set of a pair ends a rest still running, a warm-up\'s or the round\'s (QA 2 on #1111)', async () => {
+  useAppConfig.setState({ supersets: true });
+  await openDay();
+  await fireEvent.press(screen.getByTestId('more-leg-press'));
+  await fireEvent.press(screen.getByTestId('more-pair-leg-press'));
+  const sets = (k: 'leg-press' | 'chest-press') => loadDraft()!.exercises[k].sets;
+  const tick = async (k: 'leg-press' | 'chest-press', row: number) => {
+    const row$ = screen.queryByTestId(`row-${k}`);
+    if (row$ && !screen.queryByTestId(`toggle-${k}-${row}`)) await fireEvent.press(row$);
+    await fireEvent.press(screen.getByTestId(`toggle-${k}-${row}`));
+  };
+  // A warm-up starts its own rest; A1 during it ends it (B is next, with no timer)
+  const warm = sets('leg-press').findIndex((x) => x.warmup);
+  const a = sets('leg-press').map((x, i) => (x.warmup ? -1 : i)).filter((i) => i >= 0);
+  expect(warm).toBeGreaterThanOrEqual(0);
+  await tick('leg-press', warm);
+  expect(loadDraft()!.rest).not.toBeNull();
+  await tick('leg-press', a[0]!);
+  expect(loadDraft()!.rest ?? null).toBeNull();
+  // B1 ends the round: the after-round rest runs; A2 during it ends it too
+  const b = sets('chest-press').map((x, i) => (x.warmup ? -1 : i)).filter((i) => i >= 0);
+  for (const i of sets('chest-press').map((x, j) => (x.warmup ? j : -1)).filter((j) => j >= 0)) await tick('chest-press', i);
+  await tick('chest-press', b[0]!);
+  expect(loadDraft()!.rest).not.toBeNull();
+  await tick('leg-press', a[1]!);
+  expect(loadDraft()!.rest ?? null).toBeNull();
+});

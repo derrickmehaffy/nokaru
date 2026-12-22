@@ -1321,6 +1321,12 @@ function GymDay({
       const grouped = cur.warmup ? undefined : groupRestSec(draftRef.current, e.slot);
       const seconds = cur.warmup ? warmupRestSeconds(cur.step === 2 ? 2 : 1) : (grouped ?? planRestSeconds(draftRef.current, e.slot));
       if (grouped !== 0) startRest(nextLabelAfter(draftRef.current, after.afterSlot, after.afterIndex), after, seconds);
+      else if (draftRef.current.rest) {
+        // None between (0 s): the partner is next now, so a rest still running (a warm-up's, or the
+        // round's) ends here, as the notification's action does (restAction)
+        restEnded();
+        update((d) => ({ ...d, rest: null }));
+      }
       // Swipe: a superset's next lift is another page, so the page moves to it (a tap's tick, never voice's)
       const step = grouped === undefined ? null : groupStep(draftRef.current, e.slot);
       if (swipeOn && step?.next && step.next !== e.slot && Object.prototype.hasOwnProperty.call(draftRef.current.exercises, step.next)) {
