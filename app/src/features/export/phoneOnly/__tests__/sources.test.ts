@@ -7,7 +7,7 @@ import { createMemoryDb } from '@/data/db.memory';
 import { resetRecoveryStateForTests, setRecoveryState } from '@/features/health/recovery/store';
 import { bodyPhotos } from '@/features/progress/body/photos/schema';
 
-import { hasProgressPhotos, phoneOnlyEntries, photoEntries, recoveryEntries, settingsOf, SETTINGS_KEYS } from '../sources';
+import { hasProgressPhotos, periodEntries, phoneOnlyEntries, photoEntries, recoveryEntries, settingsOf, SETTINGS_KEYS } from '../sources';
 
 jest.mock('@/features/progress/body/photos/data', () => ({ photoUri: (f: string) => (/^[0-9a-f]{32}\.jpg$/.test(f) ? `file:///photos/${f}` : null) }));
 
@@ -62,6 +62,16 @@ describe('recovery nights', () => {
     expect(jsonEntry!.name).toBe('phone-only/recovery-nights.json');
     expect(JSON.parse(text((jsonEntry as { bytes: Uint8Array }).bytes))).toEqual([{ localDate: '2026-03-01', restingBpm: 52, restingFrom: 'com.example.band', hrvLn: 4.1, hrvFrom: null }]);
     expect(text((csvEntry as { bytes: Uint8Array }).bytes)).toBe('localDate,restingBpm,restingFrom,hrvLn,hrvFrom\n2026-03-01,52,com.example.band,4.1,\n');
+  });
+});
+
+describe('Period dates (#975)', () => {
+  it('the dates only, as JSON and CSV; none with no Period days', () => {
+    expect(periodEntries([])).toEqual([]);
+    const [j, c] = periodEntries(['2026-03-01', '2026-03-02']);
+    expect(j!.name).toBe('phone-only/period-days.json');
+    expect(JSON.parse(text((j as { bytes: Uint8Array }).bytes))).toEqual(['2026-03-01', '2026-03-02']);
+    expect(text((c as { bytes: Uint8Array }).bytes)).toBe('localDate\n2026-03-01\n2026-03-02\n');
   });
 });
 

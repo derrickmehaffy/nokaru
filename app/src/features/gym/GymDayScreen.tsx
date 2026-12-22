@@ -210,6 +210,8 @@ import { ReadinessFlow, ReadinessGate } from './ReadinessGate';
 import { EffortChips, SetTagToggles } from './EffortChips';
 import { effortRow, withSetEffort, withSetTag, type SetEffort } from './setEffort';
 import { useRateSets } from './rateSets';
+import { saveSetupNote, setupNoteFor } from '@/features/gyms/setupNotes';
+import { SetupNoteLine, SetupNoteSheet } from './SetupNote';
 
 const TICK_MS = 250;
 
@@ -988,6 +990,11 @@ function GymDay({
   const effortOn = useAppConfig((s) => s.setEffort) && rateSets;
   const gymPlates = useMemo(() => (gymPlatesOn ? gymPlatesOf(gym) : null), [gymPlatesOn, gym]);
   const [platesFor, setPlatesFor] = useState<SlotId | null>(null);
+  // A lift's setup at this gym (gym.md "Setup notes"): only while the server stores them, with a gym
+  const setupNotesOn = useAppConfig((s) => s.setupNotes);
+  const [noteFor, setNoteFor] = useState<{ variant: string; machine: string } | null>(null);
+  const setupNoteOf = (variant: string, machine: string) =>
+    setupNotesOn && gym ? { note: setupNoteFor(gym, variant), onPress: () => setNoteFor({ variant, machine }) } : undefined;
   const platesButton = useRef<ComponentRef<typeof View>>(null);
   const platesSetupOf = (slot: SlotId) => {
     const x = draft.exercises[slot];
@@ -1969,6 +1976,7 @@ function GymDay({
         onBusyLater={() => laterAndMove(cardEx.slot)}
         onOpenPlates={platesSetupOf(cardEx.slot) ? () => setPlatesFor(cardEx.slot) : undefined}
         onEffort={effortOn ? (row, eff) => patchExercise(cardEx.slot, (x) => ({ ...x, sets: withSetEffort(x.sets, row, eff) })) : undefined}
+        setupNote={cardVariant ? setupNoteOf(cardVariant, slotName(draft, cardEx.slot)) : undefined}
         basis={weightBasisText(weightBasisOf(draft.exercises[cardEx.slot].exercise ?? cardEx.id, gymPlatesOf(gym)))}
         basisShort={weightBasisCardText(weightBasisOf(draft.exercises[cardEx.slot].exercise ?? cardEx.id, gymPlatesOf(gym)))}
         platesRef={platesButton}
@@ -2046,6 +2054,7 @@ function GymDay({
         key={openAdded.id}
         testID={wide ? `pane-machine-${openAdded.id}` : undefined}
         lift={openAddedEx}
+        setupNote={setupNoteOf(openAdded.id, openAddedEx.name)}
         basis={weightBasisText(weightBasisOf(openAdded.id, gymPlatesOf(gym)))}
         basisShort={weightBasisCardText(weightBasisOf(openAdded.id, gymPlatesOf(gym)))}
         badge={addedBadge(openAdded)}
@@ -2909,6 +2918,22 @@ function GymDay({
           onLater={() => swapLater(swapFor)}
           returnFocusRef={moreButton}
           plates={gymPlatesOf(gym)}
+        />
+      ) : null}
+      {noteFor && gym ? (
+        <SetupNoteSheet
+          machine={noteFor.machine}
+          note={setupNoteFor(gym, noteFor.variant)}
+          onSave={(text) => {
+            try {
+              saveSetupNote(db, gym, noteFor.variant, text);
+              bumpGymEdits((n) => n + 1);
+              return true;
+            } catch {
+              return false;
+            }
+          }}
+          onClose={() => setNoteFor(null)}
         />
       ) : null}
       {platesFor && platesSetupOf(platesFor) ? (
@@ -4130,6 +4155,7 @@ function MachineCard({
   cardWidth,
   onOpenPlates,
   onEffort,
+  setupNote,
   platesRef,
   warmupWeights,
   onAdjustWarmup,
@@ -4196,6 +4222,8 @@ function MachineCard({
   onOpenPlates?: () => void;
   /** #950: rate a ticked working set (Easy · OK · Hard), only with the feature on. Absent: no chips. */
   onEffort?: (row: number, effort: SetEffort) => void;
+  /** The lift's setup note at this gym (app-config `setupNotes` and a gym): its line, or "Add setup note". Absent: none. */
+  setupNote?: { note: string | null; onPress: () => void };
   /** The Plates button, for the screen reader's focus to come back to. */
   platesRef?: RefObject<ComponentRef<typeof View> | null>;
   /** The card's inner width (the cover's column, or the right pane): whether the name fits beside Busy and ⋯. */
@@ -4445,6 +4473,7 @@ function MachineCard({
       </View>
       {titleOwnLine ? title : null}
       {swap ? <Muted testID={`swapped-${e.id}`}>{instead}</Muted> : null}
+      {setupNote ? <SetupNoteLine testID={`setup-note-${e.id}`} machine={name} note={setupNote.note} onPress={setupNote.onPress} /> : null}
       {badge ? <Muted testID={`badge-${e.id}`}>{badge}</Muted> : null}
       <Muted>{target}</Muted>
       {/* A barbell lift never done before: start with the empty bar (lift library §3.2, copy deck), read first (QA 1 on #789) */}

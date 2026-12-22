@@ -64,6 +64,8 @@ export const FLAGS = [
   'claudeFoodChanges',
   /** The server builds data exports (export.md §4: `dataExport`, a literal true): only then Settings › Account shows "Export my data". */
   'dataExport',
+  /** The server keeps day tags (day-tags.md: `dayTags`, a literal true): only then synced day tags sync. The Period tag is phone-only either way. */
+  'dayTags',
   /** The server stores the profile's `eatingDisorderSafe` (profile.md): only then Settings offers it and the app sends it. */
   'eatingDisorderSafe',
   /** The export also streams from `GET /api/me/export` (#1039: `exportStream`, a literal true): only then the app downloads it natively. */
@@ -123,6 +125,8 @@ export const FLAGS = [
   /** The server stores a set's effort and tag (gym.md "Set effort and tags": `setEffort`, a literal true; #950): only then the app offers them and sends them. */
   'setEffort',
   'setsPrecondition',
+  /** The server stores a gym's `setupNotes` (gym.md "Setup notes": `setupNotes`, a literal true): only then the app shows and sends them. */
+  'setupNotes',
   /** The server keeps sleep nights (sleep.md §5: `sleepNights`): only then Sleep from your watch is offered and sleep syncs. */
   'sleepNights',
   /** The server stores the user's steps-ramp ceiling (profile.md `stepRampCap`): only then Settings offers it and the app sends it. */
@@ -275,7 +279,10 @@ export const serverHasExportStream = (): boolean => useAppConfig.getState().expo
 export const serverHasBreakWrites = (): boolean => useAppConfig.getState().breakWrites;
 /** Whether the server offers planned breaks (app-config `pauses: true`, #981), as last read. */
 export const serverHasPauses = (): boolean => useAppConfig.getState().pauses;
-
+/** Whether the server keeps day tags (app-config `dayTags: true`), as last read. */
+export const serverHasDayTags = (): boolean => useAppConfig.getState().dayTags;
+/** Whether the server stores a gym's setup notes (app-config `setupNotes: true`), as last read. */
+export const serverHasSetupNotes = (): boolean => useAppConfig.getState().setupNotes;
 /** Whether the server stores set effort and tags (app-config `setEffort: true`), as last read. */
 export const serverHasSetEffort = (): boolean => useAppConfig.getState().setEffort;
 /** Whether the server imports recipes from a link (app-config `recipeImportUrl: true`, with `userRecipes`), as last read. */

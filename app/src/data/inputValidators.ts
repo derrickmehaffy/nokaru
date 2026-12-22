@@ -36,6 +36,7 @@ import {
   ActivitySessionInput,
   activityIssues,
   DayOffInput,
+  DayTagInput,
   PauseFields,
   PauseInput,
   EquipmentProfile,
@@ -76,6 +77,9 @@ const MealCreate = MealEntryInput.extend({ photoFile: z.string().min(1).max(1000
 const WeightCreate = WeightEntryInput.strict();
 const SavedMealCreate = SavedMealInput.strict();
 const DayOffCreate = DayOffInput.strict();
+/** day-tags.md §2: a preset synced tag on a day; never Period (phone only), never free text. localDate and tag are fixed after create. */
+const DayTagCreate = DayTagInput.strict();
+const DayTagUpdate = z.object({}).strict();
 /** sleep.md §1, with its cross-field rules (sleepIssues) checked at enqueue as the server will. */
 const sleepRules = (v: Record<string, unknown>, ctx: z.RefinementCtx) => {
   for (const i of sleepIssues(v)) ctx.addIssue({ code: 'custom', path: i.path, message: i.message });
@@ -229,6 +233,7 @@ export const INPUT_SCHEMAS: Record<PushEntity, { create: z.ZodType; update: z.Zo
   body_measurements: { create: BodyCreate, update: BodyUpdate },
   kept_lifts: { create: KeptLiftCreate, update: KeptLiftUpdate },
   training_plans: { create: TrainingPlanCreate, update: TrainingPlanUpdate },
+  day_tags: { create: DayTagCreate, update: DayTagUpdate },
   pauses: { create: PauseCreate, update: PauseUpdate },
 };
 

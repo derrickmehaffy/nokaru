@@ -456,3 +456,33 @@ describe('#950: rate each set, while the server stores it (app-config setEffort)
     expect(screen.queryByTestId(`effort-leg-press-${firstWorking}`)).toBeNull();
   });
 });
+
+describe('a lift\'s setup note at this gym (gym.md "Setup notes", Research 38 item 3)', () => {
+  it('"Add setup note" under the lift → the sheet → the note shows, said as "Setup at this gym", and is kept on the gym', async () => {
+    useAppConfig.setState({ setupNotes: true });
+    await openGymDay();
+    const add = screen.getByTestId('setup-note-leg-press');
+    expect(add.props.accessibilityLabel).toBe('Add a setup note for Leg press at this gym');
+    await fireEvent.press(add);
+    expect(screen.getByTestId('setup-note-field')).toBeOnTheScreen();
+    await fireEvent.changeText(screen.getByTestId('setup-note-field'), '  Seat 4 · pin 7 ');
+    await fireEvent.press(screen.getByTestId('setup-note-save'));
+    expect(screen.queryByTestId('setup-note-field')).toBeNull();
+    const line = screen.getByTestId('setup-note-leg-press');
+    expect(textOf(line)).toBe('Seat 4 · pin 7');
+    expect(line.props.accessibilityLabel).toBe('Setup at this gym: Seat 4 · pin 7. Tap to change.');
+    expect(db.select().from(gyms).where(eq(gyms.clientId, gymId)).get()?.setupNotes).toEqual({ 'leg-press': 'Seat 4 · pin 7' });
+
+    // Clear: back to the link, and the gym keeps none
+    await fireEvent.press(line);
+    await fireEvent.press(screen.getByTestId('setup-note-clear'));
+    expect(textOf(screen.getByTestId('setup-note-leg-press'))).toBe('Add setup note');
+    expect(db.select().from(gyms).where(eq(gyms.clientId, gymId)).get()?.setupNotes ?? null).toBeNull();
+  });
+
+  it('no line while the server does not store them', async () => {
+    useAppConfig.setState({ setupNotes: false });
+    await openGymDay();
+    expect(screen.queryByTestId('setup-note-leg-press')).toBeNull();
+  });
+});

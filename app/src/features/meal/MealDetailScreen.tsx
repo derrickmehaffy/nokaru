@@ -24,6 +24,8 @@ import { WIDE_BREAKPOINT } from '@/ui/navItems';
 import { isFromReceipt, RECEIPT_COPY } from '@/features/photo/receipt';
 import type { AmountSize } from '@nokaru/shared';
 import { AmountQuestion } from '@/features/meal/AmountQuestion';
+import { canSplitItems, moveItem, undoMove } from '@/features/meal/moveItem';
+import { MOVE_COPY, MoveItemSheet } from '@/features/meal/MoveItemSheet';
 import { MemoryNote } from '@/features/meal/MemoryNote';
 import { AMOUNT_COPY, MEMORY_COPY } from '@/features/meal/copy';
 import { ScreenHeader } from '@/ui/ScreenHeader';
@@ -293,6 +295,29 @@ function MealEditor({
 
   // Remove an item: gone from the draft at once, "Removed … · Undo", saved with the rest on Save.
   const { toast, show: showToast, undo } = useUndoToast();
+
+  // "Move an item to another meal" (#973): only with no unsaved edits (it writes at once), and only
+  // a meal whose items can leave on their own (moveItem.ts canSplitItems)
+  const [moving, setMoving] = useState(false);
+  const [moveBusy, setMoveBusy] = useState(false);
+  const doMove = async (index: number, slot: Slot) => {
+    const item = meal.items?.[index];
+    if (!item) return;
+    setMoveBusy(true);
+    try {
+      const moved = await moveItem(db, meal, index, slot);
+      setMoving(false);
+      showToast(MOVE_COPY.moved(item.name, SLOT_LABEL[slot]), () => {
+        void undoMove(db, meal.clientId, moved).catch((e: unknown) => console.warn('meal: undo move failed', errorKind(e)));
+      });
+    } catch (e) {
+      console.warn('meal: move failed', errorKind(e));
+      setError(MOVE_COPY.failed);
+      setMoving(false);
+    } finally {
+      setMoveBusy(false);
+    }
+  };
 
   // "Log again today" (#384 P2): the same numbers as a new meal, in the slot chosen, with Undo
   const [copySlot, setCopySlot] = useState<Slot | null>(null);
@@ -793,6 +818,12 @@ function MealEditor({
               {myFoodsOn ? <AddFromFoods onPress={() => setFoodPicker(true)} /> : null}
             </View>
           )}
+          {!dirty && canSplitItems(meal) ? (
+            <Pressable testID="move-item-button" accessibilityRole="button" accessibilityLabel={MOVE_COPY.button} onPress={() => setMoving(true)} style={styles.addItem}>
+              <Icon name="move_down" size={20} color={t.accent} />
+              <Text style={[label, { color: t.accent, fontFamily: fonts.body600 }]}>{MOVE_COPY.button}</Text>
+            </Pressable>
+          ) : null}
 
           <View
             testID="total-row"
@@ -1007,6 +1038,8 @@ function MealEditor({
           <Button title="Save" busy={busy} disabled={pendingRescale != null} onPress={() => void save()} />
         </View>
       </View>
+      {/* Last in the screen, outside the ScrollView: inside it the sheet drew in the scrolled content, clipped on the cover screen */}
+      <MoveItemSheet open={moving} items={meal.items ?? []} from={meal.slot} busy={moveBusy} onMove={(i, s) => void doMove(i, s)} onClose={() => setMoving(false)} />
     </View>
   );
 }
