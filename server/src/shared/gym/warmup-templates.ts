@@ -45,7 +45,7 @@ export const isWarmupTemplateLift = (id: unknown): id is string => isPlanLift(id
 
 /**
  * §1: what a client sends, strict. `exerciseId` is an {@link isWarmupTemplateLift} and fixed at create (strip-owner drops it on update). Plain, so an update can take
- * `.partial()`; one live row per lift and the cap are document/warmup-template-rules.ts.
+ * `.partial()`; one live row per lift and the cap are document/lift-row-rules.ts.
  */
 export const WarmupTemplateInput = z
   .object({
