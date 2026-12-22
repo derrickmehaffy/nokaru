@@ -390,9 +390,12 @@ function wholePlan(d: EditorDraft, own: boolean) {
   };
 }
 
+const CHECK_ID = '00000000-0000-4000-8000-000000000000';
+
 /** The shared whole-plan check (`TrainingPlanInput`, `planIssues` included) on what Save would store, mapped to days and lifts by key. Values never appear. */
 export function draftIssues(d: EditorDraft): DraftIssue[] {
-  const res = TrainingPlanInput.safeParse({ clientId: d.clientId ?? '00000000-0000-4000-8000-000000000000', ...wholePlan(d, ownPlanNotice(d)) });
+  // The clientId is never edited (and a create's is minted at save): check the plan with a fixed one
+  const res = TrainingPlanInput.safeParse({ clientId: CHECK_ID, ...wholePlan(d, ownPlanNotice(d)) });
   if (res.success) return [];
   return res.error.issues.map((issue) => {
     const path = issue.path;
