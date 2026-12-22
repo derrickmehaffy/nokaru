@@ -5,7 +5,7 @@
 import { PRESETS, SLOTS } from '@nokaru/shared';
 
 import type { LastWeight } from '../data';
-import { createDraft, slotVariants, toSessionInput, type GymDraft } from '../draft';
+import { addWorkingSet, createDraft, slotVariants, toggleSetDone, toSessionInput, variantOfSet, withCarriedVariant, type GymDraft } from '../draft';
 import type { SlotId } from '../library';
 import { catalogueSwapsFor, finishOn, restOptions, swapOptions, swapTo } from '../swap';
 
@@ -49,7 +49,10 @@ describe('finishOn', () => {
     expect(x).toMatchObject({ exercise: to, status: 'swap', weightText: '25' });
     const working = x.sets.filter((s) => !s.warmup);
     expect(working[0]).toMatchObject({ done: true, variant: 'db-bench', weight: 40 });
-    expect(working.slice(1).every((s) => s.variant === undefined && s.weight === undefined && !s.done)).toBe(true);
+    expect(working.slice(1).every((s) => s.variant === to && s.weight === undefined && !s.done)).toBe(true);
+    // Each set to do is done as the new lift (not the last done set's, the old one)
+    const firstLeft = x.sets.findIndex((s) => !s.warmup && !s.done);
+    expect(variantOfSet(x, firstLeft)).toBe(to);
     // Busy right now: the machine that got taken is busy
     expect(next.busy).toContain('db-bench');
     // The "Done as" chips offer the new lift
@@ -74,4 +77,22 @@ describe('finishOn', () => {
     expect(next.busy).not.toContain('db-bench');
     expect(next.exercises['chest-press'].weightText).toBe('40');
   });
+});
+
+it('an optional set added before the swap goes to the new lift too, and ticks as it (QA 2 on #1150)', () => {
+  // Week 1: one set, plus an optional one added before the machine got taken
+  const base = logged();
+  const added = { ...base, exercises: { ...base.exercises, 'chest-press': addWorkingSet(base.exercises['chest-press'], 10) } };
+  const to = restOptions(added, 'chest-press')[0]!.id;
+  const next = finishOn(added, 'chest-press', to, true, { [to]: last(25) });
+  let x = next.exercises['chest-press'];
+  const second = x.sets.map((s, i) => (!s.warmup && !s.done ? i : -1)).filter((i) => i >= 0).at(-1)!;
+  expect(variantOfSet(x, second)).toBe(to);
+  // Ticked as the screen does (the carried variant, then the tick): saved as the new lift
+  x = withCarriedVariant(x, second);
+  x = { ...x, sets: toggleSetDone(x.sets, second, T) };
+  const saved = toSessionInput({ ...next, exercises: { ...next.exercises, 'chest-press': x } }, T).sets.filter((s) => s.exerciseId === 'chest-press' && !s.warmup && s.done);
+  expect(saved.map((s) => s.swapId)).toEqual(['db-bench', to]);
+  expect(saved[0]!.weight).toBe(40);
+  expect(saved[1]!.weight).toBe(25);
 });

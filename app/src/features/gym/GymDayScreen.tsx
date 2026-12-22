@@ -4758,6 +4758,9 @@ function MachineCard({
         // Task COVER: "Warm-up" on the row, so it fits on one line beside the steppers; spoken in full.
         const shownName = s.warmup ? copy['lift.warmupSet.short'] : baseName;
         const optional = !s.warmup && s.setIndex > plan.requiredSets;
+        // A set done (or to be done) as another lift than the card's says that lift (#817, #992)
+        const setLift = s.warmup ? variantId : (variantOfSet(draft, i) ?? variantId);
+        const rowName = setLift !== variantId ? liftName(setLift) : name;
         // One row per set: name · − reps + · done. It wraps (never clips) when the text is large.
         return (
           <View
@@ -4806,8 +4809,8 @@ function MachineCard({
             <Stepper
               compact
               // The lift and the count, so each button says itself (deep dive, small gym items)
-              minusLabel={fmt('lift.reps.down.a11y', { machine: name, set: baseName, reps: s.reps })}
-              plusLabel={fmt('lift.reps.up.a11y', { machine: name, set: baseName, reps: s.reps })}
+              minusLabel={fmt('lift.reps.down.a11y', { machine: rowName, set: baseName, reps: s.reps })}
+              plusLabel={fmt('lift.reps.up.a11y', { machine: rowName, set: baseName, reps: s.reps })}
               onMinus={() => onStepReps(i, -1)}
               onPlus={() => onStepReps(i, 1)}
             >
@@ -4829,13 +4832,13 @@ function MachineCard({
               icon={s.done ? 'check_circle' : 'radio_button_unchecked'}
               iconFilled={s.done}
               label={s.done ? copy['lift.done'] : copy['lift.notDone']}
-              accessibilityLabel={`${name} ${setName}`}
+              accessibilityLabel={`${rowName} ${setName}`}
               accessibilityState={{ checked: s.done }}
               onPress={() => onToggle(i)}
             />
             {/* #950: how it felt, under the last ticked working set only; optional, never asked */}
             {onEffort && i === effortRowIndex ? (
-              <EffortChips testID={`effort-${e.id}-${i}`} setName={`${name} ${baseName}`} value={s.effort} onPick={(eff) => onEffort(i, eff)} />
+              <EffortChips testID={`effort-${e.id}-${i}`} setName={`${rowName} ${baseName}`} value={s.effort} onPick={(eff) => onEffort(i, eff)} />
             ) : null}
             {(() => {
               // Mixed variants: a set done as another of the slot's variants says which (owner feedback 2026-12-16)

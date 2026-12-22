@@ -172,8 +172,8 @@ export function restOptions(d: GymDraft, slot: SlotId): ExerciseInfo[] {
 /**
  * #992: the slot's remaining sets are done as `id`; its done sets stay exactly as they were. Each done
  * working set keeps the lift it was done as (its variant, pinned to the old exercise when it had none,
- * #817's per-set swapId) and its weight. The undone working sets drop their own variant and weight and
- * follow the new lift, whose weight is its own pre-fill (in the slot's unit; another unit's history
+ * #817's per-set swapId) and its weight. The undone working sets (an added optional one too) drop their
+ * own weight and are done as the new lift, said explicitly (their variant), following its weight, whose weight is its own pre-fill (in the slot's unit; another unit's history
  * leaves the weight as it was). Busy right now puts the old exercise on the busy list, as pickBusy does.
  * The slot still counts as one lift (its sets, "Set 2 of 3"); its "Done as" chips now include `id`.
  */
@@ -185,8 +185,10 @@ export function finishOn(d: GymDraft, slot: SlotId, id: string, busy: boolean, l
   const sets = cur.sets.map((s) => {
     if (s.warmup) return s;
     if (s.done) return { ...s, variant: s.variant ?? from, ...(typeof s.weight === 'number' ? {} : { weight: lifted, adjusted: true as const }) };
+    // Said explicitly: an undone set with no variant of its own follows the last done set's
+    // (variantOfSet), which is now the old lift (QA 2 on #1150)
     const { variant: _v, weight: _w, adjusted: _a, ...rest } = s;
-    return rest;
+    return { ...rest, variant: id };
   });
   const w = prefill(last, id, d.holdIncrease, cur.unit, planHintOpts(d, slot));
   const sameUnit = (w.unit ?? cur.unit) === cur.unit;
