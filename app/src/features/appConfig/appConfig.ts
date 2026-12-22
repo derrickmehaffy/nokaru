@@ -105,6 +105,8 @@ export const FLAGS = [
    * hides My foods and never sends `food` or `nutrients` (an older server refuses unknown keys).
    */
   'myFoods',
+  /** Package photos after a barcode miss (package-photos.md §1: `packagePhoto`, a literal true). */
+  'packagePhoto',
   /** Claude's past-session set edits are in "Recent changes by Claude" and undoable (mcp-past-sets.md §4: `pastSetChanges`, a literal true). */
   'pastSetChanges',
   /** Planned breaks (pauses.md §1: `pauses`, a literal true): only then the type syncs and the app offers breaks. */
@@ -279,6 +281,8 @@ export const serverHasExportStream = (): boolean => useAppConfig.getState().expo
 export const serverHasBreakWrites = (): boolean => useAppConfig.getState().breakWrites;
 /** Whether the server offers planned breaks (app-config `pauses: true`, #981), as last read. */
 export const serverHasPauses = (): boolean => useAppConfig.getState().pauses;
+/** Whether the server reads package photos (app-config `packagePhoto: true`), as last read. */
+export const serverHasPackagePhoto = (): boolean => useAppConfig.getState().packagePhoto;
 /** Whether plans carry per-week reps (app-config `planWeekReps: true`, plan-week-values.md §3), as last read. */
 export const serverHasPlanWeekReps = (): boolean => useAppConfig.getState().planWeekReps;
 /** Whether the server keeps day tags (app-config `dayTags: true`), as last read. */

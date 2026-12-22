@@ -4,10 +4,11 @@
  * which asks Open Food Facts and caches the answer. The phone never calls OFF. Offered only when
  * the server announces `barcodeLookup`.
  */
-import { Nutrients } from '@nokaru/shared';
+import { BarcodeMyFoodResult, Nutrients } from '@nokaru/shared';
 import { z } from 'zod';
 
 import { ApiError, apiFetch } from '@/api/client';
+import { serverHasPackagePhoto } from '@/features/appConfig/appConfig';
 
 import { isValidGtin } from './gtin';
 import { errorKind } from '@/features/meal/logSafe';
@@ -33,6 +34,8 @@ const Found = z.object({
 });
 const NotFound = z.object({ found: z.literal(false) });
 const Answer = z.object({ data: z.union([Found, NotFound]) }).or(z.union([Found, NotFound]));
+/** package-photos.md §3a: a hit among the user's own My foods, by its id only. */
+const Mine = z.object({ data: BarcodeMyFoodResult }).or(BarcodeMyFoodResult);
 
 /** The food as the result screen shows it: one serving basis, OFF's serving or 100 g. */
 export interface ScannedFood {
@@ -68,6 +71,8 @@ export interface PartialFood {
 
 export type LookupResult =
   | { kind: 'found'; food: ScannedFood }
+  /** The user's own My food with this barcode (package-photos.md §3a): opened from the synced copy. */
+  | { kind: 'mine'; documentId: string }
   | { kind: 'partial'; partial: PartialFood }
   | { kind: 'not_found' }
   | { kind: 'invalid' }
@@ -122,7 +127,12 @@ export function partialFoodOf(p: z.infer<typeof Found>, code: string): PartialFo
 export async function lookupBarcode(code: string, signal?: AbortSignal): Promise<LookupResult> {
   if (!isValidGtin(code)) return { kind: 'invalid' };
   try {
-    const raw = await apiFetch('/api/foods/barcode', { method: 'POST', body: JSON.stringify({ data: { code } }), signal, timeoutMs: 10_000 });
+    // With package photos the user's own foods are checked first (package-photos.md §3a); an older
+    // server's strict input would refuse the key, so it's sent only with the flag
+    const body = serverHasPackagePhoto() ? { code, myFoods: true } : { code };
+    const raw = await apiFetch('/api/foods/barcode', { method: 'POST', body: JSON.stringify({ data: body }), signal, timeoutMs: 10_000 });
+    const mine = Mine.safeParse(raw);
+    if (mine.success) return { kind: 'mine', documentId: ('data' in mine.data ? mine.data.data : mine.data).myFood.documentId };
     const parsed = Answer.safeParse(raw);
     if (!parsed.success) return { kind: 'unavailable' };
     const ans = 'data' in parsed.data ? parsed.data.data : parsed.data;

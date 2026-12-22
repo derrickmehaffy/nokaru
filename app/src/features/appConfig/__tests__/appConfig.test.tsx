@@ -26,7 +26,7 @@ import {
   serverHasClaudeFoodChanges, serverHasMaintenanceGoal, serverHasFoodProfileConnector, serverHasGoalConnector,
   FLAGS,
   NO_FLAGS,
-  serverHas, serverHasPauses, serverHasBreakWrites, serverHasExportStream, serverHasDayTags,
+  serverHas, serverHasPauses, serverHasBreakWrites, serverHasExportStream, serverHasDayTags, serverHasPackagePhoto,
   serverHasPreferences,
   serverHasVoiceControl,
   serverHasLiveCommands,
@@ -480,6 +480,31 @@ describe('refreshAppConfig', () => {
     }
     expect(loaded).toEqual([true, false, false, false]);
   });
+
+  it('packagePhoto only when the server says exactly true, and from the cache only when literally true (package-photos.md §1)', async () => {
+    answer = { status: 200, body: { minVersionCode: 10200, packagePhoto: true } };
+    await refreshAppConfig();
+    expect(serverHasPackagePhoto()).toBe(true);
+    expect(JSON.parse(Storage.getItemSync(APP_CONFIG_KEY) as string)).toMatchObject({ packagePhoto: true });
+    for (const v of [1, 'true', {}, null]) {
+      answer = { status: 200, body: { minVersionCode: 10200, packagePhoto: v } };
+      await refreshAppConfig({ force: true });
+      expect(serverHasPackagePhoto()).toBe(false);
+    }
+    const loaded: boolean[] = [];
+    for (const cached of [true, 'true', 1, undefined]) {
+      jest.isolateModules(() => {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- isolateModules needs a fresh require
+        const KV = (require('expo-sqlite/kv-store') as { default: typeof Storage }).default;
+        KV.setItemSync(APP_CONFIG_KEY, JSON.stringify({ minVersionCode: 10200, packagePhoto: cached, fetchedAt: NOW }));
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- isolateModules needs a fresh require
+        const mod = require('../appConfig') as typeof import('../appConfig');
+        loaded.push(mod.useAppConfig.getState().packagePhoto);
+      });
+    }
+    expect(loaded).toEqual([true, false, false, false]);
+  });
+
 
   it('dayTags only when the server says exactly true, and from the cache only when literally true (day-tags.md, P15)', async () => {
     answer = { status: 200, body: { minVersionCode: 10200, dayTags: true } };
