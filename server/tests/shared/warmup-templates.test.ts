@@ -1,7 +1,7 @@
 /** warmup-templates.md §1: the shared schema the app and the server both parse with. */
-import { EXERCISE_LIBRARY, MAX_WARMUP_TEMPLATES, WARMUP_TEMPLATE_SETS_MAX, WarmupTemplateInput } from '../../src/shared/gym';
+import { EXERCISE_LIBRARY, MAX_WARMUP_TEMPLATES, WARMUP_TEMPLATE_SETS_MAX, WarmupTemplateInput, exerciseLoad, isWarmupTemplateLift } from '../../src/shared/gym';
 
-const MAIN = (EXERCISE_LIBRARY.exercises as ReadonlyArray<{ id: string }>)[0].id;
+const MAIN = (EXERCISE_LIBRARY.exercises as ReadonlyArray<{ id: string }>).map((e) => e.id).find(isWarmupTemplateLift)!;
 const parse = (sets: unknown, over: Record<string, unknown> = {}) =>
   WarmupTemplateInput.safeParse({ clientId: '4b0c6f1e-2f4e-4d8a-9c3b-7a1e5d2f6c80', exerciseId: MAIN, sets, ...over });
 
@@ -28,6 +28,12 @@ describe('WarmupTemplateInput', () => {
     ['an extra key', [{ pct: 50, reps: 5, weight: 60 }]],
   ])('refuses %s', (_label, sets) => {
     expect(parse(sets).success).toBe(false);
+  });
+
+  it('takes external-load lifts only (QA 3 on #1183)', () => {
+    expect(exerciseLoad(MAIN)).toBe('external');
+    const ids = (EXERCISE_LIBRARY.catalog as ReadonlyArray<{ id: string }>).map((e) => e.id);
+    for (const id of ['assisted-pullup', ...ids.filter((i) => exerciseLoad(i) !== 'external')]) expect(parse([{ pct: 50, reps: 5 }], { exerciseId: id }).success).toBe(false);
   });
 
   it('refuses a lift outside isPlanLift, a prototype name, and an extra top-level key', () => {

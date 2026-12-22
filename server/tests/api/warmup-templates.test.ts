@@ -2,22 +2,28 @@
  * Saved warm-up templates per lift (docs/contracts/warmup-templates.md, #976): per-user, synced, one
  * live row per lift, 1–2 rising { pct, reps } sets, at most 200 live rows, strict, no connector.
  */
-import { EXERCISE_LIBRARY, MAX_WARMUP_TEMPLATES, isPlanLift } from '../../src/shared/gym';
+import { EXERCISE_LIBRARY, MAX_WARMUP_TEMPLATES, exerciseLoad, isWarmupTemplateLift } from '../../src/shared/gym';
 import { uuid } from '../helpers/fixtures';
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
 import { TEST_PASSWORD, as, createUser } from '../helpers/users';
 
 const PATH = '/api/warmup-templates';
 const UID = 'api::warmup-template.warmup-template';
-/** Plan lifts: the library's mains and swaps, then the catalogue (isPlanLift's closed set). */
+/** Template lifts: the library's mains and swaps, then the catalogue, external-load only. */
 const LIFTS = [
   ...new Set([
     ...(EXERCISE_LIBRARY.exercises as ReadonlyArray<{ id: string; swaps?: ReadonlyArray<{ id: string }> }>).flatMap((e) => [e.id, ...(e.swaps ?? []).map((w) => w.id)]),
     ...(EXERCISE_LIBRARY.catalog as ReadonlyArray<{ id: string }>).map((e) => e.id),
   ]),
-].filter(isPlanLift);
-const MAIN = (EXERCISE_LIBRARY.exercises as ReadonlyArray<{ id: string }>)[0].id;
-const CATALOG = (EXERCISE_LIBRARY.catalog as ReadonlyArray<{ id: string }>).map((e) => e.id).find((id) => id !== MAIN)!;
+].filter(isWarmupTemplateLift);
+const ALL = [
+  ...(EXERCISE_LIBRARY.exercises as ReadonlyArray<{ id: string; swaps?: ReadonlyArray<{ id: string }> }>).flatMap((e) => [e.id, ...(e.swaps ?? []).map((w) => w.id)]),
+  ...(EXERCISE_LIBRARY.catalog as ReadonlyArray<{ id: string }>).map((e) => e.id),
+];
+const MAIN = (EXERCISE_LIBRARY.exercises as ReadonlyArray<{ id: string }>).map((e) => e.id).find(isWarmupTemplateLift)!;
+const CATALOG = (EXERCISE_LIBRARY.catalog as ReadonlyArray<{ id: string }>).map((e) => e.id).find((id) => id !== MAIN && isWarmupTemplateLift(id))!;
+const BODYWEIGHT = ALL.find((id) => exerciseLoad(id) === 'bodyweight')!;
+const BAND = ALL.find((id) => exerciseLoad(id) === 'band')!;
 const RAMP = [
   { pct: 50, reps: 5 },
   { pct: 75, reps: 3 },
@@ -44,16 +50,18 @@ const fresh = async () => (await createUser({ role: 'Member' })) as User;
 const now = () => new Date().toISOString();
 
 /**
- * Live rows written straight to the table, past every middleware: there are fewer plan lifts than
- * the cap today (one live row per lift), so the cap tests fill the rest with placeholder ids.
+ * Live rows written straight to the table, past every middleware: there are fewer template lifts
+ * than the cap today (one live row per lift), so the cap tests fill the rest, each with its own
+ * placeholder id that needn't pass the lift rules, so the next real create meets the cap, not a 409.
  */
 const fill = async (u: User, n: number) => {
   const { id } = (await getStrapi().db.query('plugin::end-users.user').findOne({ where: { documentId: u.documentId }, select: ['id'] })) as { id: number };
   for (let i = 0; i < n; i++) await getStrapi().db.query(UID).create({ data: { owner: id, clientId: uuid(), exerciseId: `filler-${i}`, sets: RAMP } });
 };
 
-it('the library has two distinct plan lifts for these tests', () => {
-  expect(isPlanLift(MAIN) && isPlanLift(CATALOG)).toBe(true);
+it('the library has the lifts these tests need', () => {
+  expect([MAIN, CATALOG, BODYWEIGHT, BAND].every(Boolean)).toBe(true);
+  expect(exerciseLoad('assisted-pullup')).toBe('assisted');
   expect(LIFTS.length).toBeGreaterThan(12);
 });
 
@@ -110,6 +118,9 @@ describe('stored, pulled and tombstoned', () => {
 describe('refused (400), naming the field only', () => {
   it.each<[string, Record<string, unknown>, string]>([
     ['an id outside the plan lifts', { exerciseId: 'not-a-plan-lift' }, 'exerciseId'],
+    ['an assisted lift (QA 3 on #1183)', { exerciseId: 'assisted-pullup' }, 'exerciseId'],
+    ['a bodyweight lift', { exerciseId: BODYWEIGHT }, 'exerciseId'],
+    ['a band lift', { exerciseId: BAND }, 'exerciseId'],
     ['an empty sets', { sets: [] }, 'sets'],
     ['three sets', { sets: [{ pct: 40, reps: 5 }, { pct: 60, reps: 3 }, { pct: 80, reps: 1 }] }, 'sets'],
     ['no sets', { sets: undefined }, 'sets'],

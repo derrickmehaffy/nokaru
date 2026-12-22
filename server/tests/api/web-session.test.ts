@@ -10,7 +10,7 @@ import { isWebState } from '../../src/auth/web-session';
 import { installWebSessionGuard } from '../../src/auth/web-session-guard';
 import { ME_ROUTES_ALLOWED, sessionTokenCookies, WEB_COOKIE, WEB_CHALLENGE_COOKIE } from '../../src/middlewares/web-session';
 import { resolveServerOrigin } from '../../src/plugins/end-users/server/src/engine/better-auth/server-origin';
-import { EXERCISE_LIBRARY } from '../../src/shared/gym';
+import { EXERCISE_LIBRARY, isWarmupTemplateLift } from '../../src/shared/gym';
 import { TYPES } from '../helpers/fixtures';
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
 import { totpCode } from '../helpers/totp';
@@ -415,7 +415,7 @@ describe('app-only routes are refused for a web session (deny by default)', () =
 
   it('warm-up templates (Security on #1183): a web session creates, updates and pulls its own, under the origin and header rules', async () => {
     const { cookie } = await webUser();
-    const lift = (EXERCISE_LIBRARY.exercises as ReadonlyArray<{ id: string }>)[0].id;
+    const lift = (EXERCISE_LIBRARY.exercises as ReadonlyArray<{ id: string }>).map((e) => e.id).find(isWarmupTemplateLift)!;
     const data = { clientId: randomUUID(), exerciseId: lift, sets: [{ pct: 50, reps: 5 }] };
     const made = await web('post', '/api/warmup-templates', cookie).send({ data });
     expect(made.status).toBe(201);
@@ -425,7 +425,7 @@ describe('app-only routes are refused for a web session (deny by default)', () =
     expect(pulled.status).toBe(200);
     expect(pulled.body.data.map((t: { documentId: string; sets: unknown }) => [t.documentId, t.sets])).toEqual([[id, [{ pct: 60, reps: 3 }]]]);
     // The usual rules: no header, or another origin, is refused
-    const other = (EXERCISE_LIBRARY.catalog as ReadonlyArray<{ id: string }>).map((e) => e.id).find((e) => e !== lift)!;
+    const other = (EXERCISE_LIBRARY.catalog as ReadonlyArray<{ id: string }>).map((e) => e.id).find((e) => e !== lift && isWarmupTemplateLift(e))!;
     expect((await web('post', '/api/warmup-templates', cookie, { header: false }).send({ data: { ...data, clientId: randomUUID(), exerciseId: other } })).status).toBe(403);
     expect((await web('post', '/api/warmup-templates', cookie, { origin: 'https://elsewhere.example.test' }).send({ data: { ...data, clientId: randomUUID(), exerciseId: other } })).status).toBe(403);
   });

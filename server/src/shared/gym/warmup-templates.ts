@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { ClientId, DocumentId, IsoDateTime } from '../schemas';
+import { exerciseLoad } from './library';
 import { isPlanLift } from './plans';
 
 /**
@@ -36,14 +37,20 @@ export const WarmupSets = z
   });
 
 /**
- * §1: what a client sends, strict. `exerciseId` is a lift the plan builder takes (`isPlanLift`, a
- * closed set) and fixed at create (strip-owner drops it on update). Plain, so an update can take
+ * §1: a lift a template can hold: one the plan builder takes (`isPlanLift`, a closed set) and loaded
+ * with external weight. The app ramps by weight only for those (assisted lifts get no warm-up sets;
+ * bodyweight and band lifts the weightless "easy" one), so the server never stores what it can't apply.
+ */
+export const isWarmupTemplateLift = (id: unknown): id is string => isPlanLift(id) && exerciseLoad(id) === 'external';
+
+/**
+ * §1: what a client sends, strict. `exerciseId` is an {@link isWarmupTemplateLift} and fixed at create (strip-owner drops it on update). Plain, so an update can take
  * `.partial()`; one live row per lift and the cap are document/warmup-template-rules.ts.
  */
 export const WarmupTemplateInput = z
   .object({
     clientId: ClientId,
-    exerciseId: z.string().refine(isPlanLift, { message: 'A lift from the Nokaru library' }),
+    exerciseId: z.string().refine(isWarmupTemplateLift, { message: 'A weighted lift from the Nokaru library' }),
     sets: WarmupSets,
   })
   .strict();
