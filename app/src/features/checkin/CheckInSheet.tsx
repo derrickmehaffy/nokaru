@@ -411,6 +411,11 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
     </Buttons>
   );
 
+  // While the goal sheet is open the check-in steps back: it stops being the modal view (that hid the
+  // goal sheet from screen readers) and is hidden from them, so TalkBack stays in the goal sheet
+  const behindGoal = restarting
+    ? { importantForAccessibility: 'no-hide-descendants' as const, accessibilityElementsHidden: true }
+    : { accessibilityViewIsModal: true };
   // Drawn last, over the sheet; "Not now" keeps steady and the offer open
   const goalSheet = restarting ? (
     <GoalSheet
@@ -429,7 +434,7 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
   if (wide) {
     return (
       <View testID="checkin" style={[styles.scrim, styles.wideScrim, { paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24 }]}>
-        <View testID="checkin-sheet" accessibilityViewIsModal style={[styles.dialog, { backgroundColor: t.surface }]}>
+        <View testID="checkin-sheet" {...behindGoal} style={[styles.dialog, { backgroundColor: t.surface }]}>
           {header}
           <ScrollView testID="checkin-scroll" contentContainerStyle={styles.wideContent}>
             {safety}
@@ -457,7 +462,7 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
   }
   return (
     <View testID="checkin" style={[styles.scrim, { paddingTop: insets.top + 20 }]}>
-      <View testID="checkin-sheet" accessibilityViewIsModal style={[styles.sheet, { backgroundColor: t.surface }]}>
+      <View testID="checkin-sheet" {...behindGoal} style={[styles.sheet, { backgroundColor: t.surface }]}>
         <View style={[styles.grabber, { backgroundColor: t.border }]} />
         {header}
         <ScrollView testID="checkin-scroll" contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 20 }]}>
