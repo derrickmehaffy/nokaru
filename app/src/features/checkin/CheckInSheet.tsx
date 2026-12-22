@@ -35,6 +35,8 @@ import { headline, sectionLabel } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
 import { useIsWide } from '@/ui/layout';
 import { DoctorCard, FastCard, LowIntakeCard } from './cards/SafetyCard';
+import { GoalSheet, useCurrentWeightKg } from '@/features/profile/GoalSheet';
+import { weightText } from '@/features/profile/logic';
 import { HeroCard, StatsCard } from './cards/HeroStats';
 import { SleepCard } from './cards/SleepCard';
 import { BodyLine } from './cards/BodyLine';
@@ -150,11 +152,19 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
     if (!fastAccepted) return;
     void change('fast', { calorieTarget: fastAccepted.from }, undoAnswer(week));
   };
-  const acceptOffer = (o: GoalOfferOption) => {
+  // "Go back to losing weight" asks for the goal weight first, as Settings › Profile does (QA 2 on
+  // #1066, PM 2026-12-21): steady's goal weight is the current weight, a deficit with nothing to lose
+  const [restarting, setRestarting] = useState<GoalOfferOption | null>(null);
+  const currentKg = useCurrentWeightKg(db, profile.startWeightKg);
+  const acceptOffer = (o: GoalOfferOption, goalKg?: number) => {
     if (!decision.offer) return;
+    if (o.kind === 'restartLoss' && goalKg === undefined) {
+      setRestarting(o);
+      return;
+    }
     const adj: OfferedAdjustment = { key: decision.offer.key, option: o, options: decision.offer.options };
     const steps = o.kind === 'increaseSteps' ? { action: 'offer' as const, from: profile.stepsTarget ?? 0, to: o.newStepsTarget, undone: false } : undefined;
-    void change('offer', offerPatch(o, profile), offerAnswer(week, adj, 'accepted', steps));
+    void change('offer', offerPatch(o, profile, goalKg), offerAnswer(week, adj, 'accepted', steps));
   };
   const declineOffer = (o: GoalOfferOption) => {
     if (!decision.offer) return;
@@ -401,6 +411,21 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
     </Buttons>
   );
 
+  // Drawn last, over the sheet; "Not now" keeps steady and the offer open
+  const goalSheet = restarting ? (
+    <GoalSheet
+      units={profile.units}
+      kg={profile.goalWeightKg}
+      busy={busy}
+      toLose={{ belowKg: currentKg, now: weightText(currentKg, profile.units, showBoth) }}
+      onSave={(kg) => {
+        setRestarting(null);
+        acceptOffer(restarting, kg);
+      }}
+      onDismiss={() => setRestarting(null)}
+    />
+  ) : null;
+
   if (wide) {
     return (
       <View testID="checkin" style={[styles.scrim, styles.wideScrim, { paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24 }]}>
@@ -426,6 +451,7 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
             {footer}
           </ScrollView>
         </View>
+        {goalSheet}
       </View>
     );
   }
@@ -448,6 +474,7 @@ function Sheet({ db, week, onClose }: { db: Db; week: CheckInWeekModel; onClose:
           {footer}
         </ScrollView>
       </View>
+      {goalSheet}
     </View>
   );
 }

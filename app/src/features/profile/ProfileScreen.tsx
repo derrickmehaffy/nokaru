@@ -19,14 +19,15 @@ import { FORMULA_BASES, FORMULA_BASIS_COPY } from '@/setup/formulaBasis';
 import { FieldError, OptionRow } from '@/setup/ui';
 import type { ProfilePatch } from '@/state/profilePatch';
 import { useProfile } from '@/state/profile';
-import { cmToFtIn, HEIGHT_CM, kgToWeightText } from '@/state/setupDraft';
+import { cmToFtIn, HEIGHT_CM } from '@/state/setupDraft';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, caption, title as titleStyle } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
 
 import { PROFILE_COPY as C } from './copy';
-import { basisChange, goalSwitchPatch, heightSpoken, heightText, parseGoal, parseHeight, steadyCentreKg, weightText, joinNote } from './logic';
+import { GoalSheet } from './GoalSheet';
+import { basisChange, goalSwitchPatch, heightSpoken, heightText, parseHeight, steadyCentreKg, weightText, joinNote } from './logic';
 import { useUnitPrefs } from '@/units/display';
 import { weightSpoken } from '@/units/weight';
 
@@ -230,44 +231,6 @@ function HeightSheet({ units, cm, busy, onSave, onDismiss }: { units: Units; cm:
       <FieldError message={value === null ? C.heightError(range) : null} />
       <Button title={C.save} busy={busy} disabled={value === null} onPress={() => value !== null && onSave(value)} />
       <Button variant="plain" title={C.cancel} disabled={busy} onPress={onDismiss} />
-    </Sheet>
-  );
-}
-
-/**
- * The goal weight. With `toLose` it is the switch from steady to losing (QA 2 on #1066): it asks for
- * a goal below the current weight, as steady's goal weight is the current weight itself.
- */
-function GoalSheet({
-  units,
-  kg,
-  busy,
-  toLose,
-  onSave,
-  onDismiss,
-}: {
-  units: Units;
-  kg: number;
-  busy: boolean;
-  toLose?: { belowKg: number; now: string };
-  onSave: (kg: number) => void;
-  onDismiss: () => void;
-}) {
-  const { t } = useTheme();
-  const [text, setText] = useState(kgToWeightText(kg, units));
-  const parsed = parseGoal(text, units);
-  const notBelow = toLose != null && parsed !== null && parsed >= toLose.belowKg;
-  const value = notBelow ? null : parsed;
-  return (
-    <Sheet onDismiss={() => (busy ? undefined : onDismiss())}>
-      <Text accessibilityRole="header" style={[titleStyle, { color: t.text }]}>
-        {toLose ? C.toLoseTitle : C.goalTitle}
-      </Text>
-      {toLose ? <Text style={[body, { color: t.text }]}>{C.toLoseMessage}</Text> : null}
-      <Field label={units === 'imperial' ? 'Pounds' : 'Kilograms'} testID="profile-goal-input" value={text} onChangeText={setText} keyboardType="decimal-pad" maxLength={6} />
-      <FieldError message={parsed === null ? C.goalError : notBelow ? C.toLoseBelow(toLose.now) : null} />
-      <Button title={toLose ? C.toLoseConfirm : C.save} busy={busy} disabled={value === null} onPress={() => value !== null && onSave(value)} />
-      <Button variant="plain" title={toLose ? C.keepAsIs : C.cancel} disabled={busy} onPress={onDismiss} />
     </Sheet>
   );
 }

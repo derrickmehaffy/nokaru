@@ -639,6 +639,41 @@ describe('the adaptive offer', () => {
     expect(on?.edHeld).toBe(true);
   });
 
+  it('steady: "Go back to losing weight" asks for a goal below the current weight first; Not now keeps steady (QA 2 on #1066)', async () => {
+    useAppConfig.setState({ maintenanceGoal: true });
+    // A trend near 71.7 kg, 3 kg and more above a 68 kg centre: the restart option is offered
+    useProfile.setState({ profile: { ...SAM, goal: 'maintain', maintainWeightKg: 68, goalWeightKg: 68 } });
+    seedWeeks({ kgPerWeek: 0.1 });
+    try {
+      await openSheet();
+      const pick = async () => {
+        const card = within(screen.getByTestId('card-offer'));
+        await fireEvent.press(card.getByRole('radio', { name: /^Go back to losing weight/ }));
+        await fireEvent.press(card.getByRole('button', { name: 'Accept' }));
+      };
+      await pick();
+      expect(await screen.findByText('Aim to lose weight?')).toBeOnTheScreen();
+      expect(profilePuts()).toHaveLength(0);
+      await fireEvent.press(screen.getAllByRole('button', { name: 'Not now' }).at(-1)!);
+      expect(screen.queryByText('Aim to lose weight?')).toBeNull();
+      expect(profilePuts()).toHaveLength(0);
+      expect(thisWeek()?.adjustmentResponse ?? null).toBeNull();
+      // Again: a goal at or above the current weight is refused, one below it goes out with the goal
+      await pick();
+      await screen.findByText('Aim to lose weight?');
+      await fireEvent.changeText(screen.getByTestId('profile-goal-input'), '75');
+      expect(screen.getByText(/Enter a goal below your current weight/)).toBeOnTheScreen();
+      await fireEvent.press(screen.getAllByText('Lose weight').at(-1)!);
+      expect(profilePuts()).toHaveLength(0);
+      await fireEvent.changeText(screen.getByTestId('profile-goal-input'), '60');
+      await fireEvent.press(screen.getAllByText('Lose weight').at(-1)!);
+      await waitFor(() => expect(profilePuts()).toHaveLength(1));
+      expect((profilePuts()[0].body as { data: Record<string, unknown> }).data).toMatchObject({ goal: 'lose', goalWeightKg: 60 });
+    } finally {
+      useAppConfig.setState({ maintenanceGoal: false });
+    }
+  });
+
   it('a planned break in the last 3 weeks offers nothing and says so calmly (pauses.md §3a, #981)', async () => {
     seedWeeks({ kgPerWeek: 0.1 });
     db.insert(pauses).values({ clientId: uuid(), updatedAt: NOW_ISO, fromDate: day(15), toDate: day(17) }).run();
