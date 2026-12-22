@@ -54,13 +54,18 @@ Shared schemas: `WarmupSet`, `WarmupTemplateInput`, `WarmupTemplate`.
   update to it).
 - **At most 200 live rows** per user (`MAX_WARMUP_TEMPLATES`). The next create, or a revive, is
   **400** with `error.details.code` `too_many_warmup_templates`. Tombstoned rows don't count, and
-  tombstones always work.
+  tombstones always work. With one live row per lift and 135 plan lifts today, the cap can't be
+  reached yet: it's a guard for a growing catalogue, and its tests fill rows straight into the table.
 - **Both checks and the write are one step under the owner's lock** (`owner-lock.ts`), as for kept
   lifts, so parallel creates can't pass the checks together. A row whose owner can't be found is
   refused (fail closed). Tests on SQLite and Postgres:
   - two parallel creates for one lift give one 201 and one 409;
   - parallel creates at 199 live rows leave exactly 200.
+  The middleware is kept lifts', made a factory both types use (`lift-row-rules.ts`), so the two
+  can't drift apart.
 - **Per user, not per gym or per plan.** One template per lift, wherever the lift is done.
+- **The web session** may use the route like every per-user type (owner-scoped, under its origin
+  and header rules); `warmup-templates` is in its family list.
 - **Weights stay on the phone.** The server stores percentages and reps only. It never turns a `pct`
   into a weight: rounding to the gym's plates, and the empty bar ([`plan-week-values.md`](plan-week-values.md)
   §2), are the app's, as for today's warm-ups.
