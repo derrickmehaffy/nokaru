@@ -162,9 +162,9 @@ describe('which lifts: the library\'s warm-up lifts, plus the first lift actuall
 
   it('#1125: an assisted lift never gets a warm-up, even as the first lift (its weight is help: a lighter warm-up would be harder)', () => {
     // The assisted pull-up started first, 40 lb of help: no rows at 20 or 30 lb of help
-    let d = startNow(fresh(), 'lat-pulldown' as SlotId);
-    d = patch(d, 'lat-pulldown' as SlotId, (x) => ({ ...x, exercise: 'assisted-pullup', status: 'swap', weightText: '40' }));
-    d = auto(d);
+    // Swapped before Start now (Start now holds the exercise it was chosen on: a later swap ends it)
+    let d = patch(fresh(), 'lat-pulldown' as SlotId, (x) => ({ ...x, exercise: 'assisted-pullup', status: 'swap', weightText: '40' }));
+    d = auto(startNow(d, 'lat-pulldown' as SlotId));
     expect(firstLiftSlot(d)).toBe('lat-pulldown');
     expect(warmRows(d, 'lat-pulldown' as SlotId)).toHaveLength(0);
   });
