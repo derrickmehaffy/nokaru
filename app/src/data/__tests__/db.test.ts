@@ -54,6 +54,7 @@ describe('local database', () => {
         'sync_state',
         'training_plans',
         'user_recipes',
+        'warmup_templates',
         'water_entries',
         'weight_entries',
         'workout_sessions',

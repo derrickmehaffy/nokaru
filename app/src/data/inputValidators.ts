@@ -57,6 +57,8 @@ import {
   bodyIssues,
   sessionRepeatIssues,
   KeptLiftInput,
+  WarmupSets,
+  WarmupTemplateInput,
 } from '@nokaru/shared';
 import { z } from 'zod';
 
@@ -181,6 +183,13 @@ const KeptLiftCreate = KeptLiftInput.strict().refine((v) => Date.parse(v.addedAt
   path: ['addedAt'],
 });
 const KeptLiftUpdate = z.object({}).strict();
+/**
+ * Saved warm-ups (warmup-templates.md §1, #976): the shared WarmupTemplateInput (an external-load plan
+ * lift, 1–2 rising sets of `{ pct, reps }`), strict. An update replaces `sets` whole and nothing else
+ * (`exerciseId` is fixed at create).
+ */
+const WarmupTemplateCreate = WarmupTemplateInput.strict();
+const WarmupTemplateUpdate = z.object({ sets: WarmupSets }).strict();
 
 /**
  * Training plans (training-plans.md §2, §7, §7a). This phone starts a plan from a template, unedited,
@@ -243,6 +252,7 @@ export const INPUT_SCHEMAS: Record<PushEntity, { create: z.ZodType; update: z.Zo
   sleep_nights: { create: SleepNightCreate, update: SleepNightUpdate },
   body_measurements: { create: BodyCreate, update: BodyUpdate },
   kept_lifts: { create: KeptLiftCreate, update: KeptLiftUpdate },
+  warmup_templates: { create: WarmupTemplateCreate, update: WarmupTemplateUpdate },
   training_plans: { create: TrainingPlanCreate, update: TrainingPlanUpdate },
   day_tags: { create: DayTagCreate, update: DayTagUpdate },
   pauses: { create: PauseCreate, update: PauseUpdate },

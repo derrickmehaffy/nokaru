@@ -16,7 +16,7 @@
  * in-flight request (AbortSignal), waits for every running pass to settle, and holds
  * new passes off until the tables have been touched.
  */
-import { serverHasAmountQuestions, serverHasBarcodeLookup, serverHasGpsDistance, serverHasGymPlates, serverHasMyFoods, serverHasReceiptPhoto, serverHasBodyMeasurements, serverHasLiftLibrary, serverHasGymRepeats, serverHasLiftImport, serverHasMcpRecipes, serverHasRecipeSource, serverHasSessionEffort, serverHasSetsPrecondition, serverHasSetupNotes, serverHasSleepNights, serverHasTrainingPlans, serverHasUserRecipes, serverHasPauses, serverHasDayTags, serverHasSupersets, serverHasEasedSets, serverHasPlanWeekReps } from '@/features/appConfig/appConfig';
+import { serverHasAmountQuestions, serverHasBarcodeLookup, serverHasGpsDistance, serverHasGymPlates, serverHasMyFoods, serverHasReceiptPhoto, serverHasBodyMeasurements, serverHasLiftLibrary, serverHasGymRepeats, serverHasLiftImport, serverHasMcpRecipes, serverHasRecipeSource, serverHasSessionEffort, serverHasSetsPrecondition, serverHasSetupNotes, serverHasSleepNights, serverHasTrainingPlans, serverHasUserRecipes, serverHasPauses, serverHasDayTags, serverHasSupersets, serverHasEasedSets, serverHasPlanWeekReps, serverHasWarmupTemplates } from '@/features/appConfig/appConfig';
 import { AHEAD_OF_SERVER, NOT_ON_SERVER_STATUSES } from './ahead';
 import { and, eq, getTableColumns, isNull, ne } from 'drizzle-orm';
 
@@ -77,6 +77,7 @@ export const ENTITY_PATHS: Record<EntityName, string> = {
   training_plans: 'training-plans',
   pauses: 'pauses',
   day_tags: 'day-tags',
+  warmup_templates: 'warmup-templates',
 };
 /**
  * Gyms before sessions: a session's gymId names a gym, so the gym is here when it lands.
@@ -100,6 +101,7 @@ export const PULL_ENTITIES: readonly EntityName[] = [
   'training_plans',
   'pauses',
   'day_tags',
+  'warmup_templates',
   'check_ins',
 ];
 /**
@@ -123,6 +125,7 @@ export { AHEAD_OF_SERVER } from './ahead';
  *  - `training_plans`: app-config `trainingPlans` (training-plans.md §7).
  *  - `pauses`: app-config `pauses` (pauses.md §1, #981).
  *  - `day_tags`: app-config `dayTags` (day-tags.md, P15).
+ *  - `warmup_templates`: app-config `warmupTemplates` (warmup-templates.md §3, #976).
  */
 const ENTITY_FLAGS: Partial<Record<EntityName, () => boolean>> = {
   user_recipes: serverHasUserRecipes,
@@ -132,6 +135,7 @@ const ENTITY_FLAGS: Partial<Record<EntityName, () => boolean>> = {
   training_plans: serverHasTrainingPlans,
   pauses: serverHasPauses,
   day_tags: serverHasDayTags,
+  warmup_templates: serverHasWarmupTemplates,
 };
 /** The server doesn't announce this entity: no request for it now. */
 export const entityOff = (entity: EntityName): boolean => {
@@ -556,6 +560,8 @@ const NATURAL_KEY: Partial<Record<EntityName, KeyColumn | readonly KeyColumn[]>>
   kept_lifts: 'exerciseId',
   // One live row per day and tag (day-tags.md §1): a 409 already_exists is adopted
   day_tags: ['localDate', 'tag'],
+  // One live row per lift (warmup-templates.md §2): a 409 already_exists is adopted
+  warmup_templates: 'exerciseId',
 };
 
 type Row = Record<string, unknown>;
