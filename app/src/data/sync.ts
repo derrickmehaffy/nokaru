@@ -16,7 +16,7 @@
  * in-flight request (AbortSignal), waits for every running pass to settle, and holds
  * new passes off until the tables have been touched.
  */
-import { serverHasAmountQuestions, serverHasBarcodeLookup, serverHasGpsDistance, serverHasGymPlates, serverHasMyFoods, serverHasReceiptPhoto, serverHasBodyMeasurements, serverHasLiftLibrary, serverHasGymRepeats, serverHasLiftImport, serverHasMcpRecipes, serverHasRecipeSource, serverHasSessionEffort, serverHasSetsPrecondition, serverHasSleepNights, serverHasTrainingPlans, serverHasUserRecipes, serverHasPauses, serverHasDayTags } from '@/features/appConfig/appConfig';
+import { serverHasAmountQuestions, serverHasBarcodeLookup, serverHasGpsDistance, serverHasGymPlates, serverHasMyFoods, serverHasReceiptPhoto, serverHasBodyMeasurements, serverHasLiftLibrary, serverHasGymRepeats, serverHasLiftImport, serverHasMcpRecipes, serverHasRecipeSource, serverHasSessionEffort, serverHasSetsPrecondition, serverHasSetupNotes, serverHasSleepNights, serverHasTrainingPlans, serverHasUserRecipes, serverHasPauses, serverHasDayTags } from '@/features/appConfig/appConfig';
 import { AHEAD_OF_SERVER, NOT_ON_SERVER_STATUSES } from './ahead';
 import { and, eq, getTableColumns, isNull, ne } from 'drizzle-orm';
 
@@ -179,6 +179,7 @@ export const ENTITY_FIELDS: Record<EntityName, readonly string[]> = Object.fromE
  * value (pickColumns takes only the keys a row has). Turning a flag on changes `fields[]`, so the
  * next pull reads every row again (resetCursorIfFieldsChanged).
  *  - gym `plates`: app-config `gymPlates` (gym.md "Plates").
+ *  - gym `setupNotes`: app-config `setupNotes` (gym.md "Setup notes").
  *  - meal `photoKind`: app-config `receiptPhoto` (photo.md, "Receipt photos"). Accepted (QA 1): a
  *    receipt meal saved with the flag on but sent after it went off (a server switch or downgrade
  *    in between) is created without `photoKind`: kept as a photo meal, only the mark is lost.
@@ -188,7 +189,7 @@ export const ENTITY_FIELDS: Record<EntityName, readonly string[]> = Object.fromE
  *    without it, and a later flag-on doesn't re-send it (the server then shows a plain session).
  */
 const FLAGGED_FIELDS: Partial<Record<EntityName, Readonly<Record<string, () => boolean>>>> = {
-  gyms: { plates: serverHasGymPlates },
+  gyms: { plates: serverHasGymPlates, setupNotes: serverHasSetupNotes },
   meal_entries: { photoKind: serverHasReceiptPhoto },
   // Not local columns: the server keeps them through edits that omit them (foods-barcode.md §4)
   my_foods: { barcode: serverHasBarcodeLookup, dataSource: serverHasBarcodeLookup },

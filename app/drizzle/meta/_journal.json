@@ -243,8 +243,15 @@
     {
       "idx": 34,
       "version": "6",
-      "when": 1797907922375,
-      "tag": "0034_imported_from",
+      "when": 1797907835698,
+      "tag": "0034_gym_setup_notes",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "6",
+      "when": 1797909838995,
+      "tag": "0035_imported_from",
       "breakpoints": true
     }
   ]

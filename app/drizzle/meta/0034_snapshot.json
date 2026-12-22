@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "f39648c6-6262-4797-8242-378e3d5d8610",
+  "id": "5f3b6e07-0c0f-4625-97bf-8aefba8d3a5f",
   "prevId": "1808ffa8-8d3d-43eb-abe5-71f82fdf5aaf",
   "tables": {
     "day_offs": {
@@ -856,13 +856,6 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
-        },
-        "importedFrom": {
-          "name": "importedFrom",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
         }
       },
       "indexes": {
@@ -1113,6 +1106,13 @@
         },
         "plates": {
           "name": "plates",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "setupNotes": {
+          "name": "setupNotes",
           "type": "text",
           "primaryKey": false,
           "notNull": false,
