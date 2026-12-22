@@ -13,7 +13,7 @@ import { AREAS, LIVE_COMMAND, LIVE_SESSION, LIVE_UIDS, NOT_IN_LEGACY, effectiveA
 import { LIVE_MAX_PENDING, liveWriters, purgeLive } from '../../src/lib/mcp-live';
 import { CONSENT_GYM_WORDING_VERSION } from '../../src/plugins/end-users-mcp/server/lib/copy';
 import { hashToken, type AccessGrant } from '../../src/plugins/end-users-mcp/server/services/tokens';
-import { BOTH, HOST, MCP, WRITE_ALL, issueGrant, q, seedUser, type McpUser } from '../helpers/mcp';
+import { BOTH, HOST, MCP, WRITE_ALL, callTool, issueGrant, okOf, q, seedUser, type McpUser } from '../helpers/mcp';
 import { getStrapi, pgSchema, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
 import { as } from '../helpers/users';
 
@@ -548,8 +548,9 @@ describe('the tools (§5, §6, §8)', () => {
     expect(harder.status).toBe('needs_confirmation');
     expect(harder.say).toBe('25 pounds of help, not 40? Tell me to log it, or say the right amount of help.');
 
-    // set_next_weight says help too
-    const changed = await said(g.raw, 'set_next_weight', { clientId: randomUUID(), weight: 35 });
+    // set_next_weight says help too (a voice-control tool: the main connector serves it, not the gym one)
+    const main = await issueGrant(u, { ...WRITE_ALL, gym: 'write' }, BOTH);
+    const changed = okOf(await callTool(main.raw, 'set_next_weight', { clientId: randomUUID(), weight: 35 })) as { status: string; say: string };
     expect(changed.status).toBe('saved');
     expect(changed.say).toContain('now has 35 pounds of help for the sets left');
   });
