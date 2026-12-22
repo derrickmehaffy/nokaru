@@ -130,7 +130,8 @@ describe('the copy', () => {
     expect(healthCopy['health.gymWrite.why']).toMatch(/started and ended, nothing else/);
     expect(healthCopy['health.gymWrite.why']).toMatch(/Apps you allow in Health Connect can see it/);
     expect(healthCopy['health.gymWrite.why']).toMatch(/you start on this phone after turning this on/);
-    expect(healthCopy['health.connect.write']).toMatch(/unless you turn on Save gym sessions/);
+    // Names every write switch (QA 2 on #1085)
+    expect(healthCopy['health.connect.write']).toMatch(/unless you turn on Save gym sessions, Save weigh-ins or Save water/);
   });
 
   it('the Connect screen carries the write line under the privacy line', () => {

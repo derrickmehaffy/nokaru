@@ -60,7 +60,7 @@ export const healthCopy = {
   'health.waterWrite.revoked': 'Adding water was turned off in Health Connect, so this is off. Ones already added stay there.',
   'health.gymWrite.revoked': 'Adding workouts was turned off in Health Connect, so this is off. Sessions already added stay there.',
   // Connect: Nokaru writes only with the setting above on
-  'health.connect.write': 'Nokaru adds nothing to Health Connect unless you turn on Save gym sessions in Settings › Health Connect.',
+  'health.connect.write': 'Nokaru adds nothing to Health Connect unless you turn on Save gym sessions, Save weigh-ins or Save water in Settings › Health Connect.',
   // Connect (Setup3-cover, Settings)
   // deck (kept: this phase reads steps only)
   'health.connect.title': 'Bring in your steps',
