@@ -1,7 +1,8 @@
 /**
- * Custom training plans on the phone (docs/contracts/training-plans.md): the web builds and edits
- * them; the phone reads them, runs the active one from the next Start, and switches which one is
- * active. The plan library (planLibrary.ts) starts one from a template, unedited; nothing edits one.
+ * Custom training plans on the phone (docs/contracts/training-plans.md): the web and the phone's
+ * editor (planEditor.ts, §7a) build and edit them; the phone runs the active one from the next Start
+ * and switches which one is active. The plan library (planLibrary.ts) starts one from a template,
+ * unedited.
  *
  * - Only while the server announces `trainingPlans` (§7). Off, there is no active plan: the built-in
  *   plan runs exactly as before.
