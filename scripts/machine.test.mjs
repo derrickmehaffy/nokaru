@@ -174,6 +174,23 @@ describe('nokaru_heavy_lock', () => {
     assert.doesNotMatch(r.stderr, /maybe held through/);
   });
 
+  it('reads /proc/locks: a FLOCK line on the lock\'s inode from a reaped pid names it as exited, not the fallback (QA 3 on #1134)', () => {
+    const lock = lockPath();
+    writeFileSync(lock, '');
+    const script = lockedScript(lock, 'echo "ran"');
+    // A pid that has exited and been reaped, on a synthetic /proc/locks line for this lock's inode
+    const reaped = spawnSync('true').pid;
+    const locks = join(base, 'proc-locks-synthetic');
+    writeFileSync(locks, `1: FLOCK  ADVISORY  WRITE 99999 00:3f:1 0 EOF\n2: FLOCK  ADVISORY  WRITE ${reaped} 08:30:${statSync(lock).ino} 0 EOF\n`);
+    const r = spawnSync('bash', ['-c', `exec 9>${JSON.stringify(lock)}; bash -c 'flock 9'; bash ${JSON.stringify(script)}`], {
+      encoding: 'utf8', timeout: 20_000, env: { ...process.env, NOKARU_HEAVY_LOCK_WAIT: '1', NOKARU_PROC_LOCKS: locks },
+    });
+    assert.equal(r.status, 75, r.stderr);
+    assert.match(r.stderr, new RegExp(`held through pid ${reaped}, which has exited: a descriptor it left open holds the lock`));
+    // The parse found it, so the descriptor fallback stays quiet; the other inode's line isn't named
+    assert.doesNotMatch(r.stderr, /inherited from its caller|which ran this|maybe held|pid 99999/);
+  });
+
   it('says it gave up only when it was told to wait a limited time', () => {
     const lock = lockPath();
     const script = lockedScript(lock, 'exit 75');
