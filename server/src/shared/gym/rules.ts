@@ -183,6 +183,8 @@ export interface ProgressionHintInput {
   repRange?: RepRange;
   previousRange?: RepRange;
   lighterPct?: number;
+  /** plan-week-values.md §2 (#1155): the lighter week's floor, see {@link progressionHintFor}. */
+  floor?: number;
   [extra: string]: unknown;
 }
 /**
@@ -205,6 +207,7 @@ export function progressionHintFor({
   repRange = DEFAULT_REP_RANGE,
   previousRange,
   lighterPct,
+  floor,
 }: {
   lastSessionSets: LoggedSet[] | null;
   increment: { value: number; unit: WeightUnit };
@@ -224,6 +227,12 @@ export function progressionHintFor({
    * add. Absent: today's hint, unchanged.
    */
   lighterPct?: number;
+  /**
+   * plan-week-values.md §2 (#1155): the lowest weight a lighter week may reach, in `increment.unit`
+   * (`emptyBarWeight`: the empty bar for a barbell lift). The drop never goes below it, and at or
+   * below it there's no drop. Absent or 0: no floor but the §2 one.
+   */
+  floor?: number;
   [extra: string]: unknown;
 }): ProgressionHint | LighterHint {
   if (lighterPct !== undefined) {
@@ -232,8 +241,10 @@ export function progressionHintFor({
     if (!('nextWeight' in base) || load !== 'external') return base;
     const lighter = lighterWeight(base.nextWeight, lighterPct, round1(increment.value));
     const W = base.type === 'addWeight' && lastSessionSets ? round1(base.nextWeight - increment.value) : base.nextWeight;
-    if (lighter === null) return { type: 'hold', nextWeight: W, unit: increment.unit, targetReps: repRange.max, copyKey: 'hint.holdWeight' };
-    return { type: 'lighter', nextWeight: lighter, unit: increment.unit, targetReps: repRange.max, copyKey: 'hint.lighter' };
+    // §2 (#1155): never below the empty bar; at or below it, no drop (sets only)
+    const bar = floor !== undefined && floor > 0 ? floor : 0;
+    if (lighter === null || base.nextWeight <= bar) return { type: 'hold', nextWeight: W, unit: increment.unit, targetReps: repRange.max, copyKey: 'hint.holdWeight' };
+    return { type: 'lighter', nextWeight: Math.max(lighter, bar), unit: increment.unit, targetReps: repRange.max, copyKey: 'hint.lighter' };
   }
   const { min, max } = repRange;
   // §2a: at a block change (a lower top), the last full session is judged against its own range

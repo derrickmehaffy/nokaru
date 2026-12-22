@@ -39,6 +39,7 @@ import { pbCopy, personalBests, strengthSessions } from './personalBest';
 import { sessionById } from './reviewData';
 import { nextTimeLines, strengthRows, type NextTimeLine } from './reviewNextTime';
 import { setSessionEffort } from './sessionEffort';
+import { HurtCard } from './HurtCard';
 import { SessionEdit } from './SessionEdit';
 import { SessionMusclesCard } from './SessionMuscles';
 import { StaleEditCard } from './StaleEditCard';
@@ -142,6 +143,9 @@ export function SessionReview({ db, clientId, onDone }: { db: Db; clientId: stri
 
         {/* Under the summary, so it's on the cover screen right after Finish without a scroll; no sheet */}
         {effortOn ? <EffortCard db={db} clientId={clientId} effort={row.effort} /> : null}
+
+        {/* #994: a finished lift session's "Did anything hurt?" (health data; never logged) */}
+        {finished && !r.walkOnly ? <HurtCard db={db} clientId={clientId} hurt={row.somethingHurt ?? null} /> : null}
 
         {/* The muscles this session trained (P5): nothing for a session without done working sets */}
         <SessionMusclesCard sets={row.sets} />

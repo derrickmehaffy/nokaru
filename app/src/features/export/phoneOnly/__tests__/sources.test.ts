@@ -22,6 +22,7 @@ describe('settings.json (an allowlist)', () => {
       'checkin.sleepBedtime',
       'checkin.stepsAuto',
       'gym.musicButtons',
+      'gym.numberPad',
       'gym.onePage',
       'gym.tickVibrate',
       'gym.warmupSets',
