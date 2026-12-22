@@ -76,7 +76,7 @@ it('pull asks for it (a local column, no flag)', () => {
 });
 
 it('the module and the review card never log', () => {
-  for (const f of ['../sessionHurt.ts', '../SessionReview.tsx']) {
+  for (const f of ['../sessionHurt.ts', '../HurtCard.tsx', '../SessionReview.tsx']) {
     expect(readFileSync(join(__dirname, f), 'utf8')).not.toMatch(/console\.|logger\.|Sentry|captureException/);
   }
 });

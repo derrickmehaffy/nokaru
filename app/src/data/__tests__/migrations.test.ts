@@ -350,7 +350,7 @@ describe('migrations (append-only)', () => {
     expect(before).toHaveLength(2);
     h.upgrade();
     expect(h.db.all(sql`select * from workout_sessions order by clientId`)).toEqual(
-      before.map((r) => ({ ...r, repeatOf: null, routineId: null, routineName: null, setsRev: null, planId: null, planDay: null, planRevision: null, planWeekNo: null, supersets: null, importedFrom: null })),
+      before.map((r) => ({ ...r, repeatOf: null, routineId: null, routineName: null, setsRev: null, planId: null, planDay: null, planRevision: null, planWeekNo: null, supersets: null, importedFrom: null, somethingHurt: null })),
     );
   });
 
