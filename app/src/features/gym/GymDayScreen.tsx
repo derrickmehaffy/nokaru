@@ -198,7 +198,7 @@ import { sessionById } from './reviewData';
 import { templateFromWarmups, warmupRestSeconds, warmupSpoken, warmupValueText } from './warmup';
 import { changePref } from '@/features/preferences/prefs';
 import { useWarmupMode } from './warmupSetting';
-import { canSaveWarmupTemplate, removeWarmupTemplate, saveWarmupTemplate, TooManyWarmupTemplates, useWarmupTemplates } from './warmupTemplates';
+import { canSaveWarmupTemplate, removeWarmupTemplate, saveWarmupTemplate, TooManyWarmupTemplates, warmupTemplatesMap } from './warmupTemplates';
 import { MusicRow } from './MusicRow';
 import { useMusicButtons } from './musicButtons';
 import { setTickHaptic } from './haptics';
@@ -1024,8 +1024,12 @@ function GymDay({
   // comes and goes) and the session's first lift, after every edit (syncWarmups returns the same
   // draft when nothing changes, so this settles at once).
   const warmMode = useWarmupMode();
-  // Saved warm-ups per lift (#976): a lift's rows follow its template until the lift begins
-  const warmupTemplates = useWarmupTemplates(db);
+  // Saved warm-ups per lift (#976): a lift's rows follow its template until the lift begins. Read at
+  // open and after a save or removal here (a template saved elsewhere applies from the next session)
+  const templatesOn = useAppConfig((c) => c.warmupTemplates);
+  const [templatesRead, rereadTemplates] = useState(0);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- templatesRead is the re-read signal
+  const warmupTemplates = useMemo(() => warmupTemplatesMap(db), [db, templatesOn, templatesRead]);
   useEffect(() => {
     if (saved) return;
     const next = syncWarmups(draftRef.current, { mode: warmMode, platesOf: platesSetupOf, templateOf: (id) => warmupTemplates.get(id)?.sets });
@@ -2468,6 +2472,7 @@ function GymDay({
                       closeWarmupMenu();
                       try {
                         saveWarmupTemplate(db, id, sets);
+                        rereadTemplates((n) => n + 1);
                         say(fmt('warmups.template.saved', { lift: name }));
                       } catch (e) {
                         say(copy[e instanceof TooManyWarmupTemplates ? 'warmups.template.full' : 'warmups.template.failed']);
@@ -2483,7 +2488,10 @@ function GymDay({
                     hint={fmt('warmups.template.standard.hint', { lift: name })}
                     onPress={() => {
                       closeWarmupMenu();
-                      if (removeWarmupTemplate(db, id)) say(fmt('warmups.template.removed', { lift: name }));
+                      if (removeWarmupTemplate(db, id)) {
+                        rereadTemplates((n) => n + 1);
+                        say(fmt('warmups.template.removed', { lift: name }));
+                      }
                     }}
                   />
                 ) : null}

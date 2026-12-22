@@ -108,7 +108,18 @@ export function removeWarmupTemplate(db: Db, exerciseId: string): boolean {
   return true;
 }
 
-/** Every usable template by lift, re-read whenever the table (or the flag) changes: the gym day's view. */
+/** Every usable template by lift, now (empty without `warmupTemplates`): the gym day reads it at open and after its own save or removal. */
+export function warmupTemplatesMap(db: Db): ReadonlyMap<string, WarmupTemplate> {
+  const out = new Map<string, WarmupTemplate>();
+  if (!serverHasWarmupTemplates()) return out;
+  for (const row of liveRows(db)) {
+    const t = templateOf(row);
+    if (t) out.set(t.exerciseId, t);
+  }
+  return out;
+}
+
+/** Every usable template by lift, re-read whenever the table (or the flag) changes. */
 export function useWarmupTemplates(db: Db): ReadonlyMap<string, WarmupTemplate> {
   const on = useAppConfig((c) => c.warmupTemplates);
   return useLive(
