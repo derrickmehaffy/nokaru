@@ -260,6 +260,13 @@
       "when": 1797917028482,
       "tag": "0036_imported_from",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "6",
+      "when": 1797920393496,
+      "tag": "0037_plan_lighter_load",
+      "breakpoints": true
     }
   ]
 }

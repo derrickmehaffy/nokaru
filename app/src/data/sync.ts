@@ -16,7 +16,7 @@
  * in-flight request (AbortSignal), waits for every running pass to settle, and holds
  * new passes off until the tables have been touched.
  */
-import { serverHasAmountQuestions, serverHasBarcodeLookup, serverHasGpsDistance, serverHasGymPlates, serverHasMyFoods, serverHasReceiptPhoto, serverHasBodyMeasurements, serverHasLiftLibrary, serverHasGymRepeats, serverHasLiftImport, serverHasMcpRecipes, serverHasRecipeSource, serverHasSessionEffort, serverHasSetsPrecondition, serverHasSetupNotes, serverHasSleepNights, serverHasTrainingPlans, serverHasUserRecipes, serverHasPauses, serverHasDayTags, serverHasSupersets, serverHasEasedSets } from '@/features/appConfig/appConfig';
+import { serverHasAmountQuestions, serverHasBarcodeLookup, serverHasGpsDistance, serverHasGymPlates, serverHasMyFoods, serverHasReceiptPhoto, serverHasBodyMeasurements, serverHasLiftLibrary, serverHasGymRepeats, serverHasLiftImport, serverHasMcpRecipes, serverHasRecipeSource, serverHasSessionEffort, serverHasSetsPrecondition, serverHasSetupNotes, serverHasSleepNights, serverHasTrainingPlans, serverHasUserRecipes, serverHasPauses, serverHasDayTags, serverHasSupersets, serverHasEasedSets, serverHasPlanWeekReps } from '@/features/appConfig/appConfig';
 import { AHEAD_OF_SERVER, NOT_ON_SERVER_STATUSES } from './ahead';
 import { and, eq, getTableColumns, isNull, ne } from 'drizzle-orm';
 
@@ -215,6 +215,8 @@ const FLAGGED_FIELDS: Partial<Record<EntityName, Readonly<Record<string, () => b
   activity_sessions: { distanceSource: serverHasGpsDistance, effort: serverHasSessionEffort },
   // Source: where a recipe came from (recipe-import.md §1). Off, a recipe keeps its Source on this phone only.
   // addedBy: Claude added it (mcp-recipes.md §4); a server without the tools refuses the key in fields[]
+  // The plan's lighter-week load (plan-week-values.md §3): an older server's schema strips it silently
+  training_plans: { lighterLoadPct: serverHasPlanWeekReps },
   user_recipes: { source: serverHasRecipeSource, addedBy: () => serverHasUserRecipes() && serverHasMcpRecipes() },
 };
 const flaggedOff = (entity: EntityName, key: string): boolean => {

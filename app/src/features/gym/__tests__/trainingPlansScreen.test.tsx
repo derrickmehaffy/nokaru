@@ -104,6 +104,7 @@ const plan = (clientId: string, extra: Partial<TrainingPlanRow> = {}): TrainingP
   weekdays: null,
   lighterWeeks: [4],
   weekSets: [{ fromWeek: 2, setsDelta: 1 }],
+  lighterLoadPct: null,
   active: false,
   revision: 1,
   ...extra,
