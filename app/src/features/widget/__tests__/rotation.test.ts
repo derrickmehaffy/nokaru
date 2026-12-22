@@ -102,12 +102,13 @@ describe('the widget follows the auth status', () => {
     expect(mockUpdate).not.toHaveBeenCalled();
     listener!('member');
     expect(mockUpdate).not.toHaveBeenCalled(); // already ready
+    // Each change redraws both widgets: quick log and left today (#1022)
     listener!('needsSetup');
     expect(readWidgetMode()).toBe('signedOut');
-    expect(mockUpdate).toHaveBeenCalledTimes(1);
+    expect(mockUpdate).toHaveBeenCalledTimes(2);
     listener!('member');
     expect(readWidgetMode()).toBe('ready');
-    expect(mockUpdate).toHaveBeenCalledTimes(2);
+    expect(mockUpdate).toHaveBeenCalledTimes(4);
     unsubscribe();
     expect(off).toHaveBeenCalled();
   });

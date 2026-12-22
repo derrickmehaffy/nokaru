@@ -207,6 +207,11 @@ import { changedByVoice, undoVoiceSkips } from './live/apply';
 import { useLiveVoice } from './live/useLiveVoice';
 import { labelSlop, MenuItem, SET_LABEL_MIN, SetName, VoiceGlyph } from './SetRowParts';
 import { ReadinessFlow, ReadinessGate } from './ReadinessGate';
+import { EffortChips, SetTagToggles } from './EffortChips';
+import { effortRow, withSetEffort, withSetTag, type SetEffort } from './setEffort';
+import { useRateSets } from './rateSets';
+import { saveSetupNote, setupNoteFor } from '@/features/gyms/setupNotes';
+import { SetupNoteLine, SetupNoteSheet } from './SetupNote';
 
 const TICK_MS = 250;
 
@@ -980,8 +985,16 @@ function GymDay({
   const pickerGyms = useMemo(() => (pickerOpen ? listGyms(db) : []), [db, pickerOpen]);
   // Plate math (1.5): only when the server stores plates (app-config `gymPlates`) and the gym has them.
   const gymPlatesOn = useAppConfig((s) => s.gymPlates);
+  // #950: rate each set: the server stores it and the user turned on "Rate each set"
+  const rateSets = useRateSets();
+  const effortOn = useAppConfig((s) => s.setEffort) && rateSets;
   const gymPlates = useMemo(() => (gymPlatesOn ? gymPlatesOf(gym) : null), [gymPlatesOn, gym]);
   const [platesFor, setPlatesFor] = useState<SlotId | null>(null);
+  // A lift's setup at this gym (gym.md "Setup notes"): only while the server stores them, with a gym
+  const setupNotesOn = useAppConfig((s) => s.setupNotes);
+  const [noteFor, setNoteFor] = useState<{ variant: string; machine: string } | null>(null);
+  const setupNoteOf = (variant: string, machine: string) =>
+    setupNotesOn && gym ? { note: setupNoteFor(gym, variant), onPress: () => setNoteFor({ variant, machine }) } : undefined;
   const platesButton = useRef<ComponentRef<typeof View>>(null);
   const platesSetupOf = (slot: SlotId) => {
     const x = draft.exercises[slot];
@@ -1962,6 +1975,8 @@ function GymDay({
         cardWidth={wide ? width - 2 * PANE_PAD - PANE_GAP - listWidth - 24 : Math.min(width, 720) - 32 - 24}
         onBusyLater={() => laterAndMove(cardEx.slot)}
         onOpenPlates={platesSetupOf(cardEx.slot) ? () => setPlatesFor(cardEx.slot) : undefined}
+        onEffort={effortOn ? (row, eff) => patchExercise(cardEx.slot, (x) => ({ ...x, sets: withSetEffort(x.sets, row, eff) })) : undefined}
+        setupNote={cardVariant ? setupNoteOf(cardVariant, slotName(draft, cardEx.slot)) : undefined}
         basis={weightBasisText(weightBasisOf(draft.exercises[cardEx.slot].exercise ?? cardEx.id, gymPlatesOf(gym)))}
         basisShort={weightBasisCardText(weightBasisOf(draft.exercises[cardEx.slot].exercise ?? cardEx.id, gymPlatesOf(gym)))}
         platesRef={platesButton}
@@ -2039,6 +2054,7 @@ function GymDay({
         key={openAdded.id}
         testID={wide ? `pane-machine-${openAdded.id}` : undefined}
         lift={openAddedEx}
+        setupNote={setupNoteOf(openAdded.id, openAddedEx.name)}
         basis={weightBasisText(weightBasisOf(openAdded.id, gymPlatesOf(gym)))}
         basisShort={weightBasisCardText(weightBasisOf(openAdded.id, gymPlatesOf(gym)))}
         badge={addedBadge(openAdded)}
@@ -2265,7 +2281,16 @@ function GymDay({
         }
         onClose={() => setSetFor(null)}
         returnFocusRef={setButton}
-      />
+      >
+        {/* #950: the set's tags, only with the feature on */}
+        {effortOn ? (
+          <SetTagToggles
+            testID="set-tags"
+            value={setSlot.sets[setIdx]?.tag}
+            onPick={(tag) => patchExercise(setFor.slot, (x) => ({ ...x, sets: withSetTag(x.sets, setIdx, tag) }))}
+          />
+        ) : null}
+      </SetWeightSheet>
     ) : null;
 
   // The warm-up row's menu: per warm-up, "Make it a working set" and "Remove this warm-up" (one tap,
@@ -2893,6 +2918,22 @@ function GymDay({
           onLater={() => swapLater(swapFor)}
           returnFocusRef={moreButton}
           plates={gymPlatesOf(gym)}
+        />
+      ) : null}
+      {noteFor && gym ? (
+        <SetupNoteSheet
+          machine={noteFor.machine}
+          note={setupNoteFor(gym, noteFor.variant)}
+          onSave={(text) => {
+            try {
+              saveSetupNote(db, gym, noteFor.variant, text);
+              bumpGymEdits((n) => n + 1);
+              return true;
+            } catch {
+              return false;
+            }
+          }}
+          onClose={() => setNoteFor(null)}
         />
       ) : null}
       {platesFor && platesSetupOf(platesFor) ? (
@@ -4113,6 +4154,8 @@ function MachineCard({
   onBusyLater,
   cardWidth,
   onOpenPlates,
+  onEffort,
+  setupNote,
   platesRef,
   warmupWeights,
   onAdjustWarmup,
@@ -4177,6 +4220,10 @@ function MachineCard({
   warmupRef?: RefObject<ComponentRef<typeof View> | null>;
   /** Plate math applies (app-config `gymPlates`, the gym's `plates`, a plate-loaded machine): "Plates" beside the weight label. */
   onOpenPlates?: () => void;
+  /** #950: rate a ticked working set (Easy · OK · Hard), only with the feature on. Absent: no chips. */
+  onEffort?: (row: number, effort: SetEffort) => void;
+  /** The lift's setup note at this gym (app-config `setupNotes` and a gym): its line, or "Add setup note". Absent: none. */
+  setupNote?: { note: string | null; onPress: () => void };
   /** The Plates button, for the screen reader's focus to come back to. */
   platesRef?: RefObject<ComponentRef<typeof View> | null>;
   /** The card's inner width (the cover's column, or the right pane): whether the name fits beside Busy and ⋯. */
@@ -4280,6 +4327,8 @@ function MachineCard({
   // lines beside them (about 12 dp a character at 22 sp; Busy, ⋯ and the gaps take about 170 dp),
   // so a long name is cut only past two full-width lines (QA/PM).
   const titleOwnLine = stacked || name.length * 12 > 2 * (cardWidth - 170);
+  // #950: the chips go under the lift's last ticked working set (setEffort.ts effortRow)
+  const effortRowIndex = onEffort ? effortRow(draft.sets) : -1;
   const title = (
     <Text
       ref={titleRef}
@@ -4424,6 +4473,7 @@ function MachineCard({
       </View>
       {titleOwnLine ? title : null}
       {swap ? <Muted testID={`swapped-${e.id}`}>{instead}</Muted> : null}
+      {setupNote ? <SetupNoteLine testID={`setup-note-${e.id}`} machine={name} note={setupNote.note} onPress={setupNote.onPress} /> : null}
       {badge ? <Muted testID={`badge-${e.id}`}>{badge}</Muted> : null}
       <Muted>{target}</Muted>
       {/* A barbell lift never done before: start with the empty bar (lift library §3.2, copy deck), read first (QA 1 on #789) */}
@@ -4698,6 +4748,10 @@ function MachineCard({
               accessibilityState={{ checked: s.done }}
               onPress={() => onToggle(i)}
             />
+            {/* #950: how it felt, under the last ticked working set only; optional, never asked */}
+            {onEffort && i === effortRowIndex ? (
+              <EffortChips testID={`effort-${e.id}-${i}`} setName={`${name} ${baseName}`} value={s.effort} onPick={(eff) => onEffort(i, eff)} />
+            ) : null}
             {(() => {
               // Mixed variants: a set done as another of the slot's variants says which (owner feedback 2026-12-16)
               if (s.warmup || !variants || variants.length < 2 || !variantOf) return null;

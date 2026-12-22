@@ -24,6 +24,7 @@ import { gyms } from '@/features/gyms/schema';
 import { useGymChoice } from '@/state/gymChoice';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { DRAFT_KEY, loadDraft, saveDraft } from '../draft';
+import { setRateSets } from '../rateSets';
 import { GymDayScreen, PLATES_HIT_SLOP } from '../GymDayScreen';
 import { TRIP_KEY } from '../gymToday';
 import type { GymPlates } from '../plates';
@@ -415,5 +416,73 @@ describe('the weight basis', () => {
     await openGymDay();
     expect(textOf(screen.getByTestId('weight-basis-leg-press'))).toBe('stack');
     expect(screen.getByTestId('weight-label-leg-press').props.accessibilityLabel).toBe('Weight · pounds, stack');
+  });
+});
+
+describe('#950: rate each set, while the server stores it (app-config setEffort)', () => {
+  afterEach(() => setRateSets(false));
+
+  it('Easy · OK · Hard under the last ticked working set, optional; a tap rates it, again clears it', async () => {
+    useAppConfig.setState({ setEffort: true });
+    setRateSets(true);
+    await openGymDay();
+    expect(screen.queryByTestId(/^effort-leg-press-/)).toBeNull();
+    const firstWorking = loadDraft()!.exercises['leg-press'].sets.findIndex((s) => !s.warmup);
+    await fireEvent.press(screen.getByTestId(`toggle-leg-press-${firstWorking}`));
+    const group = screen.getByTestId(`effort-leg-press-${firstWorking}`);
+    expect(group.props.accessibilityLabel).toMatch(/^How Leg press Set 1 felt$/);
+    await fireEvent.press(screen.getByTestId(`effort-leg-press-${firstWorking}-hard`));
+    expect(loadDraft()!.exercises['leg-press'].sets[firstWorking]!.effort).toBe('hard');
+    expect(screen.getByTestId(`effort-leg-press-${firstWorking}-hard`).props.accessibilityState).toEqual({ checked: true });
+    await fireEvent.press(screen.getByTestId(`effort-leg-press-${firstWorking}-hard`));
+    expect(loadDraft()!.exercises['leg-press'].sets[firstWorking]).not.toHaveProperty('effort');
+  });
+
+  it('no chips while the server does not store them, or with "Rate each set" off', async () => {
+    useAppConfig.setState({ setEffort: true });
+    setRateSets(false);
+    await openGymDay();
+    const row = loadDraft()!.exercises['leg-press'].sets.findIndex((s) => !s.warmup);
+    await fireEvent.press(screen.getByTestId(`toggle-leg-press-${row}`));
+    expect(screen.queryByTestId(`effort-leg-press-${row}`)).toBeNull();
+  });
+
+  it('no chips while the server does not store them', async () => {
+    useAppConfig.setState({ setEffort: false });
+    setRateSets(true);
+    await openGymDay();
+    const firstWorking = loadDraft()!.exercises['leg-press'].sets.findIndex((s) => !s.warmup);
+    await fireEvent.press(screen.getByTestId(`toggle-leg-press-${firstWorking}`));
+    expect(screen.queryByTestId(`effort-leg-press-${firstWorking}`)).toBeNull();
+  });
+});
+
+describe('a lift\'s setup note at this gym (gym.md "Setup notes", Research 38 item 3)', () => {
+  it('"Add setup note" under the lift → the sheet → the note shows, said as "Setup at this gym", and is kept on the gym', async () => {
+    useAppConfig.setState({ setupNotes: true });
+    await openGymDay();
+    const add = screen.getByTestId('setup-note-leg-press');
+    expect(add.props.accessibilityLabel).toBe('Add a setup note for Leg press at this gym');
+    await fireEvent.press(add);
+    expect(screen.getByTestId('setup-note-field')).toBeOnTheScreen();
+    await fireEvent.changeText(screen.getByTestId('setup-note-field'), '  Seat 4 · pin 7 ');
+    await fireEvent.press(screen.getByTestId('setup-note-save'));
+    expect(screen.queryByTestId('setup-note-field')).toBeNull();
+    const line = screen.getByTestId('setup-note-leg-press');
+    expect(textOf(line)).toBe('Seat 4 · pin 7');
+    expect(line.props.accessibilityLabel).toBe('Setup at this gym: Seat 4 · pin 7. Tap to change.');
+    expect(db.select().from(gyms).where(eq(gyms.clientId, gymId)).get()?.setupNotes).toEqual({ 'leg-press': 'Seat 4 · pin 7' });
+
+    // Clear: back to the link, and the gym keeps none
+    await fireEvent.press(line);
+    await fireEvent.press(screen.getByTestId('setup-note-clear'));
+    expect(textOf(screen.getByTestId('setup-note-leg-press'))).toBe('Add setup note');
+    expect(db.select().from(gyms).where(eq(gyms.clientId, gymId)).get()?.setupNotes ?? null).toBeNull();
+  });
+
+  it('no line while the server does not store them', async () => {
+    useAppConfig.setState({ setupNotes: false });
+    await openGymDay();
+    expect(screen.queryByTestId('setup-note-leg-press')).toBeNull();
   });
 });

@@ -34,6 +34,8 @@ describe('the fallback: the app palette', () => {
       expect(contrast(r.text, r.surface)).toBeGreaterThanOrEqual(AA_TEXT);
       expect(contrast(r.accent, r.surface2)).toBeGreaterThanOrEqual(AA_NON_TEXT);
       expect(meetsAA(r)).toBe(true);
+      // The left-today widget's small label on its frame (#1022)
+      expect(contrast(p.muted, p.surface)).toBeGreaterThanOrEqual(AA_TEXT);
     }
   });
 });
@@ -43,8 +45,11 @@ describe('the wallpaper colours', () => {
     const p = widgetPalettesFrom(BLUE);
     expect(rolesOf(p.light)).toEqual(BLUE.light);
     expect(rolesOf(p.dark)).toEqual(BLUE.dark);
-    // The rest of the palette is the app's
+    // The rest of the palette is the app's, but for muted: the left-today widget's small label is
+    // the system's text, AA-checked on the frame, never the app's grey on a wallpaper colour (#1022)
     expect(p.light.bg).toBe(tokens.light.bg);
+    expect(p.light.muted).toBe(BLUE.light.text);
+    expect(contrast(p.dark.muted, p.dark.surface)).toBeGreaterThanOrEqual(AA_TEXT);
   });
 
   it('a theme that misses AA keeps the app palette, on its own: the other still follows', () => {

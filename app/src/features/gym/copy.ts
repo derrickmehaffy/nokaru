@@ -198,6 +198,17 @@ export const copy = {
   'card.upNext': 'Up next',
   'card.public.rest': 'Gym session · resting',
   'card.public': 'Gym session',
+  // A lift's setup at this gym (gym.md "Setup notes", Research 38 item 3)
+  'setupNote.add': 'Add setup note',
+  'setupNote.add.a11y': 'Add a setup note for {machine} at this gym',
+  'setupNote.line.a11y': 'Setup at this gym: {note}. Tap to change.',
+  'setupNote.sheet.title': '{machine} setup',
+  'setupNote.sheet.intro': 'One line for this gym: seat, pins, handles.',
+  'setupNote.sheet.field': 'Setup note for {machine}',
+  'setupNote.sheet.placeholder': 'Seat 4 · pin 7',
+  'setupNote.save': 'Save',
+  'setupNote.clear': 'Clear',
+  'setupNote.error': 'Couldn’t save the note. Try again.',
   'lift.row.later': '{machine} · later',
   'lift.row.a11y': '{machine}, {status}. Tap to open.',
   // added (not in the deck): done or partial with no weight to show (bodyweight, band, or none typed).
@@ -266,6 +277,9 @@ export const copy = {
   'hint.holdWeight': 'Next time: same weight, aim for {reps} on every set',
   // #950 (Server's shared rule; App 1 owns the words): the last working set felt hard or went to failure
   'hint.holdHard': 'Same weight: last set felt hard',
+  // #950: the synced preference's switch (Settings › Gym)
+  'settings.rateSets': 'Rate each set',
+  'settings.rateSets.sub': 'After a set, tap Easy, OK or Hard. A hard last set keeps the same weight next time.',
   'hint.backOff': 'Next time: back to {prevWeight}. Build up again from there.',
   'hint.none': 'Next time: same weight, see how it feels',
   // Progression by load (shared #75; copy deck "By load"). Assisted: the weight is help.

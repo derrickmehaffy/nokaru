@@ -1690,6 +1690,8 @@ const PREFERENCE_VALUES = {
   tickVibrate: z.boolean(),
   musicButtons: z.boolean(),
   checkInLine: z.boolean(),
+  /** #950: "Rate each set", the optional effort per set and set tags (gym.md "Set effort and tags"). */
+  rateSets: z.boolean(),
 };
 export const PREFERENCE_KEYS = Object.keys(PREFERENCE_VALUES) as Array<keyof typeof PREFERENCE_VALUES>;
 /**
@@ -1703,6 +1705,7 @@ export const Preferences = z.strictObject({
   tickVibrate: PREFERENCE_VALUES.tickVibrate.optional(),
   musicButtons: PREFERENCE_VALUES.musicButtons.optional(),
   checkInLine: PREFERENCE_VALUES.checkInLine.optional(),
+  rateSets: PREFERENCE_VALUES.rateSets.optional(),
 });
 export type Preferences = z.infer<typeof Preferences>;
 /** A PATCH's `preferences`: the same keys, each also `null` (clears it back to not set). */
@@ -1713,6 +1716,7 @@ export const PreferencesPatch = z.strictObject({
   tickVibrate: PREFERENCE_VALUES.tickVibrate.nullable().optional(),
   musicButtons: PREFERENCE_VALUES.musicButtons.nullable().optional(),
   checkInLine: PREFERENCE_VALUES.checkInLine.nullable().optional(),
+  rateSets: PREFERENCE_VALUES.rateSets.nullable().optional(),
 });
 /** preferences.md §2: when the server last wrote each key (server-set, read-only). */
 export const PreferencesUpdatedAt = z.record(z.string(), IsoDateTime);
@@ -1730,6 +1734,7 @@ export const PreferencesAnswer = z.looseObject({
   tickVibrate: PREFERENCE_VALUES.tickVibrate.optional().catch(undefined),
   musicButtons: PREFERENCE_VALUES.musicButtons.optional().catch(undefined),
   checkInLine: PREFERENCE_VALUES.checkInLine.optional().catch(undefined),
+  rateSets: PREFERENCE_VALUES.rateSets.optional().catch(undefined),
 });
 /** The answer's per-key times, as leniently: any string under any key. */
 export const PreferencesUpdatedAtAnswer = z.record(z.string(), z.string());

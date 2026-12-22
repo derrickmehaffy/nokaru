@@ -5,6 +5,7 @@ import { sleepNights } from '@/features/health/sleep/schema';
 import { bodyMeasurements } from '@/features/progress/body/schema';
 import { keptLifts } from '@/features/gym/keptLiftsSchema';
 import { trainingPlans } from '@/features/gym/trainingPlansSchema';
+import { dayTags } from '@/features/daytags/schema';
 import { pauses } from '@/features/pauses/schema';
 import * as fc from 'fast-check';
 
@@ -632,6 +633,7 @@ describe('pull', () => {
       body_measurements: bodyMeasurements,
       kept_lifts: keptLifts,
       training_plans: trainingPlans,
+      day_tags: dayTags,
       pauses,
     };
     expect(Object.keys(ENTITY_FIELDS).sort()).toEqual(Object.keys(tables).sort());
