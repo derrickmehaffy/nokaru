@@ -39,6 +39,8 @@ export interface WarmupPlan {
   /** In the lift's unit, snapped down (see snapWarmup). */
   weight: number;
   reps: number;
+  /** A saved warm-up's share of the working weight (#976), 20–95; absent: the step's default. */
+  pct?: number;
 }
 
 /** The rest after a warm-up of `step` is ticked, in seconds. */
@@ -110,10 +112,56 @@ export function warmupPlan(working: number, unit: WeightUnit, setup?: PlateSetup
   return plan;
 }
 
-/** A warm-up's suggested weight for `step` (warm-up 2's even when the ramp doesn't apply), never below `floor`. */
-export function suggestedWarmupWeight(step: WarmupStep, working: number, unit: WeightUnit, setup?: PlateSetup | null, floor = 0): number {
+/**
+ * A warm-up's suggested weight for `step` (warm-up 2's even when the ramp doesn't apply), never below
+ * `floor`. `pct`: a saved warm-up's share for this row (#976), in place of the step's default.
+ */
+export function suggestedWarmupWeight(step: WarmupStep, working: number, unit: WeightUnit, setup?: PlateSetup | null, floor = 0, pct?: number): number {
   if (!(working > 0)) return 0;
-  return floored(snapWarmup(working * (step === 2 ? WARMUP_2_PCT : WARMUP_1_PCT), unit, setup), working, floor);
+  const share = pct !== undefined ? pct / 100 : step === 2 ? WARMUP_2_PCT : WARMUP_1_PCT;
+  return floored(snapWarmup(working * share, unit, setup), working, floor);
+}
+
+/**
+ * The warm-ups from a lift's saved warm-up (#976, warmup-templates.md): its sets in order as warm-up
+ * 1 and 2, each its share of the working weight with today's snapping (snapWarmup: the grid or the
+ * plates, never below `floor`, the empty bar or a known sled). A set that lands at or above the
+ * working weight, or not above the one before it once snapped, is left out (it would be no warm-up).
+ * No working weight yet (0): the sets with no weight, by their reps.
+ */
+export function templatePlan(working: number, unit: WeightUnit, sets: readonly { pct: number; reps: number }[], setup?: PlateSetup | null, floor = 0): WarmupPlan[] {
+  const w = Number.isFinite(working) && working > 0 ? working : 0;
+  const plan: WarmupPlan[] = [];
+  for (const s of sets.slice(0, 2)) {
+    // The rows kept are warm-up 1, then 2, whichever of the saved sets they are
+    const step: WarmupStep = plan.length === 0 ? 1 : 2;
+    if (w === 0) {
+      plan.push({ step, weight: 0, reps: s.reps, pct: s.pct });
+      continue;
+    }
+    const weight = floored(snapWarmup((w * s.pct) / 100, unit, setup), w, floor);
+    const before = plan.at(-1);
+    if (weight >= w || (before && weight <= before.weight)) continue;
+    plan.push({ step, weight, reps: s.reps, pct: s.pct });
+  }
+  return plan;
+}
+
+/**
+ * A lift's warm-up rows as a template to save (#976): each row's share of the working weight, to the
+ * nearest 5 % and within 20–95, with its reps (1–20). Rows that don't rise above the one before are
+ * left out. Null when there's no working weight or no row to save.
+ */
+export function templateFromWarmups(rows: readonly { weight: number; reps: number }[], working: number): { pct: number; reps: number }[] | null {
+  if (!(working > 0)) return null;
+  const out: { pct: number; reps: number }[] = [];
+  for (const r of rows.slice(0, 2)) {
+    const pct = Math.min(95, Math.max(20, Math.round((r.weight / working) * 20) * 5));
+    const reps = Math.min(20, Math.max(1, Math.round(r.reps)));
+    if (out.length > 0 && pct <= out[out.length - 1]!.pct) continue;
+    out.push({ pct, reps });
+  }
+  return out.length > 0 ? out : null;
 }
 
 /** A warm-up's numbers on its target: "45 × 8", or "8 reps" with no weight. */

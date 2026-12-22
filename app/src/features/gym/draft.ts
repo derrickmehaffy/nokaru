@@ -76,6 +76,11 @@ export interface DraftSet {
   /** Changed on its own (a sheet, or "Use for the sets after this"): it keeps its own weight. */
   adjusted?: true;
   /**
+   * A warm-up row from the lift's saved warm-up (#976): its share of the working weight, 20–95 in
+   * steps of 5, in place of the step's default. Device-only: toSessionInput sends the weight, never this.
+   */
+  pct?: number;
+  /**
    * A plan slot's set done as another of the slot's variants (owner feedback 2026-12-16: one set of
    * seated leg curls, one lying): its exercise id. Absent: the slot's exercise (`SlotDraft.exercise`),
    * as in every draft from before. Saved as the set's own `swapId`; the slot still counts as one lift.
@@ -1853,7 +1858,7 @@ export function toSessionInput(
  */
 export function warmupSetWeight(s: DraftSet, working: number, unit: WeightUnit, plates: PlateSetup | null = null, floor = 0): number {
   if (typeof s.weight === 'number' && Number.isFinite(s.weight)) return Math.max(0, Math.min(MAX_WEIGHT, s.weight));
-  return suggestedWarmupWeight(s.step === 2 ? 2 : 1, working, unit, plates, floor);
+  return suggestedWarmupWeight(s.step === 2 ? 2 : 1, working, unit, plates, floor, s.pct);
 }
 
 export const PLANNED_MINUTES = { warmup: WARMUP_MINUTES, finisher: FINISHER_MINUTES } as const;
@@ -1880,7 +1885,8 @@ function cleanSet(s: DraftSet): DraftSet {
   const okKey = s.liveKey === undefined || (Number.isInteger(s.liveKey) && s.liveKey >= 0 && s.liveKey < 60);
   const okVariant = s.variant === undefined || (typeof s.variant === 'string' && s.variant.length > 0 && s.variant.length <= 64);
   const okEased = s.eased === undefined || s.eased === true;
-  if (okWeight && okAdjusted && okVoice && okNotif && okKey && okVariant && okEased) return s;
+  const okPct = s.pct === undefined || (s.warmup === true && Number.isInteger(s.pct) && s.pct >= 20 && s.pct <= 95 && s.pct % 5 === 0);
+  if (okWeight && okAdjusted && okVoice && okNotif && okKey && okVariant && okEased && okPct) return s;
   const out = { ...s };
   if (!okWeight) delete out.weight;
   if (!okAdjusted) delete out.adjusted;
@@ -1889,6 +1895,7 @@ function cleanSet(s: DraftSet): DraftSet {
   if (!okKey) delete out.liveKey;
   if (!okVariant) delete out.variant;
   if (!okEased) delete out.eased;
+  if (!okPct) delete out.pct;
   return out;
 }
 const cleanSets = (sets: DraftSet[]): DraftSet[] => (sets.every((s) => cleanSet(s) === s) ? sets : sets.map(cleanSet));

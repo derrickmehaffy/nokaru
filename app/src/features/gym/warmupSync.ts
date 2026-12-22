@@ -24,7 +24,7 @@ import { liftInfo, type SlotId } from './library';
 import { dayExercise } from './planDraft';
 import { activeSlot, parseWeight, possibleSlots, slotOrder, type DraftSet, type GymDraft, type SlotDraft } from './draft';
 import type { PlateSetup } from './plates';
-import { warmupPlan, type WarmupPlan } from './warmup';
+import { templatePlan, warmupPlan, type WarmupPlan } from './warmup';
 import { emptyBarWeight } from './weightBasis';
 import type { WarmupMode } from './warmupSetting';
 
@@ -59,13 +59,17 @@ export function reconcileWarmups(sets: DraftSet[], plan: WarmupPlan[]): DraftSet
   for (const step of [1, 2] as const) {
     const have = warm.filter((s) => stepOf(s) === step);
     const wanted = plan.find((p) => p.step === step);
+    const fresh = (): DraftSet => ({ setIndex: 0, warmup: true, ...(step === 2 ? { step: 2 as const } : {}), reps: wanted!.reps, done: false, ...(wanted!.pct !== undefined ? { pct: wanted!.pct } : {}) });
     if (wanted && have.length === 0) {
-      out.push({ setIndex: 0, warmup: true, ...(step === 2 ? { step: 2 as const } : {}), reps: wanted.reps, done: false });
+      out.push(fresh());
       continue;
     }
-    // One row per step; a second of the same step is kept only once it is logged.
+    // One row per step; a second of the same step is kept only once it is logged. An untouched row
+    // follows a saved warm-up coming, changing its share or going (#976): the plan's reps and share.
+    // Reps alone never replace it: a warm-up's reps stepped on the gym day aren't `adjusted`.
     have.forEach((s, i) => {
-      if ((wanted && i === 0) || touched(s)) out.push(s);
+      if (wanted && i === 0 && !touched(s) && s.pct !== wanted.pct) out.push({ ...fresh(), ...(s.liveKey !== undefined ? { liveKey: s.liveKey } : {}) });
+      else if ((wanted && i === 0) || touched(s)) out.push(s);
     });
   }
   const same = out.length === warm.length && out.every((s, i) => s === warm[i]);
@@ -78,7 +82,12 @@ export function reconcileWarmups(sets: DraftSet[], plan: WarmupPlan[]): DraftSet
  */
 export function syncWarmups(
   d: GymDraft,
-  opts: { mode: WarmupMode; platesOf?: (slot: SlotId) => PlateSetup | null },
+  opts: {
+    mode: WarmupMode;
+    platesOf?: (slot: SlotId) => PlateSetup | null;
+    /** A lift's saved warm-up (#976), by the exercise done: its rows follow it. */
+    templateOf?: (exerciseId: string) => readonly { pct: number; reps: number }[] | undefined;
+  },
 ): GymDraft {
   const first = opts.mode === 'auto' ? firstLiftSlot(d) : null;
   let exercises: Record<SlotId, SlotDraft> | null = null;
@@ -87,8 +96,12 @@ export function syncWarmups(
     // A warm-up removed or made a working set (⋯): the lift's rows stay as the user left them.
     if (x.exercise === null || x.warmupsFixed) continue;
     // An assisted lift never: its weight is help, so a lighter warm-up would be harder (#1125)
-    const wants = opts.mode === 'auto' && exerciseLoad(x.exercise) !== 'assisted' && (dayExercise(d, slot)?.warmupSet === true || slot === first);
-    const plan = wants ? warmupPlan(parseWeight(x.weightText), x.unit, opts.platesOf?.(slot) ?? null, emptyBarWeight(x.exercise, x.unit)) : [];
+    // A saved warm-up (#976) gives the lift its warm-up whatever the library says
+    const tpl = opts.templateOf?.(x.exercise);
+    const wants = opts.mode === 'auto' && exerciseLoad(x.exercise) !== 'assisted' && (tpl !== undefined || dayExercise(d, slot)?.warmupSet === true || slot === first);
+    const plates = opts.platesOf?.(slot) ?? null;
+    const floor = emptyBarWeight(x.exercise, x.unit);
+    const plan = !wants ? [] : tpl ? templatePlan(parseWeight(x.weightText), x.unit, tpl, plates, floor) : warmupPlan(parseWeight(x.weightText), x.unit, plates, floor);
     const sets = reconcileWarmups(x.sets, plan);
     if (sets === x.sets) continue;
     exercises ??= { ...d.exercises };
@@ -99,8 +112,9 @@ export function syncWarmups(
   let added: GymDraft['added'] | null = null;
   for (const [i, x] of (d.added ?? []).entries()) {
     if (x.warmupsFixed) continue;
-    const wants = opts.mode === 'auto' && exerciseLoad(x.id) !== 'assisted' && liftInfo(x.id)?.warmupSet === true;
-    const plan = wants ? warmupPlan(parseWeight(x.weightText), x.unit, null, emptyBarWeight(x.id, x.unit)) : [];
+    const tpl = opts.templateOf?.(x.id);
+    const wants = opts.mode === 'auto' && exerciseLoad(x.id) !== 'assisted' && (tpl !== undefined || liftInfo(x.id)?.warmupSet === true);
+    const plan = !wants ? [] : tpl ? templatePlan(parseWeight(x.weightText), x.unit, tpl, null, emptyBarWeight(x.id, x.unit)) : warmupPlan(parseWeight(x.weightText), x.unit, null, emptyBarWeight(x.id, x.unit));
     const sets = reconcileWarmups(x.sets, plan);
     if (sets === x.sets) continue;
     added ??= [...d.added!];

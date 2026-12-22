@@ -1,7 +1,7 @@
 /**
  * Saved warm-ups per lift (docs/contracts/warmup-templates.md, #976): the ramp the user warms up
  * with on one lift, as shares of the working weight and reps, synced per user. This module reads
- * and writes them; the warm-up menu and the gym day apply them (a later PR).
+ * and writes them; the gym day's warm-up menu saves and removes them, and warmupSync applies them.
  *
  * - Only while the server announces `warmupTemplates` (§3): before that nothing is saved, read or
  *   synced, and the gym day keeps today's warm-up.
@@ -95,8 +95,12 @@ export function saveWarmupTemplate(db: Db, exerciseId: string, sets: WarmupSet[]
   return templateOf(rowFor(db, exerciseId)!)!;
 }
 
-/** "Use the standard warm-up": tombstones the lift's template. Returns whether there was one. */
+/**
+ * "Use the standard warm-up": tombstones the lift's template. Returns whether there was one. Only
+ * while the server announces `warmupTemplates`, as saving (QA 2 on #1185): off, nothing is queued.
+ */
 export function removeWarmupTemplate(db: Db, exerciseId: string): boolean {
+  if (!serverHasWarmupTemplates()) return false;
   const row = rowFor(db, exerciseId);
   if (!row) return false;
   db.transaction((tx) => enqueueInTx(tx as unknown as Db, { entity: 'warmup_templates', clientId: row.clientId, op: 'delete', payload: {} }));
