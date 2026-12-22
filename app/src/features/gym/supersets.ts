@@ -78,7 +78,7 @@ export function pairWithNext(d: GymDraft, key: string, restSecOf: (key: string) 
 export function unpair(d: GymDraft, key: string): GymDraft {
   if (!groupOf(d, key)) return d;
   const groups = (d.groups ?? []).filter((g) => !g.lifts.includes(key));
-  const out = { ...d, groups };
+  const out: GymDraft = { ...d, groups };
   if (!groups.length) delete out.groups;
   return out;
 }
