@@ -2263,7 +2263,7 @@ function GymDay({
     setFor && setSlot && setIdx >= 0 ? (
       <SetWeightSheet
         machine={slotName(draft, setFor.slot)}
-        assisted={exerciseLoad(variantOfSet(setSlot, setIdx)) === 'assisted'}
+        assisted={exerciseLoad(variantOfSet(setSlot, setIdx) ?? setSlot.exercise ?? setFor.slot) === 'assisted'}
         n={setFor.setIndex}
         weight={setWeight(setSlot, setIdx)}
         unit={setSlot.unit}

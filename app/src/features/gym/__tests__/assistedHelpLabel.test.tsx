@@ -48,7 +48,8 @@ const wrap = (node: React.ReactElement) => (
 
 it('the card: an assisted lift says "Help · lb" (and "Help · pounds"); a loaded one "Weight · lb"', async () => {
   const first = await render(wrap(<GymDayScreen db={db} />));
-  expect(screen.getByTestId('weight-label-leg-press')).toHaveTextContent(fmt('lift.weight', { unit: 'lb' }));
+  // The label, then (on some lifts) its basis line
+  expect(screen.getByTestId('weight-label-leg-press')).toHaveTextContent(new RegExp(`^${fmt('lift.weight', { unit: 'lb' })}`));
   await act(async () => first.unmount());
   const d = loadDraft()!;
   saveDraft({ ...d, exercises: { ...d.exercises, 'lat-pulldown': { ...d.exercises['lat-pulldown'], exercise: 'assisted-pullup', status: 'swap', weightText: '40' } } });
@@ -56,7 +57,7 @@ it('the card: an assisted lift says "Help · lb" (and "Help · pounds"); a loade
   const row = screen.queryByTestId('row-lat-pulldown');
   if (row) await fireEvent.press(row);
   const label = screen.getByTestId('weight-label-lat-pulldown');
-  expect(label).toHaveTextContent('Help · lb');
+  expect(label).toHaveTextContent(/^Help · lb/);
   expect(label.props.accessibilityLabel).toMatch(/^Help · pounds/);
 });
 
