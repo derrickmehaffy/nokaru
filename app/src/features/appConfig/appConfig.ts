@@ -135,6 +135,8 @@ export const FLAGS = [
   'sleepNights',
   /** The server stores the user's steps-ramp ceiling (profile.md `stepRampCap`): only then Settings offers it and the app sends it. */
   'stepRampCap',
+  /** Supersets (supersets.md, #956: `supersets`, a literal true): only then the app keeps and sends session groups and runs rounds. */
+  'supersets',
   /** The server stores a profile's `targetsVersion` (targets-v2.md §6): only then the app sends it, offers the update and sets new users up on version 2. */
   'targetsVersion',
   /** The server has custom training plans and the session plan fields (training-plans.md §7: `trainingPlans`, a literal true): only then plans sync and Start follows the active plan. */
@@ -291,6 +293,8 @@ export const serverHasDayTags = (): boolean => useAppConfig.getState().dayTags;
 export const serverHasSetupNotes = (): boolean => useAppConfig.getState().setupNotes;
 /** Whether the server stores set effort and tags (app-config `setEffort: true`), as last read. */
 export const serverHasSetEffort = (): boolean => useAppConfig.getState().setEffort;
+/** Whether the server takes supersets (app-config `supersets: true`), as last read. */
+export const serverHasSupersets = (): boolean => useAppConfig.getState().supersets;
 /** Whether the server takes imported lift history (app-config `liftImport: true`), as last read. */
 export const serverHasLiftImport = (): boolean => useAppConfig.getState().liftImport;
 /** Whether the server imports recipes from a link (app-config `recipeImportUrl: true`, with `userRecipes`), as last read. */

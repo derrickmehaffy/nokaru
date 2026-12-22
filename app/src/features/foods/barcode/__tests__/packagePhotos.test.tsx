@@ -161,6 +161,15 @@ describe('from a miss to a My food with the barcode', () => {
     expect(screen.queryByTestId('package-photos')).toBeNull();
   });
 
+  it('with packagePhoto the miss line ends at "yet": one "instead", on the photos line (QA 2 on #1078)', async () => {
+    useAppConfig.setState({ packagePhoto: true });
+    api.mockResolvedValueOnce({ found: false });
+    await renderRouter(routes, { initialUrl: `/foods/barcode/${CODE}` });
+    expect(await screen.findByTestId('barcode-message')).toHaveTextContent(BARCODE_COPY.notFoundPhotos);
+    expect(screen.getByTestId('barcode-message')).not.toHaveTextContent(/instead/);
+    expect(screen.getByTestId('package-photos')).toBeOnTheScreen();
+  });
+
   it('panel, Skip the front, read: the form opens prefilled with the checks, and Add food saves the barcode with no dataSource', async () => {
     useAppConfig.setState({ packagePhoto: true });
     api.mockResolvedValueOnce({ found: false });

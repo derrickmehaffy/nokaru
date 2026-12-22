@@ -21,6 +21,7 @@
  */
 import * as Crypto from 'expo-crypto';
 import { planRestSeconds } from './planDraft';
+import { groupRestSec } from './supersets';
 import Storage from 'expo-sqlite/kv-store';
 
 import {
@@ -320,9 +321,11 @@ export function logPlannedTick(d: GymDraft | null, p: PendingRestAction | null, 
   sets = sets.map((s, i) => (i === at.row ? after : s));
   let next: GymDraft = { ...d, exercises: { ...d.exercises, [at.slot]: { ...x, sets } } };
   const afterRest = { afterSlot: at.slot, afterIndex: slotOrder(next).indexOf(at.slot) };
-  const seconds = before.warmup ? warmupRestSeconds(before.step === 2 ? 2 : 1) : planRestSeconds(next, at.slot);
-  const rest = newRest(ctx.wallNow, nextLabelAfter(next, at.slot, afterRest.afterIndex), seconds, afterRest);
-  const tick: NotifTick = { id: p.nonce, slot: at.slot, setKey: p.setKey, before, after, restEndAt: rest.endAt };
+  // A superset's working set: the group's rest; none between (0 s) starts no rest (supersets.md §2)
+  const grouped = before.warmup ? undefined : groupRestSec(next, at.slot);
+  const seconds = before.warmup ? warmupRestSeconds(before.step === 2 ? 2 : 1) : (grouped ?? planRestSeconds(next, at.slot));
+  const rest = grouped === 0 ? null : newRest(ctx.wallNow, nextLabelAfter(next, at.slot, afterRest.afterIndex), seconds, afterRest);
+  const tick: NotifTick = { id: p.nonce, slot: at.slot, setKey: p.setKey, before, after, ...(rest ? { restEndAt: rest.endAt } : {}) };
   next = { ...next, rest, notif: { seq: (d.notif?.seq ?? 0) + 1, ticks: [...(d.notif?.ticks ?? []), tick].slice(-60) } };
   return next;
 }

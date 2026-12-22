@@ -22,10 +22,12 @@ import {
   type WeightUnit,
   canDo,
   hasFamily,
+  pruneSupersets,
 } from '@nokaru/shared';
 
 import type { EquipmentProfileValue, GymRow } from '@/features/gyms/schema';
 import { doneWorkingSets } from './setCount';
+import { groupOf, groupStep, lastTickedInGroup, storedGroups, type DraftGroup } from './supersets';
 import type { LastWeight, SessionDraftInput } from './data';
 import { copy } from './copy';
 import { candidatesFor, exerciseInfo, FINISHER_MINUTES, liftInfo, liftName, swapInfo, WARMUP_MINUTES, type SlotId } from './library';
@@ -380,6 +382,12 @@ export interface GymDraft {
    * advances the plan (PM).
    */
   repeatOf?: string;
+  /**
+   * Supersets (supersets.md, #956): the lifts done in alternating rounds this session, by their keys.
+   * From a grouped plan day at Start, a repeat's source, or "Pair with next lift"; saved pruned to
+   * done lifts (toSessionInput). Absent: none.
+   */
+  groups?: DraftGroup[];
   /** How the repeat was built (set with repeatOf): the header, and the re-picks after a gym change. */
   repeat?: RepeatPlan;
   /**
@@ -593,6 +601,9 @@ export function nextSlotAfter(d: GymDraft, afterSlot: SlotId, afterIndex?: numbe
   }
   const chosen = startedNow(d);
   if (chosen && chosen !== afterSlot) return chosen;
+  // A superset (supersets.md §2): the group's rounds decide while it has work left
+  const step = groupStep(d, afterSlot);
+  if (step?.next) return step.next as SlotId;
   if (stillHere) return afterSlot;
   const from = at + 1;
   const later = order.slice(from).find(toDo);
@@ -623,7 +634,12 @@ export function requiredWorkingLeft(sets: readonly Pick<DraftSet, 'done' | 'warm
  */
 export function currentSlot(d: GymDraft): SlotId | null {
   const open = possibleSlots(d);
-  return slotOrder(d).find((s) => open.includes(s) && requiredSetLeft(d, s)) ?? null;
+  const first = slotOrder(d).find((s) => open.includes(s) && requiredSetLeft(d, s)) ?? null;
+  // Mid-superset: the group's next lift is current, so the rounds alternate (supersets.md §2)
+  const g = first ? groupOf(d, first) : null;
+  const last = g ? lastTickedInGroup(d, g) : null;
+  const next = last ? groupStep(d, last)?.next : null;
+  return next && open.includes(next as SlotId) && requiredSetLeft(d, next as SlotId) ? (next as SlotId) : first;
 }
 
 /**
@@ -1429,17 +1445,24 @@ export function slotOrder(d: GymDraft): SlotId[] {
 
 /**
  * Do later (brief §3.3, D12): a busy slot moves after the last slot that still has a set
- * to do (to the end when none has), keeping its pick and its sets.
+ * to do (to the end when none has), keeping its pick and its sets. A grouped lift moves with its
+ * group's lifts that still have a set to do, in the day's order (supersets.md §4): a finished
+ * partner stays where it is.
  */
 export function doLater(d: GymDraft, slot: SlotId, now: number = Date.now()): GymDraft {
-  const open = new Set(possibleSlots(d).filter((s) => s !== slot && d.exercises[s].sets.some((x) => !x.done)));
-  const rest = slotOrder(d).filter((s) => s !== slot);
+  const possible = possibleSlots(d);
+  const hasLeft = (s: SlotId) => d.exercises[s].sets.some((x) => !x.done);
+  const group = d.groups?.find((g) => g.lifts.includes(slot));
+  const moving = new Set<SlotId>([slot, ...possible.filter((s) => s !== slot && group?.lifts.includes(s) === true && hasLeft(s))]);
+  const open = new Set(possible.filter((s) => !moving.has(s) && hasLeft(s)));
+  const order = slotOrder(d);
+  const rest = order.filter((s) => !moving.has(s));
   let at = rest.length;
   while (at > 0 && !open.has(rest[at - 1])) at--;
   if (at === 0) at = rest.length;
-  const moved: GymDraft = { ...d, order: [...rest.slice(0, at), slot, ...rest.slice(at)], putOff: { slot, at: now } };
+  const moved: GymDraft = { ...d, order: [...rest.slice(0, at), ...order.filter((s) => moving.has(s)), ...rest.slice(at)], putOff: { slot, at: now } };
   // A slot chosen with Start now that is put off is no longer the one to do now.
-  if (d.startNow?.slot === slot) delete moved.startNow;
+  if (d.startNow && moving.has(d.startNow.slot)) delete moved.startNow;
   return moved;
 }
 
@@ -1721,13 +1744,17 @@ export function toSessionInput(
       ...(Number.isFinite(t.startedAt) ? { startedAt: isoWithOffset(t.startedAt!) } : {}),
     });
   }
+  const saved = capSets(sets);
+  // Each group pruned to lifts with a done working set (supersets.md §3); sync sends it only with `supersets`
+  const supersets = pruneSupersets((draft.groups ?? []).map((g) => ({ exerciseIds: g.lifts })), saved);
   return {
     clientId: draft.clientId,
     localDate: draft.localDate,
     startedAt: draft.startedAt,
     endedAt: new Date(now).toISOString(),
     sequenceNo: draft.sequenceNo,
-    sets: capSets(sets),
+    sets: saved,
+    ...(supersets.length > 0 ? { supersets } : {}),
     cardio,
     gymId: draft.gymClientId,
     // A repeat names its source (gym-repeats.md §1); sync sends it only with `gymRepeats`
@@ -1945,8 +1972,9 @@ export function upgradeDraft(raw: unknown): GymDraft | null {
       if (!e) return null;
       exercises[slot] = e;
     }
-    const { startNow: storedChoice, putOff, repeatOf, repeat, lighter, live, notif, added: storedAdded, tierNoted: _tierNoted, plan: _plan, rackAsk: storedRackAsk, ...v2 } = raw;
+    const { startNow: storedChoice, putOff, repeatOf, repeat, lighter, live, notif, added: storedAdded, tierNoted: _tierNoted, plan: _plan, rackAsk: storedRackAsk, groups: storedGroupsRaw, ...v2 } = raw;
     const added = addedOf(storedAdded);
+    const groups = storedGroups(storedGroupsRaw, new Set([...keys, ...added.map((a) => a.id)]));
     const liveState = liveDraftOf(live);
     const notifState = notifDraftOf(notif, keys);
     return {
@@ -1973,6 +2001,7 @@ export function upgradeDraft(raw: unknown): GymDraft | null {
       busy: Array.isArray(raw.busy) ? raw.busy.filter((b): b is string => typeof b === 'string') : [],
       exercises,
       ...(added.length > 0 ? { added } : {}),
+      ...(groups.length > 0 ? { groups } : {}),
       ...(Array.isArray(raw.tierNoted) ? { tierNoted: raw.tierNoted.filter((x): x is string => typeof x === 'string').slice(0, MAX_ADDED_LIFTS * 4) } : {}),
       order: isOrder(raw.order, keys) ? raw.order : undefined,
       warmup: isTimer(raw.warmup) ? raw.warmup : idleTimer(),

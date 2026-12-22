@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "b25ebbd9-d746-4d79-9253-e3afdb126271",
+  "id": "13c641c9-b1e7-4627-8607-c26a388d94ac",
   "prevId": "5f3b6e07-0c0f-4625-97bf-8aefba8d3a5f",
   "tables": {
     "day_offs": {
@@ -857,8 +857,8 @@
           "notNull": false,
           "autoincrement": false
         },
-        "importedFrom": {
-          "name": "importedFrom",
+        "supersets": {
+          "name": "supersets",
           "type": "text",
           "primaryKey": false,
           "notNull": false,

@@ -36,7 +36,8 @@ import m0031 from './0031_training_plans.sql';
 import m0032 from './0032_pauses.sql';
 import m0033 from './0033_day_tags.sql';
 import m0034 from './0034_gym_setup_notes.sql';
-import m0035 from './0035_imported_from.sql';
+import m0035 from './0035_session_supersets.sql';
+import m0036 from './0036_imported_from.sql';
 
   export default {
     journal,
@@ -76,7 +77,8 @@ m0031,
 m0032,
 m0033,
 m0034,
-m0035
+m0035,
+m0036
     }
   }
   
