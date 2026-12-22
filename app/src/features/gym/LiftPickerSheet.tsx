@@ -46,6 +46,12 @@ export interface LiftPickerSheetProps {
    */
   onPick: (id: string, opts?: { addEquipment?: boolean; rackSafeties?: boolean }) => void;
   returnFocusRef?: RefObject<ComponentRef<typeof View> | null>;
+  /**
+   * The plan editor (training-plans.md §7a): any lift is picked as it is, with nothing asked and no
+   * `addEquipment` or `rackSafeties`. A plan lift the gym lacks stays in the plan; the rack question
+   * is asked on the gym day, when the lift is done (§7).
+   */
+  planning?: boolean;
 }
 
 const areaKey = (a: BodyArea | 'all') => `picker.area.${a}` as CopyKey;
@@ -62,7 +68,7 @@ export function addEquipAsk(gym: string, families: readonly string[]): string {
   return fmt(families.length > 1 ? 'picker.addEquip.ask.many' : 'picker.addEquip.ask', { gym, equipment: equipmentWords(families) });
 }
 
-export function LiftPickerSheet({ equipment, hide, gymName, onClose, onPick, returnFocusRef }: LiftPickerSheetProps) {
+export function LiftPickerSheet({ equipment, hide, gymName, onClose, onPick, returnFocusRef, planning }: LiftPickerSheetProps) {
   const { t } = useTheme();
   const [query, setQuery] = useState('');
   const [area, setArea] = useState<BodyArea | 'all'>('all');
@@ -82,6 +88,7 @@ export function LiftPickerSheet({ equipment, hide, gymName, onClose, onPick, ret
   };
 
   const pick = (l: LiftInfo, setUp: boolean) => {
+    if (planning) return onPick(l.id);
     if (safetiesGated(equipment, l.id)) return setSafety({ lift: l, step: 'ask' });
     if (setUp || !gymName || missingFamilies(equipment, l.id).length === 0) return onPick(l.id);
     setAsking({ lift: l, rackSafeties: false });

@@ -28,7 +28,7 @@ beforeEach(() => {
   mockDims.value = { width: 360, height: 840, scale: 2, fontScale: 1 };
 });
 
-const open = (over: { equipment?: EquipmentProfileValue; gymName?: string | null; hide?: Set<string> } = {}) =>
+const open = (over: { equipment?: EquipmentProfileValue; gymName?: string | null; hide?: Set<string>; planning?: boolean } = {}) =>
   render(
     <SafeAreaProvider initialMetrics={METRICS}>
       <ThemeProvider>
@@ -39,6 +39,7 @@ const open = (over: { equipment?: EquipmentProfileValue; gymName?: string | null
             gymName={over.gymName === undefined ? 'Northside' : over.gymName}
             onClose={onClose}
             onPick={onPick}
+            planning={over.planning}
           />
         </SheetRoot>
       </ThemeProvider>
@@ -214,5 +215,22 @@ describe('the equipment ask (PM on #773)', () => {
     expect(two).toMatch(/Add them\?$/);
     // Never a word about safeties: that's its own question
     expect(two.toLowerCase()).not.toContain('safet');
+  });
+});
+
+describe('planning mode (the plan editor, training-plans.md §7a)', () => {
+  it('picks any lift as it is: no rack question, no "Add it?", nothing for the gym', async () => {
+    await open({ planning: true, equipment: { ...PRESETS['big-box'], barbell: {}, rack: { safeties: false } } as EquipmentProfileValue });
+    await fireEvent.changeText(screen.getByTestId('picker-search'), 'back squat barbell');
+    await fireEvent.press(screen.getByTestId('picker-lift-barbell-back-squat'));
+    expect(screen.queryByTestId('picker-safeties')).toBeNull();
+    expect(onPick).toHaveBeenCalledWith('barbell-back-squat');
+  });
+
+  it('a lift the gym lacks is picked without asking', async () => {
+    await open({ planning: true, equipment: {} });
+    await fireEvent.changeText(screen.getByTestId('picker-search'), 'deadlift barbell');
+    await fireEvent.press(screen.getByTestId('picker-lift-barbell-deadlift'));
+    expect(onPick).toHaveBeenCalledWith('barbell-deadlift');
   });
 });

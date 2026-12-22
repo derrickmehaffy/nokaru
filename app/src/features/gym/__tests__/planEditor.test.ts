@@ -22,6 +22,7 @@ import {
   draftIssues,
   editableDraft,
   hasWeekValues,
+  minWeeks,
   moveDay,
   moveLift,
   newKey,
@@ -31,6 +32,7 @@ import {
   removeLift,
   saveDraft,
   setDayFields,
+  setLighterLoadPct,
   setLiftFields,
   setName,
   setWeekday,
@@ -305,5 +307,30 @@ describe('saving', () => {
     expect(validateInput('training_plans', { active: true }, 'update')).toBeNull();
     expect(validateInput('training_plans', { name: 'X', revision: 9 }, 'update')).not.toBeNull();
     expect(validateInput('training_plans', { owner: 'x' }, 'update')).not.toBeNull();
+  });
+});
+
+describe('review notes (QA 2 and QA 3 on #1173 and #1174)', () => {
+  it('weeks stop at a lift’s latest week-by-week reps: a 12-week plan with reps from week 9 keeps 9', () => {
+    const days = weekValuesDays();
+    days[0]!.lifts[0]!.repsByWeek = [{ fromWeek: 9, repMin: 6, repMax: 8 }];
+    insertPlan({ days, weeks: 12 });
+    let d = loaded();
+    expect(minWeeks(d)).toBe(9);
+    d = setWeeks(d, 8);
+    expect(d.weeks).toBe(9);
+    expect(draftIssues(d)).toEqual([]);
+    expect(minWeeks(templateDraft(T.id)!)).toBe(1);
+  });
+
+  it('a change to only the plan’s lighter-week load is a content change: a template plan becomes the user’s own', () => {
+    insertPlan({ source: 'template', templateId: T.id, lighterWeeks: [4] });
+    let d = loaded();
+    expect(ownPlanNotice(d)).toBe(false);
+    d = setLighterLoadPct(d, 85);
+    expect(contentChanged(d)).toBe(true);
+    expect(ownPlanNotice(d)).toBe(true);
+    saveDraft(db, d);
+    expect(ops()[0]![3]).toMatchObject({ lighterLoadPct: 85, source: 'copy', templateId: null });
   });
 });
