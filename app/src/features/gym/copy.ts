@@ -106,6 +106,14 @@ export const copy = {
   'lift.weight': 'Weight · {unit}',
   // An assisted lift's number is the help (#1125): its field says so, in sight and spoken
   'lift.weight.assist': 'Help · {unit}',
+  // #964: the cover screen's number pad
+  'pad.delete': 'Delete',
+  'pad.point': 'point',
+  'pad.prev': 'Previous set',
+  'pad.next': 'Next set',
+  'pad.title.weight': '{machine} · {what}',
+  'pad.title.reps': '{machine} · {set} reps',
+  'pad.open.hint': 'Opens the number pad',
   // App copy, new for sign-off (owner decision 2026-12-16): what the weight number means, under it
   'weight.basis.per_dumbbell': 'per dumbbell',
   'weight.basis.dumbbell': 'dumbbell',
@@ -587,6 +595,8 @@ export const copy = {
   // App copy, PM-approved: the Settings › Gym switch and its one-line description.
   'settings.onePage': 'One exercise at a time',
   'settings.onePage.sub': 'On the folded screen, show just the current exercise',
+  'settings.numberPad': 'Big number pad',
+  'settings.numberPad.sub': 'On the folded screen, tap a weight or reps to type on large keys',
   // App copy, new for sign-off: the one gym-day layout row once preferences sync (preferences.md §4)
   'settings.dayLayout.sub': 'On the folded screen. Saved to your account, and you can switch in the middle of a workout',
   'settings.dayLayout.list': 'List',
