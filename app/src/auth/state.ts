@@ -34,6 +34,7 @@ import { getMe } from './me';
 import { CachedMeSchema, type CachedMe, type Role } from './schemas';
 import { errorKind } from '@/features/meal/logSafe';
 import { clearOwnMaxHr } from '../features/activity/hrZones';
+import { usePlanEditor } from '../features/gym/planEditorStore';
 
 export type AuthStatus =
   | 'loading'
@@ -332,6 +333,8 @@ export async function clearLocalSession(notice: AuthNotice = null): Promise<void
     clearProfile();
     // A half-finished setup belongs to this session only.
     useSetupDraft.getState().reset();
+    // An open plan editor draft is this account's: a Save after the next sign-in must never write it there
+    usePlanEditor.getState().close();
     useSession.getState().setRole(null);
     useAuth.setState({ status: 'signedOut', notice, offline: false, accountSwitch: null });
   });

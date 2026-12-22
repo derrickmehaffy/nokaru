@@ -12,7 +12,7 @@
  *   this your own plan" there first.
  * - Plan, day and lift names are the user's text: plain Text, never inside a copy string.
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AccessibilityInfo, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { MAX_PLAN_DAYS, MAX_PLAN_WEEKS, MAX_SETS, PLAN_NAME_MAX } from '@nokaru/shared';
 import { useRouter, type Href } from 'expo-router';
@@ -71,6 +71,9 @@ export function PlanEditorScreen() {
   const { t } = useTheme();
   const on = useAppConfig((c) => c.trainingPlans);
   const draft = usePlanEditor((s) => s.draft);
+  // Leaving the editor any way (Back, the system back, a reset of the stack) drops the draft: nothing
+  // was written, and the next entry point opens its own
+  useEffect(() => () => usePlanEditor.getState().close(), []);
   const title = draft?.clientId ? copy['planEdit.title.edit'] : copy['planEdit.title.new'];
   return (
     <View testID="plan-editor" style={{ flex: 1, backgroundColor: t.bg }}>

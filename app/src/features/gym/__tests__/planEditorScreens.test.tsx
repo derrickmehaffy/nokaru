@@ -74,6 +74,14 @@ afterEach(() => {
 });
 
 describe('the plan editor', () => {
+  it('leaving the editor drops the draft: nothing was written', async () => {
+    usePlanEditor.getState().open(blankDraft('Day A'));
+    const r = await openEditor();
+    expect(await screen.findByTestId('plan-edit-name')).toBeTruthy();
+    r.unmount();
+    expect(usePlanEditor.getState().draft).toBeNull();
+  });
+
   it('says so when no plan is open', async () => {
     await openEditor();
     expect(await screen.findByTestId('plan-editor-none')).toHaveTextContent('There is no plan open to edit.');
