@@ -1,7 +1,7 @@
 /**
  * "Rate each set" (#950): the synced preference (preferences.md, `rateSets`) that offers the
  * Easy · OK · Hard chips and the set tags on the gym day. Off by default; '1' on. The device value
- * the preference sync reads and writes (preferences/prefs.ts), like tickVibrate.
+ * the preference sync reads and writes (preferences/prefs.ts), like the tick vibration setting.
  */
 import Storage from 'expo-sqlite/kv-store';
 import { create } from 'zustand';
