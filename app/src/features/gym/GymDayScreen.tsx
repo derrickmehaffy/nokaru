@@ -2263,6 +2263,7 @@ function GymDay({
     setFor && setSlot && setIdx >= 0 ? (
       <SetWeightSheet
         machine={slotName(draft, setFor.slot)}
+        assisted={exerciseLoad(variantOfSet(setSlot, setIdx)) === 'assisted'}
         n={setFor.setIndex}
         weight={setWeight(setSlot, setIdx)}
         unit={setSlot.unit}
@@ -4362,13 +4363,15 @@ function MachineCard({
   // A plate-loaded lift above 1×: "plates only, not the sled" no longer fits beside the 56 dp field with
   // the label and Plates (QA 2 on #816), so it takes its own full-width line under the row
   const basisOwnLine = !!onOpenPlates && !!basis && fontScale > 1;
+  // An assisted lift's number is the help (#1125)
+  const weightKey = load === 'assisted' ? 'lift.weight.assist' : 'lift.weight';
   const weightLabel = (
     <Text
       testID={`weight-label-${e.id}`}
-      accessibilityLabel={fmt('lift.weight', { unit: spokenUnit(draft.unit) }) + (basis ? `, ${basis}` : '')}
+      accessibilityLabel={fmt(weightKey, { unit: spokenUnit(draft.unit) }) + (basis ? `, ${basis}` : '')}
       style={[label, { color: t.muted }, onOpenPlates ? null : stacked ? { width: '100%' } : { flex: 1, minWidth: 48 }]}
     >
-      {fmt('lift.weight', { unit: draft.unit })}
+      {fmt(weightKey, { unit: draft.unit })}
       {basisLine && !onOpenPlates ? <Text>{'\n'}</Text> : null}
       {onOpenPlates ? null : basisLine}
     </Text>
