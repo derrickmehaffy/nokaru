@@ -10,6 +10,7 @@ import type { LastWeight } from './data';
 import { fitsWhole } from './lineFit';
 import { formatWeight, MAX_WEIGHT, stepWeight, weightStep } from './plan';
 import { isProgressSet } from './setCount';
+import { emptyBarWeight } from './weightBasis';
 import { liftSpoken, liftText } from '@/units/lift';
 
 const EPS = 1e-9;
@@ -39,8 +40,12 @@ export function lighterFor(last: LastWeight | undefined, variantId: string, opts
   const { lighterPct, ...plain } = opts;
   const hint = hintFor(last, variantId, plain);
   if (!('nextWeight' in hint)) return null;
+  // A barbell lift never goes below its empty bar (QA 2 on #1155): at or under the bar, no drop at
+  // all (sets only, nothing eased, as the §2 floor); above it, the drop stops at the bar
+  const bar = emptyBarWeight(variantId, hint.unit);
+  if (bar > 0 && hint.nextWeight <= bar) return null;
   const weight = lighterWeight(hint.nextWeight, lighterPct, weightStep(hint.unit));
-  return weight === null ? null : { weight, unit: hint.unit, W: hint.nextWeight };
+  return weight === null ? null : { weight: Math.max(weight, bar), unit: hint.unit, W: hint.nextWeight };
 }
 const to2 = (n: number) => Math.round(n * 100) / 100;
 

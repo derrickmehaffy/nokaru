@@ -87,6 +87,38 @@ describe('the weight and the hint', () => {
   });
 });
 
+describe('a barbell lift never drops below the empty bar (QA 2 on #1155)', () => {
+  const bar = (weight: number, unit: 'lb' | 'kg' = 'lb'): LastWeight => ({
+    weight,
+    unit,
+    reps: [10, 10],
+    sequenceNo: 1,
+    previousTop: null,
+    sets: [1, 2].map((setIndex) => ({ exerciseId: 'barbell-back-squat', setIndex, warmup: false, weight, unit, reps: 10, done: true })),
+  });
+  const opts = (lighterPct: number) => ({ repRange: { min: 8, max: 12 }, progression: 'double' as const, lighterPct });
+
+  it('at the bar (45 lb, 20 kg) or under: no drop, the weight holds and nothing is eased', () => {
+    expect(lighterFor(bar(45), 'barbell-back-squat', opts(90))).toBeNull();
+    expect(startWeight(bar(45), 'barbell-back-squat', false, opts(90))).toEqual({ weight: 45, unit: 'lb' });
+    expect(hintLine({ last: bar(45), variantId: 'barbell-back-squat', plan: opts(90) })).not.toMatch(/Lighter week/);
+    expect(lighterFor(bar(20, 'kg'), 'barbell-back-squat', opts(90))).toBeNull();
+  });
+
+  it('above the bar the drop stops at it: 60 lb at 50 % is 45 lb, not 30', () => {
+    expect(lighterFor(bar(60), 'barbell-back-squat', opts(50))).toEqual({ weight: 45, unit: 'lb', W: 60 });
+    expect(hintLine({ last: bar(60), variantId: 'barbell-back-squat', plan: opts(50) })).toBe('Lighter week: 12 at 45 lb');
+    // Just above it (50 lb at 90 % is 45): the bar, and that's still a drop
+    expect(lighterFor(bar(50), 'barbell-back-squat', opts(90))).toEqual({ weight: 45, unit: 'lb', W: 50 });
+    // Well above it, the plain drop
+    expect(lighterFor(bar(100), 'barbell-back-squat', opts(90))).toEqual({ weight: 90, unit: 'lb', W: 100 });
+  });
+
+  it('a lift with no bar keeps the plain drop', () => {
+    expect(lighterFor(last(40), 'leg-press', opts(50))).toEqual({ weight: 20, unit: 'lb', W: 40 });
+  });
+});
+
 describe('eased sets (§2a)', () => {
   const gym = { clientId: 'g1', equipment: PRESETS['big-box'] } as unknown as GymRow;
   const start = (week: number): GymDraft =>
