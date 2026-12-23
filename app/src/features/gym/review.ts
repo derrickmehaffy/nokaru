@@ -68,6 +68,18 @@ export const reviewCopy = {
   'history.row': '{title} · {detail}',
   'history.open': 'Open the review of this gym session',
   missing: "This session isn't on this phone.",
+  // #994: "Did anything hurt?" (health data: kept with the session, never logged)
+  'hurt.question': 'Did anything hurt?',
+  'hurt.question.hint': 'Kept with this session. Tap your answer again to clear it.',
+  'hurt.no': 'No',
+  'hurt.yes': 'Yes',
+  'hurt.where': 'Where?',
+  'hurt.area.knee': 'Knee',
+  'hurt.area.back': 'Back',
+  'hurt.area.shoulder': 'Shoulder',
+  'hurt.area.other': 'Other',
+  'hurt.note': 'A note (optional)',
+  'hurt.note.hint': 'Up to 100 characters. Saved when you leave the field.',
   done: 'Done',
 } as const;
 

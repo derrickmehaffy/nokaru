@@ -24,6 +24,7 @@ import {
 import { ProgressScreen } from '@/features/progress/ProgressScreen';
 import { TodayScreen } from '@/features/today/TodayScreen';
 import { useNetwork } from '@/state/network';
+import { useAppConfig } from '@/features/appConfig/appConfig';
 import { useProfile } from '@/state/profile';
 import { useSession } from '@/state/session';
 import { ThemeProvider } from '@/theme/ThemeProvider';
@@ -234,6 +235,28 @@ describe('Progress: weight', () => {
     await renderProgress();
     expect(screen.getByText(/Today's weigh-in 139\.2/)).toBeOnTheScreen();
     expect(screen.queryByText(/Today's weigh-in 138\.4/)).toBeNull();
+  });
+
+  it('maintain mode: the steady range and where the trend is, no "since" line and no milestones (#958)', async () => {
+    useAppConfig.setState({ maintenanceGoal: true });
+    useProfile.setState({ profile: { ...SAM_PROFILE, goal: 'maintain', maintainWeightKg: lbToKg(139), goalWeightKg: lbToKg(139) } });
+    await weighIn(140.0, '2026-11-26');
+    await weighIn(139.0, '2026-11-27');
+    await weighIn(138.0, '2026-11-28');
+    await renderProgress();
+    expect(screen.getByTestId('progress-steady')).toHaveTextContent(/^Steady range 135\.7 lb–142\.3 lb · trend in range$/);
+    expect(screen.queryByText(/since Nov 21/)).toBeNull();
+    useAppConfig.setState({ maintenanceGoal: false });
+  });
+
+  it('lose mode has no steady range (#958)', async () => {
+    useAppConfig.setState({ maintenanceGoal: true });
+    await weighIn(140.0, '2026-11-26');
+    await weighIn(139.0, '2026-11-27');
+    await weighIn(138.0, '2026-11-28');
+    await renderProgress();
+    expect(screen.queryByTestId('progress-steady')).toBeNull();
+    useAppConfig.setState({ maintenanceGoal: false });
   });
 
   it('three weigh-ins show the trend and "Down X lb since <start>"', async () => {

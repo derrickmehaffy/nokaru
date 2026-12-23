@@ -1,12 +1,15 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
-import type { FormulaBasis, Profile } from '@nokaru/shared';
+import { emaTrend, goalOf, type FormulaBasis, type Profile } from '@nokaru/shared';
 
 import { Button, Field } from '@/auth/ui/kit';
 import { useDb } from '@/data/DbProvider';
 import { useLive } from '@/data/live';
-import { latestWeighIn } from '@/data/queries';
+import { latestWeighIn, weighInWindow } from '@/data/queries';
+import { useAppConfig } from '@/features/appConfig/appConfig';
+import { useProfileToday } from '@/features/gym/profileDate';
+import { ConfirmSheet } from '@/ui/ConfirmSheet';
 import { saveProfileChange, type SaveResult } from '@/features/settings/targets';
 import { groupThousands } from '@/features/today/logic';
 import { Row, Section, SettingsScreen, Sheet, Toast } from '@/features/settings/ui';
@@ -16,19 +19,20 @@ import { FORMULA_BASES, FORMULA_BASIS_COPY } from '@/setup/formulaBasis';
 import { FieldError, OptionRow } from '@/setup/ui';
 import type { ProfilePatch } from '@/state/profilePatch';
 import { useProfile } from '@/state/profile';
-import { cmToFtIn, HEIGHT_CM, kgToWeightText } from '@/state/setupDraft';
+import { cmToFtIn, HEIGHT_CM } from '@/state/setupDraft';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
 import { body, caption, title as titleStyle } from '@/theme/type';
 import { Icon } from '@/ui/Icon';
 
 import { PROFILE_COPY as C } from './copy';
-import { basisChange, heightSpoken, heightText, parseGoal, parseHeight, weightText, joinNote } from './logic';
+import { GoalSheet } from './GoalSheet';
+import { basisChange, goalSwitchPatch, heightSpoken, heightText, parseHeight, steadyCentreKg, weightText, joinNote } from './logic';
 import { useUnitPrefs } from '@/units/display';
 import { weightSpoken } from '@/units/weight';
 
 type Units = Profile['units'];
-type Open = null | 'height' | 'birth' | 'goal';
+type Open = null | 'height' | 'birth' | 'goal' | 'toSteady' | 'toLose';
 
 const RESULT_NOTE: Record<SaveResult, string> = { sent: C.saved, pending: C.pending, invalid: C.invalid, failed: C.failed };
 
@@ -46,6 +50,10 @@ export function ProfileScreen() {
   const profile = useProfile((s) => s.profile);
   // The newest day's weigh-in by the shared pick, as Progress (#1036)
   const latest = useLive(() => latestWeighIn(db), [db], ['weight_entries']);
+  // Maintenance mode (maintenance.md §5): the goal choice, only while the server announces it
+  const goalChoice = useAppConfig((c) => c.maintenanceGoal);
+  const today = useProfileToday();
+  const trendKg = useLive(() => emaTrend(weighInWindow(db, today)).at(-1)?.trendKg ?? null, [db, today], ['weight_entries']);
   const [open, setOpen] = useState<Open>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -74,6 +82,8 @@ export function ProfileScreen() {
 
   const birth = formatBirthDate(profile.birthDate);
   const manual = profile.calorieTarget !== null;
+  const steady = goalChoice && goalOf(profile) === 'maintain';
+  const centreKg = steadyCentreKg(trendKg, latest?.weightKg ?? null, profile.startWeightKg);
 
   return (
     <SettingsScreen
@@ -85,6 +95,27 @@ export function ProfileScreen() {
           {open === 'goal' ? <GoalSheet units={units} kg={profile.goalWeightKg} busy={busy} onSave={(kg) => void save({ goalWeightKg: kg })} onDismiss={() => setOpen(null)} /> : null}
           {open === 'birth' ? (
             <BirthDateSheet visible initial={profile.birthDate} onCancel={() => setOpen(null)} onDone={(date) => void save({ birthDate: date })} />
+          ) : null}
+          <ConfirmSheet
+            open={open === 'toSteady'}
+            title={C.toSteadyTitle}
+            message={(manual ? C.toSteadyMessageManual : C.toSteadyMessage)(weightText(centreKg, units, showBoth))}
+            confirm={C.toSteadyConfirm}
+            cancel={C.keepAsIs}
+            busy={busy}
+            testID="profile-to-steady"
+            onConfirm={() => void save(goalSwitchPatch('maintain', centreKg))}
+            onCancel={() => setOpen(null)}
+          />
+          {open === 'toLose' ? (
+            <GoalSheet
+              units={units}
+              kg={profile.goalWeightKg}
+              busy={busy}
+              toLose={{ belowKg: centreKg, now: weightText(centreKg, units, showBoth) }}
+              onSave={(kg) => void save(goalSwitchPatch('lose', kg))}
+              onDismiss={() => setOpen(null)}
+            />
           ) : null}
           <Toast message={note} onHide={() => setNote(null)} />
         </>
@@ -136,6 +167,15 @@ export function ProfileScreen() {
         </View>
       </Section>
 
+      {goalChoice ? (
+        <Section title={C.goalSection}>
+          <View testID="profile-goal-choice" accessibilityRole="radiogroup" accessibilityLabel={C.goalSection} style={styles.group}>
+            <OptionRow icon="trending_down" title={C.goalLose} sub={C.goalLoseSub} selected={!steady} onPress={() => (!steady || busy ? undefined : setOpen('toLose'))} />
+            <OptionRow icon="trending_flat" title={C.goalSteady} sub={C.goalSteadySub} selected={steady} onPress={() => (steady || busy ? undefined : setOpen('toSteady'))} />
+          </View>
+        </Section>
+      ) : null}
+
       <Section title={C.weight}>
         <Row
           testID="profile-current"
@@ -144,7 +184,17 @@ export function ProfileScreen() {
           value={latest ? weightText(latest.weightKg, units, showBoth) : undefined}
           onPress={() => router.push('/progress?focus=weight' as Href)}
         />
-        <Row testID="profile-goal" title={C.goal} value={weightText(profile.goalWeightKg, units, showBoth)} onPress={() => setOpen('goal')} accessibilityLabel={`${C.goal}, ${weightSpoken(profile.goalWeightKg, { units, showBoth })}`} />
+        {steady ? (
+          <Row
+            testID="profile-steady-centre"
+            title={C.steadyAround}
+            sub={C.steadyAroundSub}
+            value={weightText(profile.maintainWeightKg ?? profile.goalWeightKg, units, showBoth)}
+            accessibilityLabel={`${C.steadyAround}, ${weightSpoken(profile.maintainWeightKg ?? profile.goalWeightKg, { units, showBoth })}`}
+          />
+        ) : (
+          <Row testID="profile-goal" title={C.goal} value={weightText(profile.goalWeightKg, units, showBoth)} onPress={() => setOpen('goal')} accessibilityLabel={`${C.goal}, ${weightSpoken(profile.goalWeightKg, { units, showBoth })}`} />
+        )}
         <Row testID="profile-start" title={C.start} sub={C.startSub} value={weightText(profile.startWeightKg, units, showBoth)} last />
       </Section>
 
@@ -179,23 +229,6 @@ function HeightSheet({ units, cm, busy, onSave, onDismiss }: { units: Units; cm:
         </View>
       )}
       <FieldError message={value === null ? C.heightError(range) : null} />
-      <Button title={C.save} busy={busy} disabled={value === null} onPress={() => value !== null && onSave(value)} />
-      <Button variant="plain" title={C.cancel} disabled={busy} onPress={onDismiss} />
-    </Sheet>
-  );
-}
-
-function GoalSheet({ units, kg, busy, onSave, onDismiss }: { units: Units; kg: number; busy: boolean; onSave: (kg: number) => void; onDismiss: () => void }) {
-  const { t } = useTheme();
-  const [text, setText] = useState(kgToWeightText(kg, units));
-  const value = parseGoal(text, units);
-  return (
-    <Sheet onDismiss={() => (busy ? undefined : onDismiss())}>
-      <Text accessibilityRole="header" style={[titleStyle, { color: t.text }]}>
-        {C.goalTitle}
-      </Text>
-      <Field label={units === 'imperial' ? 'Pounds' : 'Kilograms'} testID="profile-goal-input" value={text} onChangeText={setText} keyboardType="decimal-pad" maxLength={6} />
-      <FieldError message={value === null ? C.goalError : null} />
       <Button title={C.save} busy={busy} disabled={value === null} onPress={() => value !== null && onSave(value)} />
       <Button variant="plain" title={C.cancel} disabled={busy} onPress={onDismiss} />
     </Sheet>

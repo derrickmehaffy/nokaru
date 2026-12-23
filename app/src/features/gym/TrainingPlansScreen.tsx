@@ -19,7 +19,7 @@ export const LARGE_TEXT = 1.5;
  * Settings › Gym › Your plan (training-plans.md §7): the built-in plan and every live plan, the one
  * the next Start runs marked "In use". Choosing one switches the active plan from the next workout;
  * a workout already open keeps its sets. A plan this build can't run is listed but can't be chosen.
- * Plans are built and edited on the web: nothing here edits one.
+ * New plan opens the plan editor (training-plans.md §7a) on a blank plan or a library plan's copy.
  */
 export function TrainingPlansScreen() {
   const { t } = useTheme();
@@ -94,6 +94,19 @@ function PlanList() {
           </View>
         ))}
       </View>
+      <Pressable
+        testID="plans-new"
+        accessibilityRole="button"
+        accessibilityLabel={`${copy['planEdit.new']}, ${copy['planEdit.new.sub']}`}
+        onPress={() => router.push('/settings/plan-new' as Href)}
+        style={[styles.library, { backgroundColor: t.surface }]}
+      >
+        <View style={styles.names}>
+          <Text style={[body, { color: t.text, fontFamily: fonts.body600 }]}>{copy['planEdit.new']}</Text>
+          <Text style={[caption, { color: t.muted }]}>{copy['planEdit.new.sub']}</Text>
+        </View>
+        <Icon name="add" size={24} color={t.muted} />
+      </Pressable>
       <Pressable
         testID="plans-library"
         accessibilityRole="button"

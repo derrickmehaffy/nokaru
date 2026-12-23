@@ -9,6 +9,7 @@ import { createMemoryDb, memoryChangeSource } from '@/data/db.memory';
 import { DbProvider } from '@/data/DbProvider';
 import { setDbChangeSource } from '@/data/live';
 import { logWeight } from '@/features/progress/logic';
+import { useAppConfig } from '@/features/appConfig/appConfig';
 import { useNetwork } from '@/state/network';
 import { useProfile } from '@/state/profile';
 import { clearProfilePatch, queueProfilePatch, useProfilePatch } from '@/state/profilePatch';
@@ -183,6 +184,56 @@ describe('Settings › Profile', () => {
     await logWeight(db, { weightKg: 69.8, tz: 'UTC', at: Date.parse('2026-12-08T20:00:00Z') });
     await open();
     await waitFor(() => expect(rowValue('profile-current')).toHaveTextContent('70.4 kg', { exact: false }));
+  });
+
+  it('no goal choice without app-config maintenanceGoal (#958)', async () => {
+    await open();
+    expect(screen.queryByTestId('profile-goal-choice')).toBeNull();
+  });
+
+  it('keep my weight steady: asks first, then sets the centre (the latest weigh-in here) and the goal weight (#958)', async () => {
+    useAppConfig.setState({ maintenanceGoal: true });
+    await logWeight(db, { weightKg: 69.8, tz: 'UTC', at: Date.parse('2026-12-08T08:00:00Z') });
+    await open();
+    await fireEvent.press(screen.getByRole('radio', { name: /^Keep my weight steady/ }));
+    expect(await screen.findByText('Keep your weight steady?')).toBeOnTheScreen();
+    expect(pending()).toBeNull();
+    await fireEvent.press(screen.getByText('Keep it steady'));
+    await waitFor(() => expect(pending()).toMatchObject({ goal: 'maintain', goalWeightKg: 69.8, maintainWeightKg: 69.8 }));
+    useAppConfig.setState({ maintenanceGoal: false });
+  });
+
+  it('in maintain the goal weight row gives way to "Steady around", and losing asks for a goal below the current weight (#958, QA 2 on #1066)', async () => {
+    useAppConfig.setState({ maintenanceGoal: true });
+    await logWeight(db, { weightKg: 61.2, tz: 'UTC', at: Date.parse('2026-12-08T08:00:00Z') });
+    await open({ goal: 'maintain', maintainWeightKg: 61.2, goalWeightKg: 61.2 });
+    expect(screen.queryByTestId('profile-goal')).toBeNull();
+    expect(rowValue('profile-steady-centre')).toHaveTextContent('61.2 kg', { exact: false });
+    await fireEvent.press(screen.getByRole('radio', { name: /^Lose weight/ }));
+    // Worded for someone who started on steady too
+    expect(await screen.findByText('Aim to lose weight?')).toBeOnTheScreen();
+    expect(screen.queryByText(/Go back/)).toBeNull();
+    // Steady's goal weight is the current weight: a loss needs a goal below it
+    expect(screen.getByText('Enter a goal below your current weight (61.2 kg).')).toBeOnTheScreen();
+    // The sheet's confirm button shares the option's words; the sheet is drawn last
+    await fireEvent.press(screen.getAllByText('Lose weight').at(-1)!);
+    expect(pending()).toBeNull();
+    await fireEvent.changeText(screen.getByTestId('profile-goal-input'), '58');
+    expect(screen.queryByText(/below your current weight/)).toBeNull();
+    await fireEvent.press(screen.getAllByText('Lose weight').at(-1)!);
+    await waitFor(() => expect(pending()).toMatchObject({ goal: 'lose', goalWeightKg: 58 }));
+    useAppConfig.setState({ maintenanceGoal: false });
+  });
+
+  it('"Not now" on the switch to losing keeps steady (QA 2 on #1066)', async () => {
+    useAppConfig.setState({ maintenanceGoal: true });
+    await open({ goal: 'maintain', maintainWeightKg: 61.2, goalWeightKg: 61.2 });
+    await fireEvent.press(screen.getByRole('radio', { name: /^Lose weight/ }));
+    expect(await screen.findByText('Aim to lose weight?')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByText('Not now'));
+    expect(screen.queryByText('Aim to lose weight?')).toBeNull();
+    expect(pending()).toBeNull();
+    useAppConfig.setState({ maintenanceGoal: false });
   });
 
   it('has no Save on the starting weight', async () => {

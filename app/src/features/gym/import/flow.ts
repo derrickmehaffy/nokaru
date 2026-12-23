@@ -44,7 +44,8 @@ export function nameRows(g: Grouped, source: ImportSource, picked: Readonly<Reco
   const count = new Map<string, number>();
   for (const s of g.sessions) for (const l of s.lifts) count.set(l.name, (count.get(l.name) ?? 0) + l.sets.length);
   const rows = [...count].map(([name, sets]) => {
-    const p = picked[name];
+    // Own keys only, as resolveName: a name like "constructor" isn't a pick (Security on #1128)
+    const p = Object.prototype.hasOwnProperty.call(picked, name) ? picked[name] : undefined;
     if (p) return { name, sets, choice: p, auto: false };
     const r = resolveName(source, name, remembered);
     return { name, sets, choice: r, auto: r !== null && r !== 'skip' && matchLift(name) === r };

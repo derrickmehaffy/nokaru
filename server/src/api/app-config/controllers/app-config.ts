@@ -141,6 +141,10 @@ export default {
       exportStream: true,
       // pauses.md §1 (#981): the synced pauses type, and the check-in and ramp holds
       pauses: true,
+      // mcp-voice-control.md §13 (#950): the snapshot's `rate_set` and a set's rating, after the app's #1158
+      liveRateSet: true,
+      // warmup-templates.md §3 (#976): the synced warm-up templates type, after the app's #1185 and #1186
+      warmupTemplates: true,
       ...(offContact() || offFakeOn() ? { barcodeLookup: true as const } : {}),
       ...(foodProfileOn() ? { foodProfile: true as const } : {}),
       // mcp-food-profile.md §1: the Settings row for Claude's food-profile area, only with both switches on

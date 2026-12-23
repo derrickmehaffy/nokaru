@@ -119,3 +119,17 @@ it('none between (0 s): a working set of a pair ends a rest still running, a war
   await tick('leg-press', a[1]!);
   expect(loadDraft()!.rest ?? null).toBeNull();
 });
+
+it('List: none between (0 s), so A1 opens the partner\'s card at once (QA 2 on #1111)', async () => {
+  useAppConfig.setState({ supersets: true });
+  await openDay();
+  await fireEvent.press(screen.getByTestId('more-leg-press'));
+  await fireEvent.press(screen.getByTestId('more-pair-leg-press'));
+  const sets = loadDraft()!.exercises['leg-press'].sets;
+  // Warm-ups first, on leg press's own card
+  for (const [i, x] of sets.entries()) if (x.warmup) await fireEvent.press(screen.getByTestId(`toggle-leg-press-${i}`));
+  expect(screen.getByTestId('weight-leg-press')).toBeOnTheScreen();
+  await fireEvent.press(screen.getByTestId(`toggle-leg-press-${sets.findIndex((x) => !x.warmup)}`));
+  expect(screen.getByTestId('weight-chest-press')).toBeOnTheScreen();
+  expect(screen.queryByTestId('weight-leg-press')).toBeNull();
+});

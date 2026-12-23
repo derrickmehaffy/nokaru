@@ -44,6 +44,11 @@ export interface SetupDraft {
   startWeightKg: number | null;
   goalWeightText: string;
   goalWeightKg: number | null;
+  /**
+   * Lose weight or keep it steady (maintenance.md §1; asked only with app-config `maintenanceGoal`).
+   * Steady needs no goal weight: the start weight is the centre, and the goal weight mirrors it.
+   */
+  goal: 'lose' | 'maintain';
   /** From a 400's zod issues (or the client-side check), by field. */
   fieldErrors: Partial<Record<SetupField, string>>;
 }
@@ -57,6 +62,7 @@ interface SetupDraftState extends SetupDraft {
   setActivityLevel: (level: ActivityLevel) => void;
   setStartWeight: (text: string) => void;
   setGoalWeight: (text: string) => void;
+  setGoal: (goal: 'lose' | 'maintain') => void;
   setFieldErrors: (errors: SetupDraft['fieldErrors']) => void;
   reset: () => void;
 }
@@ -74,6 +80,7 @@ const initial: SetupDraft = {
   startWeightKg: null,
   goalWeightText: '',
   goalWeightKg: null,
+  goal: 'lose',
   fieldErrors: {},
 };
 
@@ -185,6 +192,7 @@ export const useSetupDraft = create<SetupDraftState>()((set) => ({
       goalWeightKg: weightTextToKg(goalWeightText, s.units),
       fieldErrors: without(s.fieldErrors, 'goalWeightKg'),
     })),
+  setGoal: (goal) => set((s) => ({ goal, fieldErrors: without(s.fieldErrors, 'goalWeightKg') })),
   setFieldErrors: (fieldErrors) => set({ fieldErrors }),
   reset: () => set(initial),
 }));
@@ -220,5 +228,8 @@ export function missingScrollY(missing: readonly AboutYouField[], blockY: number
 
 /** Step 2's weights are set and valid. */
 export function weightsComplete(d: SetupDraft): boolean {
-  return d.startWeightKg != null && d.goalWeightKg != null;
+  return d.startWeightKg != null && (d.goal === 'maintain' || d.goalWeightKg != null);
 }
+
+/** The goal weight setup saves: the typed one, or the start weight when keeping steady (maintenance.md §1). */
+export const setupGoalWeightKg = (d: SetupDraft): number | null => (d.goal === 'maintain' ? d.startWeightKg : d.goalWeightKg);

@@ -14,10 +14,10 @@ import { apiFetch } from '../api/client';
 import { handleForbidden } from '../auth/state';
 import { now } from '../data/clock';
 import { runGuarded, type Api } from '../data/sync';
-import { serverHasTargetsVersion } from '../features/appConfig/appConfig';
+import { serverHasMaintenanceGoal, serverHasTargetsVersion } from '../features/appConfig/appConfig';
 import { clearProfilePatch, flushProfilePatchDetailed, queueProfilePatch } from '../state/profilePatch';
 import type { ThemePreference } from '../state/settings';
-import type { SetupDraft, SetupField } from '../state/setupDraft';
+import { setupGoalWeightKg, type SetupDraft, type SetupField } from '../state/setupDraft';
 
 /** The raw device zone; an object so tests can stub it (jest's Intl isn't the module's). */
 export const device = {
@@ -60,13 +60,17 @@ export function buildProfileInput(
   opts: { theme: ThemePreference; timezone?: string; at?: number },
 ): ProfileDraftInput {
   const timezone = opts.timezone ?? deviceTimeZone();
+  // Keep steady (maintenance.md §1): the start weight is the centre and the goal weight; sent only
+  // while the server announces maintenanceGoal
+  const steady = d.goal === 'maintain' && serverHasMaintenanceGoal() && d.startWeightKg != null;
   return {
     heightCm: d.heightCm ?? undefined,
     birthDate: d.birthDate ?? undefined,
     formulaBasis: d.formulaBasis ?? undefined,
     activityLevel: d.activityLevel ?? undefined,
     startWeightKg: d.startWeightKg ?? undefined,
-    goalWeightKg: d.goalWeightKg ?? undefined,
+    goalWeightKg: (steady ? setupGoalWeightKg(d) : d.goalWeightKg) ?? undefined,
+    ...(steady ? { goal: 'maintain' as const, maintainWeightKg: d.startWeightKg ?? undefined } : {}),
     startDate: localDateOf(new Date(opts.at ?? now()), timezone),
     units: d.units,
     timezone,

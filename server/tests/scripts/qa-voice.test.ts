@@ -78,7 +78,9 @@ describe('toolCall', () => {
   it('only the live voice tools, with a JSON object of arguments', () => {
     expect(toolCall('log_set', '{"reps":8}')).toEqual({ ok: true, tool: 'log_set', args: { reps: 8 } });
     expect(toolCall('end_workout', undefined)).toEqual({ ok: true, tool: 'end_workout', args: {} });
-    expect(QA_VOICE_TOOLS).toEqual(expect.arrayContaining(['start_workout', 'log_set', 'skip_lift', 'set_next_weight', 'add_lift', 'end_workout']));
+    // mcp-voice-control.md §13: the standalone rating tool, for a device pass
+    expect(toolCall('rate_set', '{"effort":"hard"}')).toEqual({ ok: true, tool: 'rate_set', args: { effort: 'hard' } });
+    expect(QA_VOICE_TOOLS).toEqual(expect.arrayContaining(['start_workout', 'log_set', 'rate_set', 'skip_lift', 'set_next_weight', 'add_lift', 'end_workout']));
     for (const [tool, json] of [
       ['log_meal', '{}'],
       ['get_today', undefined],

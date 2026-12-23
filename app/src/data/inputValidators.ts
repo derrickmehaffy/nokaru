@@ -29,6 +29,7 @@ import {
   PLAN_TEMPLATES,
   planIssues,
   TrainingPlanFieldsSchema,
+  TrainingPlanPatch,
   Correction,
   DailyStepsInput,
   WaterEntryInput,
@@ -56,6 +57,8 @@ import {
   bodyIssues,
   sessionRepeatIssues,
   KeptLiftInput,
+  WarmupSets,
+  WarmupTemplateInput,
 } from '@nokaru/shared';
 import { z } from 'zod';
 
@@ -180,16 +183,26 @@ const KeptLiftCreate = KeptLiftInput.strict().refine((v) => Date.parse(v.addedAt
   path: ['addedAt'],
 });
 const KeptLiftUpdate = z.object({}).strict();
+/**
+ * Saved warm-ups (warmup-templates.md §1, #976): the shared WarmupTemplateInput (an external-load plan
+ * lift, 1–2 rising sets of `{ pct, reps }`), strict. An update replaces `sets` whole and nothing else
+ * (`exerciseId` is fixed at create).
+ */
+const WarmupTemplateCreate = WarmupTemplateInput.strict();
+const WarmupTemplateUpdate = z.object({ sets: WarmupSets }).strict();
 
 /**
- * Training plans (training-plans.md §2, §7 "The phone's plan library"): the web builds and edits them.
- * This phone starts one from a template, unedited, and switches which one is active. So a create is a
- * template's plan exactly as bundled (`source: 'template'`, a known `templateId`, the template's own
- * name and content; `revision` 1 stays on the local row, sync never sends it), and an update carries
- * `active` and nothing else (the server turns the owner's other plans off in the same write, §3).
+ * Training plans (training-plans.md §2, §7, §7a). This phone starts a plan from a template, unedited,
+ * builds and edits plans in its editor (#1002), and switches which one is active.
+ * - A create is either a template's plan exactly as bundled (`source: 'template'`, a known
+ *   `templateId`, the template's own name and content), or the user's own (`scratch` or `copy`,
+ *   `templateId` null) under the whole-plan rules (`planIssues`). `revision` 1 stays on the local
+ *   row; sync never sends it.
+ * - An update is the shared PUT schema (`TrainingPlanPatch`), strict. The editor checks the merged
+ *   plan with `TrainingPlanInput` before it enqueues (planEditor.ts); the server checks it again.
  */
 const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-const TrainingPlanCreate = TrainingPlanFieldsSchema.extend({ source: z.literal('template'), templateId: z.string(), revision: z.literal(1) })
+const TrainingPlanTemplateCreate = TrainingPlanFieldsSchema.extend({ source: z.literal('template'), templateId: z.string(), revision: z.literal(1) })
   .strict()
   .superRefine((plan, ctx) => {
     const t = PLAN_TEMPLATES.find((x) => x.id === plan.templateId);
@@ -204,11 +217,18 @@ const TrainingPlanCreate = TrainingPlanFieldsSchema.extend({ source: z.literal('
       sameJson(plan.days, p.days) &&
       sameJson(plan.weekdays ?? null, p.weekdays ?? null) &&
       sameJson(plan.lighterWeeks, p.lighterWeeks) &&
-      sameJson(plan.weekSets, p.weekSets);
+      sameJson(plan.weekSets, p.weekSets) &&
+      (plan.lighterLoadPct ?? null) === (p.lighterLoadPct ?? null);
     if (!unedited) ctx.addIssue({ code: 'custom', path: ['days'], message: 'A template’s plan, unedited' });
     for (const issue of planIssues(plan)) ctx.addIssue({ code: 'custom', path: issue.path, message: issue.message });
   });
-const TrainingPlanUpdate = z.object({ active: z.boolean() }).strict();
+const TrainingPlanOwnCreate = TrainingPlanFieldsSchema.extend({ source: z.enum(['scratch', 'copy']), templateId: z.null(), revision: z.literal(1) })
+  .strict()
+  .superRefine((plan, ctx) => {
+    for (const issue of planIssues(plan)) ctx.addIssue({ code: 'custom', path: issue.path, message: issue.message });
+  });
+const TrainingPlanCreate = z.union([TrainingPlanTemplateCreate, TrainingPlanOwnCreate]);
+const TrainingPlanUpdate = TrainingPlanPatch.strict();
 /**
  * Planned breaks (pauses.md §1): the shared shape and length rule; the date-relative rules (14 back,
  * 365 ahead, no overlap, 5 open) are pauses/data.ts's before enqueue, and the server's.
@@ -232,6 +252,7 @@ export const INPUT_SCHEMAS: Record<PushEntity, { create: z.ZodType; update: z.Zo
   sleep_nights: { create: SleepNightCreate, update: SleepNightUpdate },
   body_measurements: { create: BodyCreate, update: BodyUpdate },
   kept_lifts: { create: KeptLiftCreate, update: KeptLiftUpdate },
+  warmup_templates: { create: WarmupTemplateCreate, update: WarmupTemplateUpdate },
   training_plans: { create: TrainingPlanCreate, update: TrainingPlanUpdate },
   day_tags: { create: DayTagCreate, update: DayTagUpdate },
   pauses: { create: PauseCreate, update: PauseUpdate },

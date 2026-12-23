@@ -1,7 +1,8 @@
 /**
- * Custom training plans on the phone (docs/contracts/training-plans.md): the web builds and edits
- * them; the phone reads them, runs the active one from the next Start, and switches which one is
- * active. The plan library (planLibrary.ts) starts one from a template, unedited; nothing edits one.
+ * Custom training plans on the phone (docs/contracts/training-plans.md): the web and the phone's
+ * editor (planEditor.ts, §7a) build and edit them; the phone runs the active one from the next Start
+ * and switches which one is active. The plan library (planLibrary.ts) starts one from a template,
+ * unedited.
  *
  * - Only while the server announces `trainingPlans` (§7). Off, there is no active plan: the built-in
  *   plan runs exactly as before.
@@ -43,10 +44,12 @@ export interface RunnablePlan {
   weekSets: { fromWeek: number; setsDelta: number }[];
   /** A suggestion only (0 = Sunday … 6 = Saturday, one per day), or null. */
   weekdays: number[] | null;
+  /** plan-week-values.md §2: the plan's lighter-week load (50–95), or null (sets-only lighter weeks). */
+  lighterLoadPct: number | null;
   updatedAt: string;
 }
 
-const PlanContent = TrainingPlanFieldsSchema.pick({ weeks: true, days: true, lighterWeeks: true, weekSets: true, weekdays: true });
+const PlanContent = TrainingPlanFieldsSchema.pick({ weeks: true, days: true, lighterWeeks: true, weekSets: true, weekdays: true, lighterLoadPct: true });
 
 /**
  * The plan as the phone runs it, or null when it can't be run: no server id yet, a revision that
@@ -55,7 +58,7 @@ const PlanContent = TrainingPlanFieldsSchema.pick({ weeks: true, days: true, lig
  */
 export function runnablePlan(row: TrainingPlanRow): RunnablePlan | null {
   if (row.deletedAt !== null || !row.documentId || !Number.isInteger(row.revision) || row.revision < 1) return null;
-  const parsed = PlanContent.safeParse({ weeks: row.weeks, days: row.days, lighterWeeks: row.lighterWeeks, weekSets: row.weekSets, weekdays: row.weekdays ?? null });
+  const parsed = PlanContent.safeParse({ weeks: row.weeks, days: row.days, lighterWeeks: row.lighterWeeks, weekSets: row.weekSets, weekdays: row.weekdays ?? null, lighterLoadPct: row.lighterLoadPct ?? null });
   if (!parsed.success) return null;
   const c = parsed.data;
   return {
@@ -68,6 +71,7 @@ export function runnablePlan(row: TrainingPlanRow): RunnablePlan | null {
     lighterWeeks: c.lighterWeeks,
     weekSets: c.weekSets,
     weekdays: c.weekdays ?? null,
+    lighterLoadPct: c.lighterLoadPct ?? null,
     updatedAt: row.updatedAt,
   };
 }

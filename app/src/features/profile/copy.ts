@@ -29,5 +29,26 @@ export const PROFILE_COPY = {
   pending: 'Saved on this phone. It syncs when you’re online.',
   invalid: "Couldn't save that. Check it and try again.",
   failed: "Couldn't save that. Try again.",
+  // Maintenance mode (maintenance.md §5, #958): never a promise of a quick effect
+  goalSection: 'Your goal',
+  goalLose: 'Lose weight',
+  goalLoseSub: 'A moderate deficit, tuned to your trend.',
+  goalSteady: 'Keep my weight steady',
+  goalSteadySub: 'No deficit. Nokaru helps you hold your weight where it is.',
+  toSteadyTitle: 'Keep your weight steady?',
+  toSteadyMessage: (centre: string) =>
+    `Nokaru stops aiming for a loss and keeps your trend around ${centre}. Your calorie target moves up to about what a typical day uses.`,
+  toSteadyMessageManual: (centre: string) =>
+    `Nokaru stops aiming for a loss and keeps your trend around ${centre}. Your calorie target is set by hand, so it stays as it is.`,
+  toSteadyConfirm: 'Keep it steady',
+  // Worded for someone who started on steady too, and it asks for the goal: steady's goal weight is
+  // the current weight, a deficit with nothing to lose (QA 2 on #1066)
+  toLoseTitle: 'Aim to lose weight?',
+  toLoseMessage: "Nokaru aims for a moderate loss. Enter the weight you'd like to reach.",
+  toLoseBelow: (now: string) => `Enter a goal below your current weight (${now}).`,
+  toLoseConfirm: 'Lose weight',
+  keepAsIs: 'Not now',
+  steadyAround: 'Steady around',
+  steadyAroundSub: 'Your trend when you chose to keep it steady.',
   raised: (kcal: string) => `Your calorie target went up to ${kcal} kcal, the lowest for this basis.`,
 } as const;

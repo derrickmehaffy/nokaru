@@ -106,6 +106,15 @@ export const copy = {
   'lift.weight': 'Weight · {unit}',
   // An assisted lift's number is the help (#1125): its field says so, in sight and spoken
   'lift.weight.assist': 'Help · {unit}',
+  // #964: the cover screen's number pad
+  'pad.delete': 'Delete',
+  'pad.point': 'point',
+  'pad.max': 'Max {max}',
+  'pad.prev': 'Previous set',
+  'pad.next': 'Next set',
+  'pad.title.weight': '{machine} · {what}',
+  'pad.title.reps': '{machine} · {set} reps',
+  'pad.open.hint': 'Opens the number pad',
   // App copy, new for sign-off (owner decision 2026-12-16): what the weight number means, under it
   'weight.basis.per_dumbbell': 'per dumbbell',
   'weight.basis.dumbbell': 'dumbbell',
@@ -146,6 +155,9 @@ export const copy = {
   'lift.swap.notHere.which': "Which one isn't here?",
   // added (PM ruling on the H review, option b): the swap sheet once the slot has a done set.
   'lift.swap.logged': "You've logged sets here. Finish this one, or do it later.",
+  // #992: the machine got taken after a set or two; the sets done stay as they were
+  'lift.swap.rest.intro': 'Your logged sets stay as {machine}. Do the rest on another lift, wait, or do it later.',
+  'lift.swap.rest': 'Do the rest on',
   'lift.skip.row': '{machine} · not possible here',
   'lift.skip.change': 'Change equipment',
   'lift.last.otherGym': 'Last time: {weight} × {reps} at {gym}',
@@ -284,6 +296,8 @@ export const copy = {
   'hint.addWeight': 'Next time: try {nextWeight}',
   'hint.repsTo15': 'Next time: same weight, aim for {reps} reps',
   'hint.holdWeight': 'Next time: same weight, aim for {reps} on every set',
+  // plan-week-values.md §2 (#1003): a scheduled lighter week's reduced weight
+  'hint.lighter': 'Lighter week: {reps} at {weight}',
   // #950 (Server's shared rule; App 1 owns the words): the last working set felt hard or went to failure
   'hint.holdHard': 'Same weight: last set felt hard',
   // #950: the synced preference's switch (Settings › Gym)
@@ -301,6 +315,10 @@ export const copy = {
   // start light (the weight field keeps last time's weight then).
   'hint.startLight': 'Same as last time: your readiness check said start light',
   'hint.startLight.assist': 'Same help as last time: your readiness check said start light',
+  // #994: a hurt hold on this lift (no advice: what stayed and why). Never the area: the gym day is
+  // read in public (the PM on #1167); the area shows only on the session's review
+  'hint.hurtHold': 'Same as last time: you said something hurt',
+  'hint.hurtHold.assist': 'Same help as last time: you said something hurt',
   // App copy, PM-approved: in place of the hint when the weight field started at the
   // suggestion, so the line explains today's number ({step}: the change, "5 lb", only when it is the
   // normal step; {weight}: today's).
@@ -582,6 +600,8 @@ export const copy = {
   // App copy, PM-approved: the Settings › Gym switch and its one-line description.
   'settings.onePage': 'One exercise at a time',
   'settings.onePage.sub': 'On the folded screen, show just the current exercise',
+  'settings.numberPad': 'Big number pad',
+  'settings.numberPad.sub': 'On the folded screen, tap a weight or reps to type on large keys',
   // App copy, new for sign-off: the one gym-day layout row once preferences sync (preferences.md §4)
   'settings.dayLayout.sub': 'On the folded screen. Saved to your account, and you can switch in the middle of a workout',
   'settings.dayLayout.list': 'List',
@@ -745,6 +765,17 @@ export const copy = {
   // App copy, new for sign-off
   'warmups.more.remove.hint': "It won't be saved with the session",
   // App copy, new for sign-off (UI/UX deep dive #2): the warm-up menu's way to switch them off.
+  // App copy, new for sign-off: saved warm-ups per lift (#976, warmup-templates.md). Lift names are
+  // library names.
+  'warmups.template.save': 'Save as my warm-up for {lift}',
+  'warmups.template.update': 'Update my warm-up for {lift}',
+  'warmups.template.save.hint': 'These warm-ups, as a share of your working weight, each time you start this lift',
+  'warmups.template.saved': 'Saved. {lift} starts with this warm-up from now on.',
+  'warmups.template.standard': 'Use the standard warm-up',
+  'warmups.template.standard.hint': 'Forget the warm-up saved for {lift}',
+  'warmups.template.removed': '{lift} is back to the standard warm-up.',
+  'warmups.template.full': 'You have 200 saved warm-ups, the most there can be.',
+  'warmups.template.failed': 'The warm-up couldn’t be saved · try again',
   'warmups.more.off': 'Turn off warm-up sets',
   // App copy, new for sign-off
   'warmups.more.off.hint': 'For this workout, or always',
@@ -840,8 +871,11 @@ export const copy = {
   'setWeight.value': '{weight} {unit}',
   // App copy, new for sign-off: the row's weight spoken, "Set 2, 90 pounds, change weight".
   'setWeight.a11y': 'Set {n}, {weight}, change weight',
+  // An assisted lift's number is the help (#1125): its row and steppers say so
+  'setWeight.a11y.assist': 'Set {n}, {weight}, change help',
   // App copy, new for sign-off
   'setWeight.a11y.hint': "Opens a sheet to change this set's weight",
+  'setWeight.a11y.hint.assist': "Opens a sheet to change this set's help",
   // App copy, new for sign-off: the set's weight sheet.
   'setWeight.sheet.title': '{machine} · Set {n}',
   // App copy, new for sign-off: the typed weight, spoken.
@@ -1066,7 +1100,7 @@ export const copy = {
   'plans.cantRun': 'Update Nokaru to use this plan',
   'plans.view': 'View plan',
   'plans.note': 'A switch applies from your next workout. A workout already open keeps its sets.',
-  'plans.web': 'Plans are built and edited on the web.',
+  'plans.web': 'You can also build and edit plans on the web.',
   'plans.switched': 'Plan switched. It applies from your next workout.',
   'plans.gone': "This plan isn't on this phone any more.",
   'plans.off': 'Training plans are not available yet.',
@@ -1105,7 +1139,115 @@ export const copy = {
   'library.failed': "Couldn't add that plan · try again",
   'library.missing': "That plan isn't in this version of Nokaru.",
   'library.next': 'Leads on to',
-  'library.note': 'Plans from the library are used as they are. To change one, edit it on the web.',
+  'library.note': 'Plans from the library start as they are. To change one, open it in Your plan and choose Edit.',
+
+  // App copy, new for sign-off: the plan editor (training-plans.md §7a, #1002). Plan, day and lift
+  // names never go into these strings: they're shown in their own Text, or as a screen reader's
+  // name for a row ("Move {name} up" is spoken only).
+  'planEdit.title.new': 'New plan',
+  'planEdit.new': 'New plan',
+  'planEdit.new.sub': 'Build your own, or start from a plan in the library',
+  'planEdit.new.blank': 'Start from nothing',
+  'planEdit.new.blank.sub': 'One day, no lifts yet',
+  'planEdit.new.from': 'Start from a library plan',
+  'planEdit.new.dayName': 'Day 1',
+  'planEdit.open': 'Edit plan',
+  'planEdit.wait': 'You can edit this plan once it has synced.',
+  'planEdit.cantEdit': 'Update Nokaru to edit this plan.',
+  'planEdit.title.edit': 'Edit plan',
+  'planEdit.none': 'There is no plan open to edit.',
+  'planEdit.name': 'Plan name',
+  'planEdit.weeks': 'Weeks',
+  'planEdit.weeks.value': '{n} {weeksWord}',
+  'planEdit.weeks.less': 'Fewer weeks',
+  'planEdit.weeks.more': 'More weeks',
+  'planEdit.weeks.floor': 'Week-by-week reps run to week {week}, so the plan keeps at least {week} weeks. Change them on the web.',
+  'planEdit.lighter': 'Lighter weeks',
+  'planEdit.lighter.hint': 'One set fewer on each lift that week, and no optional sets.',
+  'planEdit.lighter.week': 'Week {n}',
+  'planEdit.lighter.weekOn': 'Week {n}, lighter',
+  'planEdit.load': 'Lighter-week weight',
+  'planEdit.load.off': 'Same weight',
+  'planEdit.load.value': '{pct}% of the working weight',
+  'planEdit.load.less': 'Lighter',
+  'planEdit.load.more': 'Heavier',
+  'planEdit.days': 'Days',
+  'planEdit.day.lifts': '{n} {liftWord} · up to {sets} sets',
+  'planEdit.day.noLifts': 'No lifts yet',
+  'planEdit.edit': 'Edit',
+  'planEdit.up': 'Up',
+  'planEdit.down': 'Down',
+  'planEdit.remove': 'Remove',
+  'planEdit.a11y.edit': 'Edit {name}',
+  'planEdit.a11y.up': 'Move {name} up',
+  'planEdit.a11y.down': 'Move {name} down',
+  'planEdit.a11y.remove': 'Remove {name}',
+  'planEdit.day.add': 'Add a day',
+  'planEdit.day.newName': 'Day {n}',
+  'planEdit.own': 'Editing makes this your own plan',
+  'planEdit.save': 'Save plan',
+  'planEdit.cancel': 'Cancel',
+  'planEdit.saved': 'Plan saved. Changes apply from your next workout.',
+  'planEdit.issue.name': 'Give the plan a name to save it',
+  'planEdit.issue.dayName': 'Give day {n} a name to save it',
+  'planEdit.issue.noLifts': 'Day {n} needs a lift to save it',
+  'planEdit.issue.cap': 'Day {n} has {sets} sets in week {week}; the most is 60',
+  'planEdit.issue.day': 'Something in day {n} can’t be saved yet',
+  'planEdit.issue.plan': 'Something in the plan can’t be saved yet',
+  'planEdit.tooMany': 'You have 20 plans, the most there can be. Delete one to save a new one.',
+  'planEdit.changed': 'This plan changed on another device. Reload it to see the latest.',
+  'planEdit.reload': 'Reload',
+  'planEdit.failed': 'The plan couldn’t be saved · try again',
+  'planDay.title': 'Edit day',
+  'planDay.gone': 'This day isn’t in the plan any more.',
+  'planDay.name': 'Day name',
+  'planDay.warmup': 'Warm-up',
+  'planDay.finisher': 'Finisher',
+  'planDay.minutes': '{n} min',
+  'planDay.warmup.less': 'Shorter warm-up',
+  'planDay.warmup.more': 'Longer warm-up',
+  'planDay.finisher.less': 'Shorter finisher',
+  'planDay.finisher.more': 'Longer finisher',
+  'planDay.lifts': 'Lifts',
+  'planDay.super': 'In a superset',
+  'planDay.superHint': 'Moves that would split a superset are made on the web.',
+  'planDay.weekly': 'Changes week by week · on the web',
+  'planDay.add': 'Add a lift',
+  'planDay.full': '14 lifts is the most for one day.',
+  'planDay.cap': 'Up to {sets} of 60 sets a workout, warm-ups included',
+  'planLift.done': 'Done',
+  'planLift.weekly': 'This lift changes week by week (set on the web), so these may not apply every week.',
+  'planLift.sets': 'Sets',
+  'planLift.sets.less': 'Fewer sets',
+  'planLift.sets.more': 'More sets',
+  'planLift.optional': 'Optional sets',
+  'planLift.optional.none': 'None',
+  'planLift.optional.less': 'Fewer optional sets',
+  'planLift.optional.more': 'More optional sets',
+  'planLift.reps': 'Reps',
+  'planLift.reps.low': 'Fewest',
+  'planLift.reps.high': 'Most',
+  'planLift.repMin.less': 'Fewer reps at the low end',
+  'planLift.repMin.more': 'More reps at the low end',
+  'planLift.repMax.less': 'Fewer reps at the high end',
+  'planLift.repMax.more': 'More reps at the high end',
+  'planLift.rest': 'Rest',
+  'planLift.rest.less': 'Shorter rest',
+  'planLift.rest.more': 'Longer rest',
+  'planLift.warmup': 'Warm-up sets',
+  'planLift.warmup.sub': 'Two lighter sets before the first working set',
+  'planLift.progression': 'How it goes up',
+  'planLift.progression.double': 'Reps, then weight',
+  'planLift.progression.reps': 'Reps only',
+  'planLift.progression.none': 'Stays the same',
+  'planLift.start': 'Start weight',
+  'planLift.start.none': 'Set a start weight',
+  'planLift.start.set': 'Set a start weight',
+  'planLift.start.a11y': 'Start weight, {weight}. Change it',
+  'planLift.start.clear': 'No start weight',
+  'planLift.start.title': 'Start weight',
+  'planLift.unit': 'In {unit}',
+  'planLift.note': 'Note',
 
   // The desk break (gym-extras.md §2, option A without the ladder or a count): a short walk, then
   // optional extras. Never logged. It's about moving and feeling looser, never what it fixes

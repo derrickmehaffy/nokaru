@@ -80,6 +80,8 @@ export function templatePlanPayload(t: PlanTemplate, active: boolean) {
     weekdays: p.weekdays,
     lighterWeeks: p.lighterWeeks,
     weekSets: p.weekSets,
+    // plan-week-values.md §2: the template's lighter-week load (sent only with planWeekReps: sync.ts)
+    lighterLoadPct: p.lighterLoadPct ?? null,
     active,
     // The server's: 1 on the local row until the pull brings its own; never sent (sync.ts pushData)
     revision: 1 as const,

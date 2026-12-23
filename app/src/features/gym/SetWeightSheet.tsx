@@ -34,6 +34,7 @@ export function SetWeightControl({
   fieldLabel,
   onStep,
   onType,
+  assisted = false,
 }: {
   /** The field's testID; the buttons are found by their spoken labels. */
   testID: string;
@@ -45,6 +46,8 @@ export function SetWeightControl({
   fieldLabel: string;
   onStep: (dir: 1 | -1) => void;
   onType: (weight: number) => void;
+  /** An assisted lift (#1125): the buttons say "help down", "help up". */
+  assisted?: boolean;
 }) {
   const { t } = useTheme();
   const [text, setText] = useState(() => formatWeight(weight));
@@ -56,10 +59,11 @@ export function SetWeightControl({
     if (parseWeight(text) !== weight) setText(formatWeight(weight));
   }
   const step = spokenWeight(weightStep(unit), unit);
+  const what = assisted ? 'help' : 'weight';
   return (
     <Stepper
-      minusLabel={`${name} weight down ${step}`}
-      plusLabel={`${name} weight up ${step}`}
+      minusLabel={`${name} ${what} down ${step}`}
+      plusLabel={`${name} ${what} up ${step}`}
       minusText={`−${weightStepText(unit)}`}
       plusText={`+${weightStepText(unit)}`}
       onMinus={() => onStep(-1)}
@@ -186,6 +190,7 @@ export function SetWeightSheet({ machine, n, weight, unit, lift, warmup, assiste
           unit={unit}
           name={name}
           fieldLabel={fmt(warmup ? 'warmups.sheet.field.a11y' : assisted ? 'setWeight.sheet.field.assist.a11y' : 'setWeight.sheet.field.a11y', { n, unit: spokenUnit(unit) })}
+          assisted={assisted}
           onStep={onStep}
           onType={onType}
         />

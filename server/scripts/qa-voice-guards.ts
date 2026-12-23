@@ -9,7 +9,7 @@ export const LOCAL_HOST = /^(localhost|127\.0\.0\.1|\[::1\]|::1)$|\.(localhost|t
 export const QA_EMAIL = /^[^@\s]+@example\.test$/i;
 
 /** The voice tools the script may call: the live ones, nothing else on the connector. */
-export const QA_VOICE_TOOLS = ['workout_status', 'start_workout', 'log_set', 'do_later', 'undo_last', 'skip_lift', 'set_next_weight', 'add_lift', 'find_lift', 'end_workout'] as const;
+export const QA_VOICE_TOOLS = ['workout_status', 'start_workout', 'log_set', 'rate_set', 'do_later', 'undo_last', 'skip_lift', 'set_next_weight', 'add_lift', 'find_lift', 'end_workout'] as const;
 
 export type Refusal = { ok: false; message: string };
 export type Ok<T> = { ok: true } & T;

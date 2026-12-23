@@ -70,7 +70,8 @@ export type EntityName =
   | 'kept_lifts'
   | 'training_plans'
   | 'pauses'
-  | 'day_tags';
+  | 'day_tags'
+  | 'warmup_templates';
 
 export interface MealItem {
   name: string;

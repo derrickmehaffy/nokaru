@@ -66,6 +66,8 @@ export const FLAGS = [
   'dataExport',
   /** The server keeps day tags (day-tags.md: `dayTags`, a literal true): only then synced day tags sync. The Period tag is phone-only either way. */
   'dayTags',
+  /** Workout sets keep `eased` and skips take `sore` (eased-sets.md §6: `easedSets`, a literal true): only then the app sends `eased`. */
+  'easedSets',
   /** The server stores the profile's `eatingDisorderSafe` (profile.md): only then Settings offers it and the app sends it. */
   'eatingDisorderSafe',
   /** The export also streams from `GET /api/me/export` (#1039: `exportStream`, a literal true): only then the app downloads it natively. */
@@ -92,6 +94,8 @@ export const FLAGS = [
   'liveCommands',
   /** The server takes the live snapshot's per-lift `unit` (mcp-live-gym.md §2a: `liveLiftUnit`, a literal true). */
   'liveLiftUnit',
+  /** The server sends `rate_set` to a phone that lists it (mcp-voice-control.md §13: `liveRateSet`, a literal true): only then the snapshot's `accepts` lists it. */
+  'liveRateSet',
   /** The server takes the live snapshot's optional `variant` (mcp-live-gym.md §2: `liveVariant`, a literal true). */
   'liveVariant',
   /** Maintenance mode (maintenance.md §5: `maintenanceGoal`, a literal true): only then the app sends `goal` and uses the goal check-in. */
@@ -113,6 +117,8 @@ export const FLAGS = [
   'pastSetChanges',
   /** Planned breaks (pauses.md §1: `pauses`, a literal true): only then the type syncs and the app offers breaks. */
   'pauses',
+  /** Plans carry per-week reps and lighter-week loads (plan-week-values.md §3: `planWeekReps`, a literal true): only then the gym day follows the week's reps. */
+  'planWeekReps',
   /** The profile keeps synced preferences (preferences.md §7: `preferences`, a literal true): only then the app sends and reads them. */
   'preferences',
   /** The server stores the push-up ladder's rung (profile.md `pushupRung`): only then the app syncs it. */
@@ -145,6 +151,8 @@ export const FLAGS = [
   'userRecipes',
   /** The server takes the live snapshot's `accepts` and serves start requests (mcp-voice-control.md §9: `voiceControl`, a literal true). */
   'voiceControl',
+  /** The server keeps saved warm-ups per lift (warmup-templates.md §3: `warmupTemplates`, a literal true): only then templates sync and apply. */
+  'warmupTemplates',
 ] as const;
 export type Flag = (typeof FLAGS)[number];
 export type Flags = Record<Flag, boolean>;
@@ -257,6 +265,11 @@ export const serverHasLiftLibrary = (): boolean => useAppConfig.getState().liftL
 export const serverHasVoiceControl = (): boolean => useAppConfig.getState().voiceControl;
 /** Whether the server takes the live snapshot's `variant` (app-config `liveVariant: true`), as last read. */
 export const serverHasLiveVariant = (): boolean => useAppConfig.getState().liveVariant;
+/** Whether the server takes `rate_set` in `accepts` (app-config `liveRateSet: true`, mcp-voice-control.md §13), as last read. */
+export const serverHasLiveRateSet = (): boolean => useAppConfig.getState().liveRateSet;
+
+/** Whether the server keeps saved warm-ups per lift (app-config `warmupTemplates: true`, warmup-templates.md §3), as last read. */
+export const serverHasWarmupTemplates = (): boolean => useAppConfig.getState().warmupTemplates;
 
 /** Whether the server takes the live snapshot's per-lift `unit` (app-config `liveLiftUnit: true`), as last read. */
 export const serverHasLiveLiftUnit = (): boolean => useAppConfig.getState().liveLiftUnit;
@@ -287,6 +300,10 @@ export const serverHasBreakWrites = (): boolean => useAppConfig.getState().break
 export const serverHasPauses = (): boolean => useAppConfig.getState().pauses;
 /** Whether the server reads package photos (app-config `packagePhoto: true`), as last read. */
 export const serverHasPackagePhoto = (): boolean => useAppConfig.getState().packagePhoto;
+/** Whether the server keeps a set's `eased` (app-config `easedSets: true`, eased-sets.md §6), as last read. */
+export const serverHasEasedSets = (): boolean => useAppConfig.getState().easedSets;
+/** Whether plans carry per-week reps (app-config `planWeekReps: true`, plan-week-values.md §3), as last read. */
+export const serverHasPlanWeekReps = (): boolean => useAppConfig.getState().planWeekReps;
 /** Whether the server keeps day tags (app-config `dayTags: true`), as last read. */
 export const serverHasDayTags = (): boolean => useAppConfig.getState().dayTags;
 /** Whether the server stores a gym's setup notes (app-config `setupNotes: true`), as last read. */

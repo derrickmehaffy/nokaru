@@ -15,6 +15,7 @@ import { emitEnqueued, enqueueInTx } from '@/data/outbox';
 import { gyms } from '@/features/gyms/schema';
 import { markMineToWrite } from '@/features/health/gymWrite/store';
 import { atGymWhere, nokaruFirst, type GymKey } from './lastUsed';
+import { isProgressSet } from './setCount';
 import {
   WorkoutSessionInput,
   workoutSessions,
@@ -178,6 +179,11 @@ export interface LastWeight {
   sets: WorkoutSet[];
   /** Top done working weight of the session before that, if any (back-off rule). */
   previousTop: { weight: number; unit: WeightUnit } | null;
+  /**
+   * That session's custom plan week (`planWeekNo`), or null (the built-in plan, a repeat, an import):
+   * the block-change rule reads the range it was done under (plan-week-values.md §2a, #1003).
+   */
+  planWeekNo?: number | null;
 }
 
 /** A session with sets (not a bonus walk). */
@@ -212,7 +218,7 @@ function collect(rows: WorkoutSessionRow[], refOf?: (s: WorkoutSessionRow) => st
       if (!top) continue;
       const found = out[key];
       if (!found) {
-        const working = sets.filter((x) => x.done && !x.warmup).sort((a, b) => a.setIndex - b.setIndex);
+        const working = sets.filter(isProgressSet).sort((a, b) => a.setIndex - b.setIndex);
         out[key] = {
           weight: top.weight,
           unit: top.unit,
@@ -220,6 +226,7 @@ function collect(rows: WorkoutSessionRow[], refOf?: (s: WorkoutSessionRow) => st
           sequenceNo: s.sequenceNo,
           sets,
           previousTop: null,
+          planWeekNo: s.planWeekNo ?? null,
           ref,
         };
       } else if (found.previousTop === null && s.sequenceNo <= found.sequenceNo && (!refOf || ref === found.ref)) {

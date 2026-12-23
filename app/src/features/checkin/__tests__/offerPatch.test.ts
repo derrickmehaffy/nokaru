@@ -35,4 +35,8 @@ describe('offerPatch', () => {
     expect(offerPatch({ kind: 'restartLoss', newTarget: 1550 }, { ...computed, maintainWeightKg: 63.4 })).toEqual({ goal: 'lose', goalWeightKg: 63.4 });
     expect(offerPatch({ kind: 'restartLoss', newTarget: 1550 }, computed)).toEqual({ goal: 'lose', goalWeightKg: 61 });
   });
+
+  it('lose again with the goal the sheet asked for: that goal weight (QA 2 on #1066)', () => {
+    expect(offerPatch({ kind: 'restartLoss', newTarget: 1550 }, { ...computed, maintainWeightKg: 63.4 }, 58)).toEqual({ goal: 'lose', goalWeightKg: 58 });
+  });
 });

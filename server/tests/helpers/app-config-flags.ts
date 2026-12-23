@@ -26,6 +26,7 @@ export const SHIPPED_FLAGS = [
   'liftLibrary',
   'liveCommands',
   'liveLiftUnit',
+  'liveRateSet',
   'liveVariant',
   'maintenanceGoal',
   'mcpRecipes',
@@ -53,6 +54,7 @@ export const SHIPPED_FLAGS = [
   'trainingPlans',
   'userRecipes',
   'voiceControl',
+  'warmupTemplates',
 ] as const;
 
 /** The code-switched flags, as the switches stand now (the test's src copy, flipped with dist's). */

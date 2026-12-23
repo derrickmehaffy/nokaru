@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { EXERCISE_LIBRARY, EquipmentProfile, SLOTS, canDo, exerciseLoad, isCatalogLift, dropsOnLighterWeek, lighterLoadOf, normalSessions, progressionHint, progressionHintFor, planGroupOf, repsInWeek, selectExercise, sessionKind, setsFor, setsInWeek, slotOf, topWorkingWeight, weekOf, type LoggedSet, type WeightUnit } from '../shared/gym';
+import { EXERCISE_LIBRARY, EquipmentProfile, SLOTS, canDo, exerciseLoad, isCatalogLift, dropsOnLighterWeek, emptyBarWeight, lighterLoadOf, normalSessions, progressionHint, progressionHintFor, planGroupOf, repsInWeek, selectExercise, sessionKind, setsFor, setsInWeek, slotOf, topWorkingWeight, weekOf, type LoggedSet, type WeightUnit } from '../shared/gym';
 import { activePlanOf, planPositionOf } from './plans';
 import { kgToLb, lbToKg } from '../shared/units';
 
@@ -362,7 +362,8 @@ export const workoutTools = () => [
               load: lift.progression === 'reps' ? 'bodyweight' : exerciseLoad(lift.exerciseId),
               repRange: { min: reps.repMin, max: reps.repMax },
               ...(previous ? { previousRange: { min: previous.repMin, max: previous.repMax } } : {}),
-              ...(pct !== null ? { lighterPct: pct } : {}),
+              // §2 (#1155): a barbell lift's lighter week never drops below the empty bar
+              ...(pct !== null ? { lighterPct: pct, floor: emptyBarWeight(lift.exerciseId, unit) } : {}),
             });
             const { copyKey: _copyKey, ...hintData } = raw as Record<string, unknown> & { copyKey: string };
             hint = hintData;

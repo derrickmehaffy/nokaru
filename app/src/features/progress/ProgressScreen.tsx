@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentRef } from 'react';
-import { emaTrend, localDateOf } from '@nokaru/shared';
+import { emaTrend, goalOf, localDateOf, MAINTAIN_CONSTANTS } from '@nokaru/shared';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions, type ScrollViewInstance } from 'react-native';
 import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 
@@ -12,6 +12,7 @@ import { dateLabel, HERO_MAX_SCALE } from '@/features/today/logic';
 import { useLocalDate } from '@/features/today/useTodayData';
 import { unitFor } from '@/features/water/units';
 import { deviceTimeZone } from '@/setup/profile';
+import { useAppConfig } from '@/features/appConfig/appConfig';
 import { useProfile } from '@/state/profile';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radii } from '@/theme/tokens';
@@ -85,6 +86,9 @@ export function ProgressScreen() {
   // A tab with nothing in it yet (Lifts with no workouts, say) lays out 0 tall: it says so
   const [tabEmpty, setTabEmpty] = useState(false);
   const profile = useProfile((s) => s.profile);
+  // Maintenance mode (maintenance.md §5): the steady range instead of milestones and "since you started"
+  const maintenanceGoal = useAppConfig((c) => c.maintenanceGoal);
+  const steadyCentre = maintenanceGoal && profile && goalOf(profile) === 'maintain' ? (profile.maintainWeightKg ?? profile.goalWeightKg) : null;
   const tz = profile?.timezone ?? deviceTimeZone();
   const units = profile?.units ?? 'imperial';
   const showBoth = useUnitPrefs().showBoth;
@@ -191,7 +195,7 @@ export function ProgressScreen() {
     : null;
   // Started today: "since this morning", not "since Dec 7" on Dec 7 (UX deep dive, QA 2 C3)
   const changeLine =
-    summary.change && profile?.startDate ? `${summary.change} since ${profile.startDate === today ? 'this morning' : shortDate(profile.startDate)}` : null;
+    steadyCentre == null && summary.change && profile?.startDate ? `${summary.change} since ${profile.startDate === today ? 'this morning' : shortDate(profile.startDate)}` : null;
 
   const hero = (
     <View style={[styles.hero, { backgroundColor: t.surfaceHi, borderColor: t.accentSoft }]}>
@@ -226,6 +230,11 @@ export function ProgressScreen() {
       ) : null}
       {summary.trendKg == null ? (
         <Text style={[label, { color: t.muted }]}>Log your first weigh-in below.</Text>
+      ) : null}
+      {steadyCentre != null ? (
+        <Text testID="progress-steady" style={[label, { color: t.muted }]}>
+          {steadyLine(steadyCentre, summary.trendKg, prefs)}
+        </Text>
       ) : null}
       {scaleLine || changeLine ? (
         <Text style={[label, { color: t.muted }]}>{[scaleLine, changeLine].filter(Boolean).join(' · ')}</Text>
@@ -285,10 +294,10 @@ export function ProgressScreen() {
       range={range}
       onRange={setRange}
       // The staircase's next step (best so far, A23), so the chart and the staircase agree after a rebound (PM ruling on #108)
-      input={{ ...chartInput, endKg: currentKg, nextMilestoneKg: stairs?.nextKg ?? null, today, units }}
+      input={{ ...chartInput, endKg: currentKg, nextMilestoneKg: steadyCentre == null ? (stairs?.nextKg ?? null) : null, today, units }}
     />
   );
-  const stairsEl = stairs ? <Staircase view={stairs} goalDate={goalDate} /> : null;
+  const stairsEl = stairs && steadyCentre == null ? <Staircase view={stairs} goalDate={goalDate} /> : null;
   const historyEl = <HistoryPreview db={db} today={today} profile={profile} />;
   const consistencyEl = <ConsistencyCard db={db} today={today} startDate={profile?.startDate ?? null} units={units} onShareMonth={setSharingMonth} />;
   const liftsEl = <LiftChart db={db} units={units} />;
@@ -553,3 +562,15 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', minHeight: 48, paddingVertical: 6, gap: 12 },
   rowValue: { fontFamily: fonts.numeral700, fontSize: 18, lineHeight: 24, fontVariant: ['tabular-nums'] },
 });
+
+/**
+ * Maintenance mode's line (maintenance.md §5): the steady range, and where the trend is against it.
+ * Plain words, no praise or alarm: in range, a little above, a little below.
+ */
+export function steadyLine(centreKg: number, trendKg: number | null, prefs: Parameters<typeof weightText>[1]): string {
+  const band = MAINTAIN_CONSTANTS.bandKg;
+  const range = `Steady range ${weightText(centreKg - band, prefs)}–${weightText(centreKg + band, prefs)}`;
+  if (trendKg == null) return range;
+  const where = trendKg > centreKg + band ? 'trend a little above' : trendKg < centreKg - band ? 'trend a little below' : 'trend in range';
+  return `${range} · ${where}`;
+}

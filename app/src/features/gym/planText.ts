@@ -3,7 +3,9 @@
  * numbers and library names go into copy strings; plan and day names never do (they're the user's
  * own text and are shown in their own Text).
  */
-import { setsInWeek, type PlanLift } from '@nokaru/shared';
+import { repsInWeek, setsInWeek, type PlanLift } from '@nokaru/shared';
+
+import { serverHasPlanWeekReps } from '@/features/appConfig/appConfig';
 
 import { fmt, plural } from './copy';
 import { liftName } from './library';
@@ -33,12 +35,22 @@ export interface PlanLiftLine {
   optionalSets: number;
 }
 
-/** One plan lift in a week: its library name and its sets (§2a, scheduled lighter weeks included), reps and rest. */
-export function planLiftLine(plan: Pick<RunnablePlan, 'weeks' | 'weekSets' | 'lighterWeeks'>, lift: PlanLift, week: number): PlanLiftLine {
+/**
+ * One plan lift in a week: its library name and its sets (§2a, scheduled lighter weeks included), reps
+ * and rest. The reps are the week's (`repsInWeek`, plan-week-values.md §1) while the server announces
+ * `planWeekReps`, as the session card takes them at Start (draftPlanOf); else the lift's own range.
+ */
+export function planLiftLine(
+  plan: Pick<RunnablePlan, 'weeks' | 'weekSets' | 'lighterWeeks'>,
+  lift: PlanLift,
+  week: number,
+  weekReps: boolean = serverHasPlanWeekReps(),
+): PlanLiftLine {
   const s = setsInWeek(plan, lift, week);
+  const reps = weekReps ? repsInWeek(plan, lift, week) : { repMin: lift.repMin, repMax: lift.repMax };
   const sets = fmt('plans.sets', { n: s.requiredSets, setsWord: plural(s.requiredSets, 'set', 'sets') });
   const withOptional = s.optionalSets > 0 ? `${sets} ${fmt('plans.optional', { n: s.optionalSets })}` : sets;
-  const detail = [withOptional, repsText(lift.repMin, lift.repMax), fmt('plans.rest', { rest: restText(lift.restSec) })].join(' · ');
+  const detail = [withOptional, repsText(reps.repMin, reps.repMax), fmt('plans.rest', { rest: restText(lift.restSec) })].join(' · ');
   return { key: lift.key, name: liftName(lift.exerciseId), detail, requiredSets: s.requiredSets, optionalSets: s.optionalSets };
 }
 

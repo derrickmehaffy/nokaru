@@ -35,11 +35,12 @@ export type OfferKey = (typeof OFFER_KEYS)[number];
  * - more steps: the new steps target;
  * - start maintaining: the goal, the centre the card showed (`centreKg`) and the goal weight equal
  *   to it;
- * - lose again: the goal, with the goal weight at the centre.
+ * - lose again: the goal, with the goal weight the user entered below the current weight (`goalKg`,
+ *   the goal sheet, QA 2 on #1066); without one, the centre as before.
  * A goal switch keeps a computed calorie target computed (it follows the goal); a hand-set one
  * takes the offered number, so the target is what the card showed.
  */
-export function offerPatch(o: GoalOfferOption, profile: Pick<Profile, 'calorieTarget' | 'goalWeightKg' | 'maintainWeightKg'>): ProfilePatch {
+export function offerPatch(o: GoalOfferOption, profile: Pick<Profile, 'calorieTarget' | 'goalWeightKg' | 'maintainWeightKg'>, goalKg?: number): ProfilePatch {
   const target = (n: number): ProfilePatch => (profile.calorieTarget != null ? { calorieTarget: n } : {});
   switch (o.kind) {
     case 'decreaseKcal':
@@ -50,7 +51,7 @@ export function offerPatch(o: GoalOfferOption, profile: Pick<Profile, 'calorieTa
     case 'startMaintenance':
       return { goal: 'maintain', maintainWeightKg: o.centreKg, goalWeightKg: o.centreKg, ...target(o.newTarget) };
     case 'restartLoss':
-      return { goal: 'lose', goalWeightKg: profile.maintainWeightKg ?? profile.goalWeightKg, ...target(o.newTarget) };
+      return { goal: 'lose', goalWeightKg: goalKg ?? profile.maintainWeightKg ?? profile.goalWeightKg, ...target(o.newTarget) };
   }
 }
 

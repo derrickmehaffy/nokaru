@@ -3,7 +3,8 @@
  * groups, the empty state, "Add it to {gym}?" and the spoken rows. Rendered on its own.
  */
 import React from 'react';
-import { fireEvent, render, screen, within } from '@testing-library/react-native';
+import { DeviceEventEmitter } from 'react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { PRESETS, type EquipmentProfileValue } from '@nokaru/shared';
 
@@ -28,7 +29,7 @@ beforeEach(() => {
   mockDims.value = { width: 360, height: 840, scale: 2, fontScale: 1 };
 });
 
-const open = (over: { equipment?: EquipmentProfileValue; gymName?: string | null; hide?: Set<string> } = {}) =>
+const open = (over: { equipment?: EquipmentProfileValue; gymName?: string | null; hide?: Set<string>; planning?: boolean } = {}) =>
   render(
     <SafeAreaProvider initialMetrics={METRICS}>
       <ThemeProvider>
@@ -39,6 +40,7 @@ const open = (over: { equipment?: EquipmentProfileValue; gymName?: string | null
             gymName={over.gymName === undefined ? 'Northside' : over.gymName}
             onClose={onClose}
             onPick={onPick}
+            planning={over.planning}
           />
         </SheetRoot>
       </ThemeProvider>
@@ -214,5 +216,44 @@ describe('the equipment ask (PM on #773)', () => {
     expect(two).toMatch(/Add them\?$/);
     // Never a word about safeties: that's its own question
     expect(two.toLowerCase()).not.toContain('safet');
+  });
+});
+
+describe('planning mode (the plan editor, training-plans.md §7a)', () => {
+  it('picks any lift as it is: no rack question, no "Add it?", nothing for the gym', async () => {
+    await open({ planning: true, equipment: { ...PRESETS['big-box'], barbell: {}, rack: { safeties: false } } as EquipmentProfileValue });
+    await fireEvent.changeText(screen.getByTestId('picker-search'), 'back squat barbell');
+    await fireEvent.press(screen.getByTestId('picker-lift-barbell-back-squat'));
+    expect(screen.queryByTestId('picker-safeties')).toBeNull();
+    expect(onPick).toHaveBeenCalledWith('barbell-back-squat');
+  });
+
+  it('a lift the gym lacks is picked without asking', async () => {
+    await open({ planning: true, equipment: {} });
+    await fireEvent.changeText(screen.getByTestId('picker-search'), 'deadlift barbell');
+    await fireEvent.press(screen.getByTestId('picker-lift-barbell-deadlift'));
+    expect(onPick).toHaveBeenCalledWith('barbell-deadlift');
+  });
+});
+
+describe('the search keyboard (#1178)', () => {
+  const keyboard = async (height: number | null) =>
+    act(() => {
+      if (height === null) DeviceEventEmitter.emit('keyboardDidHide', {});
+      else DeviceEventEmitter.emit('keyboardDidShow', { endCoordinates: { height, screenX: 0, screenY: 840 - height, width: 360 } });
+    });
+
+  it('while it is up, the filters fold to the chosen ones and the list keeps room to scroll above it', async () => {
+    await open();
+    await fireEvent.press(screen.getByTestId('picker-area-legs'));
+    await keyboard(300);
+    expect(screen.queryByTestId('picker-area-all')).toBeNull();
+    expect(screen.getByTestId('picker-area-legs')).toBeTruthy();
+    expect(screen.queryByTestId('picker-equip')).toBeNull();
+    expect(screen.getByTestId('picker-keyboard-room')).toBeTruthy();
+    await keyboard(null);
+    expect(screen.getByTestId('picker-area-all')).toBeTruthy();
+    expect(screen.getByTestId('picker-equip')).toBeTruthy();
+    expect(screen.queryByTestId('picker-keyboard-room')).toBeNull();
   });
 });

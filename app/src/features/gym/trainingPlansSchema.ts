@@ -3,8 +3,8 @@
  * `training-plans`). A per-user synced type with the common sync columns; column names equal the
  * server attributes. Synced only while the server announces `trainingPlans` (sync.ts ENTITY_FLAGS).
  *
- * The web builds and edits plans; this phone only reads them and switches which one is active (an
- * update of `active`). The plan's content (`days`, `lighterWeeks`, `weekSets`, `weekdays`) is kept
+ * The web and the phone's editor (planEditor.ts, training-plans.md §7a) build and edit plans; an
+ * edit sends `days` whole, so a row this build can't parse whole is never offered for editing. The plan's content (`days`, `lighterWeeks`, `weekSets`, `weekdays`) is kept
  * as the server sent it and parsed with the shared schemas before use (trainingPlans.ts), so a row
  * this build can't read is never run. `revision` is the server's: read, never sent.
  */
@@ -23,6 +23,8 @@ export const trainingPlans = sqliteTable('training_plans', {
   weekdays: text('weekdays', { mode: 'json' }).$type<unknown>(),
   lighterWeeks: text('lighterWeeks', { mode: 'json' }).$type<unknown>().notNull(),
   weekSets: text('weekSets', { mode: 'json' }).$type<unknown>().notNull(),
+  /** plan-week-values.md §2: the plan's lighter-week load (50–95), or null; synced only with app-config planWeekReps. */
+  lighterLoadPct: integer('lighterLoadPct'),
   active: integer('active', { mode: 'boolean' }).notNull(),
   revision: integer('revision').notNull(),
 });

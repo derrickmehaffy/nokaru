@@ -92,5 +92,7 @@ export function rememberChoice(source: ImportSource, name: string, choice: NameC
 
 /** A name's lift: a remembered choice first, then a match; null still unmatched; 'skip' skipped. */
 export function resolveName(source: ImportSource, name: string, remembered = rememberedChoices(source)): NameChoice | null {
-  return remembered[normaliseName(name)] ?? matchLift(name);
+  // Own keys only: a file's exercise named "constructor" or "toString" is never Object.prototype's (Security on #1128)
+  const key = normaliseName(name);
+  return (Object.prototype.hasOwnProperty.call(remembered, key) ? remembered[key] : undefined) ?? matchLift(name);
 }

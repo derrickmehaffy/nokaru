@@ -3,12 +3,15 @@
  * variant's last sets (nearestLast: this gym's when it has any, else any gym's; a swap has its
  * own history). The card's hint and the draft's pre-fill both come from here, so they agree.
  */
-import { DEFAULT_REP_RANGE, exerciseLoad, progressionHint, type ProgressionHint, type RepRange, type WeightUnit } from '@nokaru/shared';
+import { DEFAULT_REP_RANGE, exerciseLoad, lighterWeight, progressionHint, type ProgressionHint, type RepRange, type WeightUnit } from '@nokaru/shared';
 
 import { copy, fmt, type CopyKey } from './copy';
 import type { LastWeight } from './data';
 import { fitsWhole } from './lineFit';
 import { formatWeight, MAX_WEIGHT, stepWeight, weightStep } from './plan';
+import { holdsFor, type IncreaseHold } from './hurtHold';
+import { isProgressSet } from './setCount';
+import { emptyBarWeight, sledWeight, type Sleds } from './weightBasis';
 import { liftSpoken, liftText } from '@/units/lift';
 
 const EPS = 1e-9;
@@ -21,6 +24,32 @@ const EPS = 1e-9;
 export interface HintOpts {
   repRange?: RepRange;
   progression?: 'double' | 'reps' | 'none';
+  /** A scheduled lighter week's load (plan-week-values.md §2; planDraft lighterPct): the weight drops. */
+  lighterPct?: number;
+  /** At a block change (§2a; planDraft previousRange): the range last time was done under. */
+  previousRange?: RepRange;
+  /** The gym's known sled weights, from Start (#1164): a lighter week's drop stops at the lift's sled. */
+  sleds?: Sleds;
+}
+
+/**
+ * plan-week-values.md §2: a scheduled lighter week's weight, stepped down from the working weight `W` in
+ * whole steps (shared `lighterWeight`), and `W` itself, which a saved set below it is eased against.
+ * `W` is the plain hint's weight (without the lighter week, an earned add included). Null: no lighter
+ * week, no history, not an external-load lift, a hint with no weight, or the floor (W at most one step).
+ */
+export function lighterFor(last: LastWeight | undefined, variantId: string, opts: HintOpts = {}): { weight: number; unit: WeightUnit; W: number } | null {
+  if (!last || opts.lighterPct === undefined || exerciseLoad(variantId) !== 'external') return null;
+  const { lighterPct, sleds, ...plain } = opts;
+  const hint = hintFor(last, variantId, plain);
+  if (!('nextWeight' in hint)) return null;
+  // A barbell lift never goes below its empty bar (QA 2 on #1155), nor a plate-loaded machine below
+  // its known sled (#1164): at or under it, no drop at all (sets only, nothing eased, as the §2
+  // floor); above it, the drop stops there
+  const floor = Math.max(emptyBarWeight(variantId, hint.unit), sledWeight(variantId, sleds, hint.unit));
+  if (floor > 0 && hint.nextWeight <= floor) return null;
+  const weight = lighterWeight(hint.nextWeight, lighterPct, weightStep(hint.unit));
+  return weight === null ? null : { weight: Math.max(weight, floor), unit: hint.unit, W: hint.nextWeight };
 }
 const to2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -55,6 +84,7 @@ export function hintFor(last: LastWeight | undefined, variantId?: string, opts: 
     load,
     // Only a custom plan lift passes its range: the built-in call stays exactly as before
     ...(opts.repRange ? { repRange: opts.repRange } : {}),
+    ...(opts.previousRange ? { previousRange: opts.previousRange } : {}),
   });
   if (!last) return hint;
   // `reps` (a custom plan lift): never more weight or less help; the same weight, aiming for the top
@@ -78,20 +108,24 @@ export function raisesWeight(hint: ProgressionHint): hint is Extract<Progression
  * history (the field starts blank):
  *  - the hint's weight when it has one to change to: addWeight, reduceAssist and backOff;
  *  - else last time's weight (hold, repsTo15, bodyweight, band, unassisted).
- * With `holdIncrease` (a readiness result that says start light, see holdsIncrease) an increase
- * is never pre-filled: last time's weight instead. A back-off still applies.
+ * With `holdIncrease` (a readiness result that says start light, see holdsIncrease, or a hurt hold
+ * on this lift, #994) an increase is never pre-filled: last time's weight instead. A back-off still
+ * applies, and a hold never lowers anything.
  */
 export function startWeight(
   last: LastWeight | undefined,
   variantId: string,
-  holdIncrease = false,
+  holdIncrease: IncreaseHold = false,
   opts: HintOpts = {},
 ): { weight: number; unit: WeightUnit } | null {
   if (!last) return null;
   // `none` (a custom plan lift): no suggestion, last time's weight
   if (opts.progression === 'none') return { weight: last.weight, unit: last.unit };
+  // A scheduled lighter week (#1003): the reduced weight
+  const lighter = lighterFor(last, variantId, opts);
+  if (lighter) return { weight: lighter.weight, unit: lighter.unit };
   const hint = hintFor(last, variantId, opts);
-  if (hint.type === 'backOff' || (raisesWeight(hint) && !holdIncrease)) return { weight: hint.nextWeight, unit: hint.unit };
+  if (hint.type === 'backOff' || (raisesWeight(hint) && !holdsFor(holdIncrease, variantId))) return { weight: hint.nextWeight, unit: hint.unit };
   return { weight: last.weight, unit: last.unit };
 }
 
@@ -99,7 +133,7 @@ export function startWeight(
 export function startWeightText(
   last: LastWeight | undefined,
   variantId: string,
-  holdIncrease = false,
+  holdIncrease: IncreaseHold = false,
   opts: HintOpts = {},
 ): { weightText: string; unit: WeightUnit | null } {
   const w = startWeight(last, variantId, holdIncrease, opts);
@@ -133,12 +167,12 @@ export interface LastGroup {
 }
 
 /**
- * Last time's done working sets (warm-ups never count), in set order, with the sets in a row at the
+ * Last time's done working sets (warm-ups and eased sets never count), in set order, with the sets in a row at the
  * same weight together. One group: every working set had one weight. Empty when `sets` has none
  * (the line then reads from `weight` and `reps` alone, as before per-set weights).
  */
 export function lastGroups(last: Pick<LastWeight, 'sets'>): LastGroup[] {
-  const working = last.sets.filter((x) => x.done && !x.warmup).sort((a, b) => a.setIndex - b.setIndex);
+  const working = last.sets.filter(isProgressSet).sort((a, b) => a.setIndex - b.setIndex);
   const out: LastGroup[] = [];
   for (const x of working) {
     const g = out[out.length - 1];
@@ -178,7 +212,7 @@ export function lastLine(last: LastWeight, variantId: string, atGym: string | nu
     const gym = atGym ?? '';
     if (form === 'top') {
       const top = last.sets
-        .filter((x) => x.done && !x.warmup && x.weight === last.weight && x.unit === last.unit)
+        .filter((x) => isProgressSet(x) && x.weight === last.weight && x.unit === last.unit)
         .sort((a, b) => a.setIndex - b.setIndex)
         .map((x) => x.reps);
       return fmt(atGym ? 'lift.last.top.otherGym' : 'lift.last.top', { weight: weightOf(last.weight, last.unit), reps: repsText(top), gym });
@@ -222,7 +256,8 @@ export function lastLineFit(
 export function todayHint(a: {
   last: LastWeight | undefined;
   variantId: string;
-  holdIncrease?: boolean;
+  /** Readiness (true, every lift) or a hurt hold (#994, the lifts for its area). */
+  holdIncrease?: IncreaseHold;
   suggested?: boolean;
   spoken?: boolean;
   /** A custom plan lift's rep range and progression (HintOpts); absent: the built-in plan's. */
@@ -236,7 +271,12 @@ export function todayHint(a: {
   const weight = (n: number, unit: WeightUnit) => (spoken ? liftSpoken(n, unit, { storedFirst: true }) : liftText(n, unit, { storedFirst: true }));
   const assisted = exerciseLoad(variantId) === 'assisted';
   // The weight field started at last time's weight instead of this increase: say so, in its place.
-  if (a.holdIncrease && raisesWeight(hint)) return copy[assisted ? 'hint.startLight.assist' : 'hint.startLight'];
+  if (a.holdIncrease === true && raisesWeight(hint)) return copy[assisted ? 'hint.startLight.assist' : 'hint.startLight'];
+  // A hurt hold on this lift (#994): the weight stays, and the card says why with no advice. Never
+  // the area: the cover is read at the gym (Security, the PM on #1167); it shows only on the review
+  if (a.holdIncrease && a.holdIncrease !== true && holdsFor(a.holdIncrease, variantId) && raisesWeight(hint)) {
+    return copy[assisted ? 'hint.hurtHold.assist' : 'hint.hurtHold'];
+  }
   // The field started at this suggestion: say why today's number is what it is.
   if (a.suggested && (raisesWeight(hint) || hint.type === 'backOff')) {
     const change = Math.round(Math.abs(hint.nextWeight - last.weight) * 100) / 100;
@@ -260,6 +300,12 @@ export function todayHint(a: {
  */
 export function hintLine(a: Parameters<typeof todayHint>[0]): string | null {
   if (!a.last || a.plan?.progression === 'none') return null;
+  // A scheduled lighter week (#1003): "Lighter week: 8 at 90 lb", the week's top reps
+  const lighter = lighterFor(a.last, a.variantId, a.plan);
+  if (lighter) {
+    const weight = a.spoken ? liftSpoken(lighter.weight, lighter.unit, { storedFirst: true }) : liftText(lighter.weight, lighter.unit, { storedFirst: true });
+    return fmt('hint.lighter', { reps: (a.plan?.repRange ?? DEFAULT_REP_RANGE).max, weight });
+  }
   return todayHint(a) ?? nextTimeText(hintFor(a.last, a.variantId, a.plan), a.variantId, a.spoken === true);
 }
 

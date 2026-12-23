@@ -23,7 +23,7 @@ import { resetAppConfig, useAppConfig } from '@/features/appConfig/appConfig';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 
 import { librarySections, libraryTemplates, startFromTemplate, templatePlanPayload, TooManyPlans } from '../planLibrary';
-import { activePlanRow, planRowsAll } from '../trainingPlans';
+import { activePlanRow, planRowsAll, runnablePlan } from '../trainingPlans';
 import { trainingPlans } from '../trainingPlansSchema';
 
 const AT = '2026-12-17T15:00:00.000Z';
@@ -111,8 +111,26 @@ describe('starting a plan from a template', () => {
       { ...ok, weeks: ok.weeks + 1 },
       { ...ok, days: ok.days.slice(1) },
       { ...ok, extra: 1 },
+      // plan-week-values.md §2: the template's lighter-week load is part of "unedited"
+      { ...ok, lighterLoadPct: ok.lighterLoadPct === 80 ? 85 : 80 },
     ];
     for (const r of refused) expect((validateInput('training_plans', r, 'create') ?? []).length).toBeGreaterThan(0);
+  });
+
+  it('a template\'s lighter-week load goes with it, to a server with planWeekReps only, and the plan runs with it (#1003)', () => {
+    const withLoad = PLAN_TEMPLATES.find((t) => typeof t.plan.lighterLoadPct === 'number')!;
+    const without = PLAN_TEMPLATES.find((t) => t.plan.lighterLoadPct === undefined);
+    expect(templatePlanPayload(withLoad, false).lighterLoadPct).toBe(withLoad.plan.lighterLoadPct);
+    if (without) expect(templatePlanPayload(without, false).lighterLoadPct).toBeNull();
+    const payload = templatePlanPayload(withLoad, false) as unknown as Record<string, unknown>;
+    expect(pushData('training_plans', payload)).not.toHaveProperty('lighterLoadPct');
+    useAppConfig.setState({ planWeekReps: true });
+    expect(pushData('training_plans', payload)).toHaveProperty('lighterLoadPct', withLoad.plan.lighterLoadPct);
+    const clientId = startFromTemplate(db, withLoad.id, true);
+    db.update(trainingPlans).set({ documentId: 'doc-1' }).run();
+    const row = planRowsAll(db).find((r) => r.clientId === clientId)!;
+    expect(row.lighterLoadPct).toBe(withLoad.plan.lighterLoadPct);
+    expect(runnablePlan(row)?.lighterLoadPct).toBe(withLoad.plan.lighterLoadPct);
   });
 });
 

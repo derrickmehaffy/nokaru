@@ -77,6 +77,7 @@ const asViewPlan = (lt: LibraryTemplate): RunnablePlan => ({
   lighterWeeks: lt.template.plan.lighterWeeks,
   weekSets: lt.template.plan.weekSets,
   weekdays: lt.template.plan.weekdays,
+  lighterLoadPct: lt.template.plan.lighterLoadPct ?? null,
   updatedAt: '',
 });
 

@@ -20,7 +20,7 @@ import { resetAppConfig, useAppConfig } from '@/features/appConfig/appConfig';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 
 import { liftName } from '../library';
-import { repsText, restText } from '../planText';
+import { planLiftLine, repsText, restText } from '../planText';
 import { workoutSessions } from '../schema';
 import { TrainingPlansRow } from '../TrainingPlansRow';
 import { trainingPlans, type TrainingPlanRow } from '../trainingPlansSchema';
@@ -104,6 +104,7 @@ const plan = (clientId: string, extra: Partial<TrainingPlanRow> = {}): TrainingP
   weekdays: null,
   lighterWeeks: [4],
   weekSets: [{ fromWeek: 2, setsDelta: 1 }],
+  lighterLoadPct: null,
   active: false,
   revision: 1,
   ...extra,
@@ -163,7 +164,7 @@ describe('the list', () => {
     expect(screen.getByTestId('plan-choice-b')).toHaveTextContent(/Another example/);
     expect(screen.queryByTestId('plan-choice-z')).toBeNull();
     expect(screen.getByTestId('plans-note')).toHaveTextContent('A switch applies from your next workout. A workout already open keeps its sets.');
-    expect(screen.getByText('Plans are built and edited on the web.')).toBeOnTheScreen();
+    expect(screen.getByText('You can also build and edit plans on the web.')).toBeOnTheScreen();
   });
 
   it('choosing a plan makes it active (one update) and moves the check; the built-in plan turns it off', async () => {
@@ -232,7 +233,7 @@ describe('the list', () => {
 describe('the plan, read-only', () => {
   const detail = (key: string) => screen.getByTestId(`plan-lift-${key}`);
 
-  it('shows each day in order with library names and the sets of week 1; no edit controls', async () => {
+  it('shows each day in order with library names and the sets of week 1; Edit plan is its only edit control (#1002)', async () => {
     insertPlans(plan('a'));
     await renderRouter(routes, { initialUrl: '/settings/plan?id=a' });
     expect(screen.getByTestId('plan-name')).toHaveTextContent('Example plan a');
@@ -242,11 +243,11 @@ describe('the plan, read-only', () => {
     expect(detail('a1')).toHaveTextContent(`${liftName('leg-press')}2 sets + 1 optional · 8–12 reps · 1:30 rest`);
     expect(detail('a2')).toHaveTextContent(`${liftName('chest-press')}2 sets · 10 reps · 1 min rest`);
     expect(detail('b1')).toHaveTextContent(`${liftName('lat-pulldown')}2 sets + 1 optional · 8–12 reps · 45 s rest`);
-    expect(screen.getByText('Plans are built and edited on the web.')).toBeOnTheScreen();
+    expect(screen.getByText('You can also build and edit plans on the web.')).toBeOnTheScreen();
     expect(screen.queryByTestId('plan-in-use')).toBeNull();
     expect(screen.queryByTestId('plan-next-day')).toBeNull();
-    // Only the week stepper and Back are buttons
-    expect(screen.getAllByRole('button').map((b) => b.props.accessibilityLabel)).toEqual(['Back', 'Previous week', 'Next week']);
+    // Back, Edit plan (training-plans.md §7a) and the week stepper are the only buttons
+    expect(screen.getAllByRole('button').map((b) => b.props.accessibilityLabel)).toEqual(['Back', 'Edit plan', 'Previous week', 'Next week']);
   });
 
   it('the stepper looks ahead: weekSets from week 2, a lift’s own sets from week 3, week 4 lighter; it stops at 1 and at the last week', async () => {
@@ -334,6 +335,14 @@ describe('plan text', () => {
     expect([15, 45, 60, 90, 120, 150, 600].map(restText)).toEqual(['15 s', '45 s', '1 min', '1:30', '2 min', '2:30', '10 min']);
     expect(repsText(8, 12)).toBe('8–12 reps');
     expect(repsText(10, 10)).toBe('10 reps');
+  });
+
+  it('a lift\'s reps follow the week with planWeekReps (as the session card does), its own range without (#1003)', () => {
+    const p = { weeks: 8, weekSets: [], lighterWeeks: [] };
+    const squat = lift('s1', 'leg-press', { repMin: 3, repMax: 5, repsByWeek: [{ fromWeek: 1, repMin: 5, repMax: 8 }, { fromWeek: 5, repMin: 3, repMax: 5 }] }) as never;
+    expect(planLiftLine(p, squat, 1, true).detail).toContain('5–8 reps');
+    expect(planLiftLine(p, squat, 5, true).detail).toContain('3–5 reps');
+    expect(planLiftLine(p, squat, 1, false).detail).toContain('3–5 reps');
   });
 });
 

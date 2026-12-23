@@ -5,6 +5,38 @@ All notable changes to the Nokaru Android app are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.5] - 2026-12-22
+
+### Added
+
+- Import your lift history from Strong or Hevy, with one question per file about dumbbell weights (#955, #1042, #1128)
+- Supersets: pair two lifts and do them in alternating rounds, with the right rests between them and "Do later" moving both (#956, #1061, #1111)
+- Rate each set Easy, OK or Hard, and tag drop or failure sets; a hard last set holds the next weight (#1027, #1034, #1040)
+- Day tags on Today (sick, travel, poor sleep and more); a tagged week holds the check-in's suggestion, and the Period tag stays on your phone (#941, #975, #1012)
+- Planned breaks: plan a break from History; break days don't count as missed, reminders go quiet, the check-in and steps target hold, and you get "Welcome back from your break" (#1098, #1109, #1116, #1118)
+- The weekly check-in is ready for a "keep my weight steady" goal; choosing it in setup and Profile comes in the next release (#1051, #1057)
+- Export my data from Settings as a zip, now including what's kept only on your phone (#1032, #1038, #1103, #1121)
+- Add a food from photos of the package when a barcode isn't found (#1064, #1078)
+- A per-lift setup note at each gym, such as seat height or pin position (#1007, #1018)
+- A "left today" home-screen widget for protein or calories, and both widgets follow your wallpaper colours (#1022, #1124)
+- Food log: move an item to another meal, copy one meal of a past day to today, and long meals open as one line (#1092, #1095, #1096)
+- Filter recipes by the equipment you have, how long they keep and whether they freeze (#1050, #1105)
+- Claude can go through your food preferences, change your weight goal, and plan or end breaks, each only if you allow it in Claude access, with every change listed under Changes by Claude with Undo (#1077, #1083, #1087, #1091, #1101, #1102, #1108, #1112, #1113)
+- The gym-session card shows on the lock and cover screens (#943)
+
+### Fixed
+
+- Assisted lifts (like the assisted pull-up machine) treat the weight as help: no harder "warm-up" sets, a progress chart of help where less is stronger, "Help" labels, and Claude's tips take help off as you get stronger (#1125, #1126, #1127, #1145)
+- With the eating-disorder setting on, the check-in never suggests eating less or a faster loss, and the steps target doesn't rise on its own (#1054, #1055, #1060)
+- One weigh-in counts per day everywhere, and Progress says "Today's weigh-in" and confirms each save (#1052, #1137)
+- "Do this again" keeps a bench-press swap and asks the rack question first (#1110)
+- The session card shows on a secure lock screen (#1013)
+- Lighter "eased" sets are never counted as a personal best (#1140)
+- The export file is named with your local date (#1144)
+- A confirmation isn't asked for when a drop set's weight is lower, as planned (#1045)
+- The recovery hint says when Samsung Health shares no data (#936, #944)
+- Smaller wording and screen-reader fixes (#931, #935, #1119, #1142)
+
 ## [1.9.4] - 2026-12-19
 
 ### Added
@@ -423,6 +455,7 @@ A big gym-day cleanup, your history and progress, and a lot of accessibility wor
 **Install:** download `nokaru-1.2.0.apk`, check it against `nokaru-1.2.0.apk.sha256`, and install it over 1.1.0.
 **Signing certificate SHA-256:** `80:09:DD:05:B7:D6:6B:24:AE:ED:27:38:04:A0:C2:85:D1:44:62:0E:A5:F7:43:55:94:56:9B:30:09:42:D3:5B`
 
+[1.9.5]: https://github.com/derrickmehaffy/nokaru/compare/v1.9.4...v1.9.5
 [1.9.4]: https://github.com/derrickmehaffy/nokaru/compare/v1.9.3...v1.9.4
 [1.9.3]: https://github.com/derrickmehaffy/nokaru/compare/v1.9.2...v1.9.3
 [1.9.2]: https://github.com/derrickmehaffy/nokaru/compare/v1.9.1...v1.9.2

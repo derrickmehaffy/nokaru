@@ -27,6 +27,11 @@ it('names: unmatched first, then by sets; a pick wins', () => {
     [lib.name, 2, lib.id, true],
   ]);
   expect(nameRows(g, 'strong', { 'Zorb Curl': 'skip' })[1]).toMatchObject({ name: 'Zorb Curl', choice: 'skip', auto: false });
+  // Picks are read as own keys only: an empty pick list has no "constructor" (Security on #1128)
+  const odd = { ...g, sessions: g.sessions.map((s, i) => (i === 0 ? { ...s, lifts: [{ ...s.lifts[0]!, name: 'constructor' }, ...s.lifts.slice(1)] } : s)) };
+  const row = nameRows(odd, 'strong', {}, {}).find((r) => r.name === 'constructor');
+  expect(row).toBeDefined();
+  expect(typeof row!.choice).not.toBe('function');
 });
 
 it('ready: the overlap rule and sessions left empty are counted, not sent', () => {

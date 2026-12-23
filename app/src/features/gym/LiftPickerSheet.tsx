@@ -31,6 +31,7 @@ import { Icon } from '@/ui/Icon';
 import { copy, fmt, type CopyKey } from './copy';
 import type { LiftInfo } from './library';
 import { alternativesFor, missingFamilies, PICKER_FAMILIES, pickerList, safetiesGated, withRackSafeties } from './liftPicker';
+import { useSheetKeyboardRoom } from './SetWeightSheet';
 import { GYM_TARGET, GymButton } from './ui';
 
 export interface LiftPickerSheetProps {
@@ -46,6 +47,12 @@ export interface LiftPickerSheetProps {
    */
   onPick: (id: string, opts?: { addEquipment?: boolean; rackSafeties?: boolean }) => void;
   returnFocusRef?: RefObject<ComponentRef<typeof View> | null>;
+  /**
+   * The plan editor (training-plans.md §7a): any lift is picked as it is, with nothing asked and no
+   * `addEquipment` or `rackSafeties`. A plan lift the gym lacks stays in the plan; the rack question
+   * is asked on the gym day, when the lift is done (§7).
+   */
+  planning?: boolean;
 }
 
 const areaKey = (a: BodyArea | 'all') => `picker.area.${a}` as CopyKey;
@@ -62,7 +69,7 @@ export function addEquipAsk(gym: string, families: readonly string[]): string {
   return fmt(families.length > 1 ? 'picker.addEquip.ask.many' : 'picker.addEquip.ask', { gym, equipment: equipmentWords(families) });
 }
 
-export function LiftPickerSheet({ equipment, hide, gymName, onClose, onPick, returnFocusRef }: LiftPickerSheetProps) {
+export function LiftPickerSheet({ equipment, hide, gymName, onClose, onPick, returnFocusRef, planning }: LiftPickerSheetProps) {
   const { t } = useTheme();
   const [query, setQuery] = useState('');
   const [area, setArea] = useState<BodyArea | 'all'>('all');
@@ -72,6 +79,10 @@ export function LiftPickerSheet({ equipment, hide, gymName, onClose, onPick, ret
   const [asking, setAsking] = useState<{ lift: LiftInfo; rackSafeties: boolean } | null>(null);
   const [safety, setSafety] = useState<{ lift: LiftInfo; step: 'ask' | 'no' } | null>(null);
   const gym = gymName ?? copy['picker.gym.none'];
+  // While the search keyboard is up (#1178): the filters fold to the chosen ones, so the results start
+  // under the search field, and the list keeps room at its end to scroll every result above the keyboard
+  const keyboard = useSheetKeyboardRoom();
+  const typing = keyboard > 0;
 
   const { here, notSetUp } = useMemo(() => pickerList({ equipment, query, area, family, hide }), [equipment, query, area, family, hide]);
   const empty = here.length === 0 && notSetUp.length === 0;
@@ -82,6 +93,7 @@ export function LiftPickerSheet({ equipment, hide, gymName, onClose, onPick, ret
   };
 
   const pick = (l: LiftInfo, setUp: boolean) => {
+    if (planning) return onPick(l.id);
     if (safetiesGated(equipment, l.id)) return setSafety({ lift: l, step: 'ask' });
     if (setUp || !gymName || missingFamilies(equipment, l.id).length === 0) return onPick(l.id);
     setAsking({ lift: l, rackSafeties: false });
@@ -182,18 +194,22 @@ export function LiftPickerSheet({ equipment, hide, gymName, onClose, onPick, ret
             style={[body, { color: t.text, minHeight: GYM_TARGET, paddingHorizontal: 12, borderRadius: radii.md, backgroundColor: t.surface2 }]}
           />
           <View testID="picker-areas" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-            {(['all', ...BODY_AREAS] as const).map((a) => (
-              <Chip key={a} testID={`picker-area-${a}`} text={copy[areaKey(a)]} on={area === a} onPress={() => setArea(a)} />
-            ))}
+            {(['all', ...BODY_AREAS] as const)
+              .filter((a) => !typing || (a === area && a !== 'all'))
+              .map((a) => (
+                <Chip key={a} testID={`picker-area-${a}`} text={copy[areaKey(a)]} on={area === a} onPress={() => setArea(a)} />
+              ))}
           </View>
-          <Chip
-            testID="picker-equip"
-            text={`${copy['picker.equip']}: ${family === 'any' ? copy['picker.equip.any'] : familyName(family)}`}
-            on={family !== 'any'}
-            expanded={equipOpen}
-            onPress={() => setEquipOpen((o) => !o)}
-          />
-          {equipOpen ? (
+          {typing && family === 'any' ? null : (
+            <Chip
+              testID="picker-equip"
+              text={`${copy['picker.equip']}: ${family === 'any' ? copy['picker.equip.any'] : familyName(family)}`}
+              on={family !== 'any'}
+              expanded={equipOpen}
+              onPress={() => setEquipOpen((o) => !o)}
+            />
+          )}
+          {equipOpen && !typing ? (
             <View testID="picker-families" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
               {(['any', ...PICKER_FAMILIES] as const).map((f) => (
                 <Chip
@@ -234,6 +250,7 @@ export function LiftPickerSheet({ equipment, hide, gymName, onClose, onPick, ret
               {notSetUp.map((l) => row(l, false))}
             </View>
           ) : null}
+          {typing ? <View testID="picker-keyboard-room" style={{ height: keyboard }} /> : null}
         </View>
       )}
     </AdaptiveSheet>

@@ -58,3 +58,23 @@ export function joinNote(first: string, extra?: string | null): string {
   if (!extra) return first;
   return `${/[.!?]$/.test(first) ? first : `${first}.`} ${extra}`;
 }
+
+/**
+ * maintenance.md §1: the steady range's centre when switching to "Keep my weight steady" in
+ * Settings: the current weight trend, else the latest weigh-in, else the start weight (setup).
+ */
+export function steadyCentreKg(trendKg: number | null, latestKg: number | null, startWeightKg: number): number {
+  return trendKg ?? latestKg ?? startWeightKg;
+}
+
+/**
+ * The profile change for a goal switch in Settings (maintenance.md §1, §2). Keeping steady sets the
+ * centre and mirrors it into the goal weight. Losing sets the goal weight the user entered, below the
+ * current weight. A computed calorie target follows the goal by itself; a hand-set one stays.
+ */
+export function goalSwitchPatch(to: 'maintain', centreKg: number): ProfilePatch;
+export function goalSwitchPatch(to: 'lose', goalKg: number): ProfilePatch;
+export function goalSwitchPatch(to: 'lose' | 'maintain', kg: number): ProfilePatch {
+  // Losing sends the goal weight the user entered with it, in one change (QA 2 on #1066)
+  return to === 'maintain' ? { goal: 'maintain', maintainWeightKg: kg, goalWeightKg: kg } : { goal: 'lose', goalWeightKg: kg };
+}

@@ -176,8 +176,8 @@ export function SetName({
       ref={pressRef}
       testID={`row-weight-${exId}-${rowIndex}`}
       accessibilityRole="button"
-      accessibilityLabel={(spoken ?? fmt('setWeight.a11y', { n, weight: weightWords })) + (more ? copy['edit.weightMore.a11y'] : '')}
-      accessibilityHint={copy[more ? 'edit.weightMore.hint' : 'setWeight.a11y.hint']}
+      accessibilityLabel={(spoken ?? fmt(assisted ? 'setWeight.a11y.assist' : 'setWeight.a11y', { n, weight: weightWords })) + (more ? copy['edit.weightMore.a11y'] : '')}
+      accessibilityHint={copy[more ? 'edit.weightMore.hint' : assisted ? 'setWeight.a11y.hint.assist' : 'setWeight.a11y.hint']}
       onPress={onPress}
       disabled={!onPress}
       style={({ pressed }) => [style, { opacity: pressed ? 0.7 : 1 }]}

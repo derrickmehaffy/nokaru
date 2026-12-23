@@ -3,7 +3,7 @@
  * Same common sync columns as every other per-user table (src/data/schema.ts).
  */
 import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
-import type { ActivityEnrichment, CardioBlock, SessionSuperset, WorkoutSet as SharedWorkoutSet } from '@nokaru/shared';
+import type { ActivityEnrichment, CardioBlock, SessionSuperset, SomethingHurt, WorkoutSet as SharedWorkoutSet } from '@nokaru/shared';
 
 /** Validation is the shared contract schema (docs/contracts/gym.md); no local copy. */
 export { WorkoutSessionInput } from '@nokaru/shared';
@@ -97,6 +97,12 @@ export const workoutSessions = sqliteTable(
      * celebrated.
      */
     importedFrom: text('importedFrom').$type<'strong' | 'hevy'>(),
+    /**
+     * gym.md "Slot outcomes and something hurt" (#994): the review's "Did anything hurt?" answer, or
+     * null (not asked). Health data: owner-only, in export and deletion with the session, never on the
+     * connector, and **never logged**. The note is the only free text; at most its length is recorded.
+     */
+    somethingHurt: text('somethingHurt', { mode: 'json' }).$type<SomethingHurt>(),
   },
   (t) => [
     index('workout_sessions_sequenceNo_idx').on(t.sequenceNo),

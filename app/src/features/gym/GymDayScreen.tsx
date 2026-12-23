@@ -74,6 +74,7 @@ import {
   isOpenDraft,
   loadDraft,
   draftRequired,
+  hasDoneSet,
   hasDoneWorkingSet,
   lighterChanges,
   setLighter,
@@ -150,7 +151,7 @@ import { emptyBarWeight, weightBasisCardText, weightBasisOf, weightBasisText } f
 import { liftAsExercise, liftInfo, liftName, rirFor, SLOT_EXERCISES, swapInfo, type ExerciseInfo, type SlotId } from './library';
 import { dayExercises, planHintOpts, planRestSeconds } from './planDraft';
 import { groupOf, groupRestSec, groupStep, liftRestSec, pairPartner, pairWithNext, unpair } from './supersets';
-import { notHere, pickBusy, skipForSession, swapTo, swapToCatalogue } from './swap';
+import { finishOn, notHere, pickBusy, skipForSession, swapTo, swapToCatalogue } from './swap';
 import { SwapSheet, type SwapReason } from './SwapSheet';
 import { LiftPickerSheet } from './LiftPickerSheet';
 import { gateEquipment, safetiesGated, withEquipmentFor, withNotSetUpEquipment, withRackSafeties } from './liftPicker';
@@ -186,15 +187,18 @@ import {
 import { useProfileToday } from './profileDate';
 import { holdsIncrease, markStopSignsSeen, needsRecheck, stopSignsSeen, useReadiness } from './readiness';
 import { markSetupSeen, setupSeen } from './setupSeen';
+import { holdOf, type IncreaseHold } from './hurtHold';
+import { useNumberPad } from './numberPad';
 import { useOnePage } from './onePage';
 import { isSwipe, lastVoiceSet, nextPageAfter, pageIndex, samePage, swipePages, swipeStep, type PageKey } from './swipePages';
 import { stateWord, SwipeNav, SwipeNextButton, SwipeStrip, SwipeVoiceLine, WrapRow } from './SwipeParts';
 import { useWorkoutLayout } from './workoutLayout';
 import { buildRepeatDraft, repeatHeader, type RepeatRequest } from './repeat';
 import { sessionById } from './reviewData';
-import { warmupRestSeconds, warmupSpoken, warmupValueText } from './warmup';
+import { templateFromWarmups, warmupRestSeconds, warmupSpoken, warmupValueText } from './warmup';
 import { changePref } from '@/features/preferences/prefs';
 import { useWarmupMode } from './warmupSetting';
+import { canSaveWarmupTemplate, removeWarmupTemplate, saveWarmupTemplate, TooManyWarmupTemplates, warmupTemplatesMap } from './warmupTemplates';
 import { MusicRow } from './MusicRow';
 import { useMusicButtons } from './musicButtons';
 import { setTickHaptic } from './haptics';
@@ -203,6 +207,7 @@ import { dismissToday, setLighterToday, useRecoveryDay } from './recoveryDay';
 import { syncWarmups } from './warmupSync';
 import { WarmupSheet } from './WarmupSheet';
 import { SetWeightSheet } from './SetWeightSheet';
+import { NumberPadSheet } from './NumberPadSheet';
 import { closeLiveSession, discardLiveSession } from './live/session';
 import { changedByVoice, undoVoiceSkips } from './live/apply';
 import { useLiveVoice } from './live/useLiveVoice';
@@ -1019,12 +1024,18 @@ function GymDay({
   // comes and goes) and the session's first lift, after every edit (syncWarmups returns the same
   // draft when nothing changes, so this settles at once).
   const warmMode = useWarmupMode();
+  // Saved warm-ups per lift (#976): a lift's rows follow its template until the lift begins. Read at
+  // open and after a save or removal here (a template saved elsewhere applies from the next session)
+  const templatesOn = useAppConfig((c) => c.warmupTemplates);
+  const [templatesRead, rereadTemplates] = useState(0);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- templatesRead is the re-read signal
+  const warmupTemplates = useMemo(() => warmupTemplatesMap(db), [db, templatesOn, templatesRead]);
   useEffect(() => {
     if (saved) return;
-    const next = syncWarmups(draftRef.current, { mode: warmMode, platesOf: platesSetupOf });
+    const next = syncWarmups(draftRef.current, { mode: warmMode, platesOf: platesSetupOf, templateOf: (id) => warmupTemplates.get(id)?.sets });
     if (next !== draftRef.current) update(() => next);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- platesSetupOf follows draft and gymPlates
-  }, [draft, warmMode, gymPlates, saved, update]);
+  }, [draft, warmMode, gymPlates, saved, update, warmupTemplates]);
   // A warm-up's weight as shown and saved: its own, else the suggestion (plates included).
   const warmupWeightOf = (slot: SlotId, s: DraftSet) =>
     warmupSetWeight(s, parseWeight(draft.exercises[slot].weightText), draft.exercises[slot].unit, platesSetupOf(slot), emptyBarWeight(draft.exercises[slot].exercise, draft.exercises[slot].unit));
@@ -1034,6 +1045,8 @@ function GymDay({
   // A working set's weight sheet: which lift's which set (by its setIndex, so the row is found again
   // after a warm-up row comes or goes above it).
   const [setFor, setSetFor] = useState<{ slot: SlotId; setIndex: number } | null>(null);
+  // #964: the cover's number pad, for a lift's weight or one set's reps
+  const [padFor, setPadFor] = useState<{ slot: SlotId; kind: 'weight' } | { slot: SlotId; kind: 'reps'; row: number } | null>(null);
   const setButton = useRef<ComponentRef<typeof View>>(null);
   // The warm-up row's menu (⋯ on its label): which lift's.
   const [warmupMenuFor, setWarmupMenuFor] = useState<SlotId | null>(null);
@@ -1071,6 +1084,8 @@ function GymDay({
   const [foldOpen, setFoldOpen] = useState(false);
   // Task ONEPAGE: "One exercise at a time" (a device setting), and this visit's "Show all".
   const onePage = useOnePage();
+  // #964: the cover's big number pad (Settings › Gym; on by default)
+  const numberPad = useNumberPad();
   const [showAll, setShowAll] = useState(false);
   // Workout layout Swipe (a device setting; the folded screen only): one lift a page. `swipePage` is
   // the page shown, pinned once shown, so the page never moves under you (a voice set on another
@@ -1298,7 +1313,7 @@ function GymDay({
     // suggestion from it.
     // Mixed variants (owner feedback 2026-12-16): a set ticked with no variant of its own is done as the
     // one the card shows for it (the last used, with its weight), and the next set then takes it too
-    const hold = draftRef.current.holdIncrease;
+    const hold = holdOf(draftRef.current);
     const carried = (x: SlotDraft) => (nowDone ? withCarriedVariant(x, setIdx, last, hold) : x);
     const lifted = setWeight(carried(draftRef.current.exercises[e.slot]), setIdx, platesSetupOf(e.slot));
     patchExercise(e.slot, (x) => {
@@ -1333,13 +1348,17 @@ function GymDay({
         restEnded();
         update((d) => ({ ...d, rest: null }));
       }
-      // Swipe: a superset's next lift is another page, so the page moves to it (a tap's tick, never voice's)
       const step = grouped === undefined ? null : groupStep(draftRef.current, e.slot);
-      if (swipeOn && step?.next && step.next !== e.slot && Object.prototype.hasOwnProperty.call(draftRef.current.exercises, step.next)) {
+      const partner = step?.next && step.next !== e.slot && Object.prototype.hasOwnProperty.call(draftRef.current.exercises, step.next) ? (step.next as SlotId) : null;
+      // List: none between (0 s) means no rest to end, so the partner's card opens now (with a rest,
+      // the list advances when it ends, as for any lift). QA 2 on #1111.
+      if (!swipeOn && grouped === 0 && partner) setPick(partner);
+      // Swipe: a superset's next lift is another page, so the page moves to it (a tap's tick, never voice's)
+      if (swipeOn && partner) {
         // goTo's steps (it's declared with the pages, below)
         setSwipeFocus((n) => n + 1);
-        setSwipePage({ kind: 'slot', slot: step.next as SlotId });
-        setPick(step.next as SlotId);
+        setSwipePage({ kind: 'slot', slot: partner });
+        setPick(partner);
         setAddedPick(null);
       }
     }
@@ -1501,7 +1520,10 @@ function GymDay({
   const closeSwap = () => setSwapFor(null);
   const swapPick = (slot: SlotId, exercise: string, reason: SwapReason) => {
     closeSwap();
-    update((d) => (reason === 'busy' ? pickBusy(d, slot, exercise, last) : swapTo(d, slot, exercise, last)));
+    update((d) =>
+      // #992: after a done set, the remaining sets only ("Do the rest on…")
+      hasDoneSet(d.exercises[slot]) ? finishOn(d, slot, exercise, reason === 'busy', last) : reason === 'busy' ? pickBusy(d, slot, exercise, last) : swapTo(d, slot, exercise, last),
+    );
   };
   // A catalogue lift from the swap sheet (the PM, 2026-12-16: bench press for chest press). The rack
   // question's Yes marks the gym's rack and this session's copy, as the lift picker does (#773); a
@@ -1519,7 +1541,7 @@ function GymDay({
       }
       update((d) => ({ ...d, equipment: withRackSafeties(d.equipment, null) }));
     }
-    update((d) => markTierNoted(swapToCatalogue(d, slot, id, reason === 'busy', last), id));
+    update((d) => markTierNoted(hasDoneSet(d.exercises[slot]) ? finishOn(d, slot, id, reason === 'busy', last) : swapToCatalogue(d, slot, id, reason === 'busy', last), id));
   };
   const swapCatalogue = (slot: SlotId, id: string, reason: SwapReason, opts: { rackSafeties?: boolean }) => {
     closeSwap();
@@ -2036,7 +2058,7 @@ function GymDay({
         last={last[cardVariant]}
         atGym={otherGymWords(db, lastAt[cardVariant])}
         pairedWith={cardPaired}
-        holdIncrease={draft.holdIncrease === true}
+        holdIncrease={holdOf(draft)}
         suggested={draft.suggested === true}
         onWeightText={(text) => patchExercise(cardEx.slot, (x) => ({ ...x, weightText: text }))}
         onStepWeight={(dir) =>
@@ -2058,7 +2080,7 @@ function GymDay({
         onToggle={(setIdx) => toggleSet(cardIdx, setIdx)}
         variants={slotVariants(draft, cardEx.slot).map((id) => ({ id, name: liftName(id) }))}
         variantOf={(setIdx) => variantOfSet(draft.exercises[cardEx.slot], setIdx)}
-        onVariant={(setIdx, id) => patchExercise(cardEx.slot, (x) => chooseVariant(x, setIdx, id, last, draftRef.current.holdIncrease))}
+        onVariant={(setIdx, id) => patchExercise(cardEx.slot, (x) => chooseVariant(x, setIdx, id, last, holdOf(draftRef.current)))}
         warmupWeights={draft.exercises[cardEx.slot].sets.map((s) => (s.warmup ? warmupWeightOf(cardEx.slot, s) : 0))}
         setWeights={draft.exercises[cardEx.slot].sets.map((_, i) => setWeight(draft.exercises[cardEx.slot], i, platesSetupOf(cardEx.slot)))}
         onAdjustWarmup={(setIdx) => {
@@ -2078,6 +2100,7 @@ function GymDay({
         onRowLayout={onRowLayout}
         onWeightFocus={onWeightFocus}
         onAddSet={() => patchExercise(cardEx.slot, (x) => addWorkingSet(x, cardEx.repRange[0]))}
+        onOpenPad={wide || !numberPad ? undefined : (field) => setPadFor({ slot: cardEx.slot, ...field })}
       />
     ) : null;
 
@@ -2124,7 +2147,7 @@ function GymDay({
         cardWidth={wide ? width - 2 * PANE_PAD - PANE_GAP - listWidth - 24 : Math.min(width, 720) - 32 - 24}
         last={last[openAdded.id]}
         atGym={otherGymWords(db, lastAt[openAdded.id])}
-        holdIncrease={draft.holdIncrease === true}
+        holdIncrease={holdOf(draft)}
         suggested={draft.suggested === true}
         onWeightText={(text) => patchAdded(openAdded.id, (x) => ({ ...x, weightText: text }))}
         onStepWeight={(dir) =>
@@ -2425,6 +2448,56 @@ function GymDay({
               />,
             ];
           })}
+          {(() => {
+            // #976: save this lift's warm-up as it is now (its shares of the working weight), or go
+            // back to the standard one. Only for a lift that can hold one, with a working weight.
+            const x = draft.exercises[warmupMenuFor];
+            const id = x.exercise;
+            if (!id || !canSaveWarmupTemplate(id)) return null;
+            const working = parseWeight(x.weightText);
+            const rows = x.sets.filter((s) => s.warmup).map((s) => ({ weight: warmupWeightOf(warmupMenuFor, s), reps: s.reps }));
+            const sets = templateFromWarmups(rows, working);
+            const has = warmupTemplates.has(id);
+            const name = slotName(draft, warmupMenuFor);
+            const say = (m: string) => AccessibilityInfo.announceForAccessibility(m);
+            return (
+              <>
+                {sets ? (
+                  <MenuItem
+                    testID={`warmup-save-${warmupMenuFor}`}
+                    icon="bookmark_add"
+                    text={fmt(has ? 'warmups.template.update' : 'warmups.template.save', { lift: name })}
+                    hint={copy['warmups.template.save.hint']}
+                    onPress={() => {
+                      closeWarmupMenu();
+                      try {
+                        saveWarmupTemplate(db, id, sets);
+                        rereadTemplates((n) => n + 1);
+                        say(fmt('warmups.template.saved', { lift: name }));
+                      } catch (e) {
+                        say(copy[e instanceof TooManyWarmupTemplates ? 'warmups.template.full' : 'warmups.template.failed']);
+                      }
+                    }}
+                  />
+                ) : null}
+                {has ? (
+                  <MenuItem
+                    testID={`warmup-standard-${warmupMenuFor}`}
+                    icon="restart_alt"
+                    text={copy['warmups.template.standard']}
+                    hint={fmt('warmups.template.standard.hint', { lift: name })}
+                    onPress={() => {
+                      closeWarmupMenu();
+                      if (removeWarmupTemplate(db, id)) {
+                        rereadTemplates((n) => n + 1);
+                        say(fmt('warmups.template.removed', { lift: name }));
+                      }
+                    }}
+                  />
+                ) : null}
+              </>
+            );
+          })()}
           <MenuItem
             testID="warmups-off"
             icon="do_not_disturb_on"
@@ -2993,6 +3066,19 @@ function GymDay({
           onLater={() => swapLater(swapFor)}
           returnFocusRef={moreButton}
           plates={gymPlatesOf(gym)}
+        />
+      ) : null}
+      {/* #964: the cover's number pad (the card's weight, or one set's reps with the set before and after) */}
+      {padFor && draft.exercises[padFor.slot] ? (
+        <CoverPad
+          key={padFor.kind === 'weight' ? `pad-${padFor.slot}-w` : `pad-${padFor.slot}-${padFor.row}`}
+          at={padFor}
+          x={draft.exercises[padFor.slot]}
+          machine={slotName(draft, padFor.slot)}
+          onWeight={(text) => patchExercise(padFor.slot, (y) => ({ ...y, weightText: text }))}
+          onReps={(row, reps) => patchExercise(padFor.slot, (y) => ({ ...y, sets: y.sets.map((r, i) => (i === row ? { ...r, reps } : r)) }))}
+          onRow={(row) => setPadFor({ slot: padFor.slot, kind: 'reps', row })}
+          onClose={() => setPadFor(null)}
         />
       ) : null}
       {noteFor && gym ? (
@@ -4219,6 +4305,7 @@ function MachineCard({
   onStepReps,
   onToggle,
   onAddSet,
+  onOpenPad,
   onOpenMore,
   moreRef,
   testID,
@@ -4334,8 +4421,8 @@ function MachineCard({
   atGym: string | null;
   /** The lifts it's paired with this session (supersets), by name: "Paired with …". */
   pairedWith?: string | null;
-  /** The session holds increases (GymDraft.holdIncrease): an increase hint says why the weight stayed. */
-  holdIncrease?: boolean;
+  /** The session holds increases (readiness: every lift; a hurt hold, #994: its area's): an increase hint says why the weight stayed. */
+  holdIncrease?: IncreaseHold;
   /** The draft pre-filled the suggestion (GymDraft.suggested): an increase or back-off line explains today's weight. */
   suggested?: boolean;
   onWeightText: (text: string) => void;
@@ -4347,6 +4434,11 @@ function MachineCard({
   onStepReps: (setIdx: number, dir: 1 | -1) => void;
   onToggle: (setIdx: number) => void;
   onAddSet: () => void;
+  /**
+   * #964, the cover screen: a tap on the weight or a set's reps opens the large number pad instead of
+   * the system keyboard. Absent (the inner screen, an added lift): the field and the steppers as before.
+   */
+  onOpenPad?: (field: { kind: 'weight' } | { kind: 'reps'; row: number }) => void;
 }) {
   const { t } = useTheme();
   const e = lift ?? SLOT_EXERCISES[index];
@@ -4644,8 +4736,8 @@ function MachineCard({
         )}
         <Stepper
           compact
-          minusLabel={`${name} weight down ${spokenWeight(weightStep(draft.unit), draft.unit)}`}
-          plusLabel={`${name} weight up ${spokenWeight(weightStep(draft.unit), draft.unit)}`}
+          minusLabel={`${name} ${load === 'assisted' ? 'help' : 'weight'} down ${spokenWeight(weightStep(draft.unit), draft.unit)}`}
+          plusLabel={`${name} ${load === 'assisted' ? 'help' : 'weight'} up ${spokenWeight(weightStep(draft.unit), draft.unit)}`}
           minusText={`−${weightStepText(draft.unit)}`}
           plusText={`+${weightStepText(draft.unit)}`}
           onMinus={() => onStepWeight(-1)}
@@ -4656,6 +4748,29 @@ function MachineCard({
               the field takes no touches for it (a native view group honours pointerEvents; the field
               itself doesn't): they land on this Pressable, which hands a drag to the list and turns
               a tap into editing. */}
+          {onOpenPad ? (
+            // #964: the cover's pad, one large target that says what it changes and the value
+            <Pressable
+              testID={`weight-pad-${e.id}`}
+              accessibilityRole="button"
+              accessibilityLabel={`${name} ${load === 'assisted' ? 'help' : 'weight'} in ${spokenUnit(draft.unit)}, ${draft.weightText === '' ? '0' : draft.weightText}`}
+              accessibilityHint={copy['pad.open.hint']}
+              onPress={() => onOpenPad({ kind: 'weight' })}
+              style={({ pressed }) => ({
+                minHeight: GYM_TARGET,
+                minWidth: 72,
+                justifyContent: 'center',
+                backgroundColor: t.surface2,
+                borderRadius: radii.md,
+                paddingHorizontal: 8,
+                opacity: pressed ? 0.8 : 1,
+              })}
+            >
+              <Text testID={`weight-${e.id}`} maxFontSizeMultiplier={1.6} style={[headline, { color: draft.weightText === '' ? t.muted : t.text, textAlign: 'center' }]}>
+                {draft.weightText === '' ? '0' : draft.weightText}
+              </Text>
+            </Pressable>
+          ) : (
           <Pressable
             testID={`weight-tap-${e.id}`}
             accessible={false}
@@ -4678,7 +4793,7 @@ function MachineCard({
                   setEditingWeight(false);
                   onWeightFocus?.(null);
                 }}
-                accessibilityLabel={`${name} weight in ${spokenUnit(draft.unit)}`}
+                accessibilityLabel={`${name} ${load === 'assisted' ? 'help' : 'weight'} in ${spokenUnit(draft.unit)}`}
                 value={draft.weightText}
                 onChangeText={(raw) => {
                   const { text, capped } = sanitizeWeightText(raw);
@@ -4704,6 +4819,7 @@ function MachineCard({
               />
             </View>
           </Pressable>
+          )}
         </Stepper>
         {basisOwnLine ? (
           <View testID={`weight-basis-line-${e.id}`} style={{ width: '100%' }}>
@@ -4754,6 +4870,9 @@ function MachineCard({
         // Task COVER: "Warm-up" on the row, so it fits on one line beside the steppers; spoken in full.
         const shownName = s.warmup ? copy['lift.warmupSet.short'] : baseName;
         const optional = !s.warmup && s.setIndex > plan.requiredSets;
+        // A set done (or to be done) as another lift than the card's says that lift (#817, #992)
+        const setLift = s.warmup ? variantId : (variantOfSet(draft, i) ?? variantId);
+        const rowName = setLift !== variantId ? liftName(setLift) : name;
         // One row per set: name · − reps + · done. It wraps (never clips) when the text is large.
         return (
           <View
@@ -4802,19 +4921,35 @@ function MachineCard({
             <Stepper
               compact
               // The lift and the count, so each button says itself (deep dive, small gym items)
-              minusLabel={fmt('lift.reps.down.a11y', { machine: name, set: baseName, reps: s.reps })}
-              plusLabel={fmt('lift.reps.up.a11y', { machine: name, set: baseName, reps: s.reps })}
+              minusLabel={fmt('lift.reps.down.a11y', { machine: rowName, set: baseName, reps: s.reps })}
+              plusLabel={fmt('lift.reps.up.a11y', { machine: rowName, set: baseName, reps: s.reps })}
               onMinus={() => onStepReps(i, -1)}
               onPlus={() => onStepReps(i, 1)}
             >
-              <Text
-                testID={`reps-${e.id}-${i}`}
-                maxFontSizeMultiplier={1.6}
-                style={[headline, { color: t.text, textAlign: 'center' }]}
-                accessibilityLabel={`${s.reps} ${copy['lift.reps']}`}
-              >
-                {s.reps}
-              </Text>
+              {onOpenPad ? (
+                // #964: the cover's pad for this set's reps
+                <Pressable
+                  testID={`reps-pad-${e.id}-${i}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${rowName}, ${baseName}, ${s.reps} ${copy['lift.reps']}`}
+                  accessibilityHint={copy['pad.open.hint']}
+                  onPress={() => onOpenPad({ kind: 'reps', row: i })}
+                  style={({ pressed }) => ({ minHeight: GYM_TARGET, minWidth: GYM_TARGET, justifyContent: 'center', opacity: pressed ? 0.7 : 1 })}
+                >
+                  <Text testID={`reps-${e.id}-${i}`} maxFontSizeMultiplier={1.6} style={[headline, { color: t.text, textAlign: 'center' }]}>
+                    {s.reps}
+                  </Text>
+                </Pressable>
+              ) : (
+                <Text
+                  testID={`reps-${e.id}-${i}`}
+                  maxFontSizeMultiplier={1.6}
+                  style={[headline, { color: t.text, textAlign: 'center' }]}
+                  accessibilityLabel={`${s.reps} ${copy['lift.reps']}`}
+                >
+                  {s.reps}
+                </Text>
+              )}
             </Stepper>
             {/* Done is said by the icon (a check against an empty circle) and to screen readers by
                 the checked state, never by colour alone. */}
@@ -4825,13 +4960,13 @@ function MachineCard({
               icon={s.done ? 'check_circle' : 'radio_button_unchecked'}
               iconFilled={s.done}
               label={s.done ? copy['lift.done'] : copy['lift.notDone']}
-              accessibilityLabel={`${name} ${setName}`}
+              accessibilityLabel={`${rowName} ${setName}`}
               accessibilityState={{ checked: s.done }}
               onPress={() => onToggle(i)}
             />
             {/* #950: how it felt, under the last ticked working set only; optional, never asked */}
             {onEffort && i === effortRowIndex ? (
-              <EffortChips testID={`effort-${e.id}-${i}`} setName={`${name} ${baseName}`} value={s.effort} onPick={(eff) => onEffort(i, eff)} />
+              <EffortChips testID={`effort-${e.id}-${i}`} setName={`${rowName} ${baseName}`} value={s.effort} onPick={(eff) => onEffort(i, eff)} />
             ) : null}
             {(() => {
               // Mixed variants: a set done as another of the slot's variants says which (owner feedback 2026-12-16)
@@ -4897,5 +5032,59 @@ function MachineCard({
       )}
       {stacked ? links : null}
     </Card>
+  );
+}
+
+/**
+ * #964: the cover's number pad for one lift: its weight, or one set's reps with the working set before
+ * and after. The pad keeps the reps within 0–50 as the steppers do.
+ */
+function CoverPad({
+  at,
+  x,
+  machine,
+  onWeight,
+  onReps,
+  onRow,
+  onClose,
+}: {
+  at: { kind: 'weight' } | { kind: 'reps'; row: number };
+  x: SlotDraft;
+  machine: string;
+  onWeight: (text: string) => void;
+  onReps: (row: number, reps: number) => void;
+  onRow: (row: number) => void;
+  onClose: () => void;
+}) {
+  if (at.kind === 'weight') {
+    const what = exerciseLoad(x.exercise ?? '') === 'assisted' ? fmt('lift.weight.assist', { unit: x.unit }) : fmt('lift.weight', { unit: x.unit });
+    return (
+      <NumberPadSheet
+        kind="weight"
+        title={fmt('pad.title.weight', { machine, what })}
+        value={x.weightText}
+        unitWords={spokenUnit(x.unit)}
+        onChange={onWeight}
+        onClose={onClose}
+      />
+    );
+  }
+  const s = x.sets[at.row];
+  if (!s) return null;
+  const working = x.sets.flatMap((w, i) => (w.warmup ? [] : [i]));
+  const here = working.indexOf(at.row);
+  const prev = here > 0 ? working[here - 1] : undefined;
+  const next = here >= 0 && here < working.length - 1 ? working[here + 1] : undefined;
+  return (
+    <NumberPadSheet
+      kind="reps"
+      title={fmt('pad.title.reps', { machine, set: fmt('lift.set', { n: s.setIndex }) })}
+      value={String(s.reps)}
+      unitWords={copy['lift.reps']}
+      onChange={(text) => onReps(at.row, Math.min(50, Number(text) || 0))}
+      onClose={onClose}
+      onPrev={prev === undefined ? undefined : () => onRow(prev)}
+      onNext={next === undefined ? undefined : () => onRow(next)}
+    />
   );
 }
