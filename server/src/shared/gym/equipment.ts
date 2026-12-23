@@ -94,9 +94,12 @@ export const hasFamily = (equipment: EquipmentProfileValue, family: string, need
   return true;
 };
 
-/** Whether the gym can do this exercise (an exercise with no requirements needs only the floor). */
+/**
+ * Whether the gym can do this exercise (an exercise with no requirements needs only the floor). An id
+ * naming an `Object.prototype` member (`constructor`, `toString`) is an unknown exercise: false, not a throw.
+ */
 export function canDo(equipment: EquipmentProfileValue, exerciseId: string): boolean {
-  const needs = REQUIREMENTS[exerciseId];
+  const needs = Object.hasOwn(REQUIREMENTS, exerciseId) ? REQUIREMENTS[exerciseId] : undefined;
   if (!needs) return false;
   return needs.every(([family, need]) => hasFamily(equipment, family, need));
 }

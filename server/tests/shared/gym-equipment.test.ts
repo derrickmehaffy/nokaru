@@ -99,6 +99,13 @@ describe('selectExercise', () => {
     expect(canDo({ 'leg-curl': { variants: ['lying'] } }, 'seated-leg-curl')).toBe(false);
     expect(canDo({}, 'glute-bridge')).toBe(true);
   });
+
+  it('canDo: an id naming an Object.prototype member is an unknown exercise, not a throw', () => {
+    for (const id of ['constructor', 'toString', '__proto__', 'hasOwnProperty', 'valueOf']) {
+      expect(canDo({}, id)).toBe(false);
+      expect(canDo(PRESETS['big-box'], id)).toBe(false);
+    }
+  });
 });
 
 describe('selectCardio and inclineCap', () => {
