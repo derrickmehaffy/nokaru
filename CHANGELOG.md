@@ -5,6 +5,47 @@ All notable changes to the Nokaru Android app are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.6] - 2026-12-23
+
+### Added
+
+- Announce warmupTemplates in app-config (#1187)
+- Save a lift's warm-up and start with it each time (#1186)
+- Store and sync saved warm-ups per lift (#1185)
+- Saved warm-up templates per lift (#1184)
+- A lighter week stops at a plate-loaded machine's sled (#1180)
+- Build a new plan or edit one from Your plan (#1177)
+- A plan lift's sets, reps, rest and start weight in the editor (#1176)
+- The plan editor's plan and day screens (#1175)
+- The plan editor's model, for building and editing plans (#1174)
+- After something hurt, hold only that area's lifts (#1167)
+- A gym session's review asks whether anything hurt (#1160)
+- A big number pad for weight and reps on the cover (#1159)
+- Announce liveRateSet in app-config (#1165)
+- Voice can rate a set (rate_set) (#1158)
+- At a block change, judge last time against its old range (#1156)
+- A scheduled lighter week drops the weight (#1155)
+- Do the rest of a lift on another machine (#1150)
+- A plan's lighter-week load, stored and sent with planWeekReps (#1141)
+- Plan lifts follow the week's reps (repsByWeek) (#1138)
+- Eased sets: save, send with easedSets, skip in progression (#1139)
+- Choose to keep your weight steady in setup and Profile (#1066)
+
+### Fixed
+
+- The lift picker's results stay above the search keyboard (#1179)
+- A point on an empty number pad starts at zero (#1171)
+- The empty-bar lookup reads only its own keys (#1170)
+- A lighter week never drops a barbell below the empty bar (#1161)
+- The number pad says "85 point" mid-entry (#1168)
+- A lighter week never drops below the empty bar (#1166)
+- An import's lift names are looked up as own keys only (#1157)
+- Switching to losing asks for a goal below the current weight (#1152)
+- The plan view shows each week's reps (#1154)
+- A plan day asks the rack question for lifts needing safeties (#1153)
+- The list layout opens a superset partner's card at 0 s (#1146)
+- An assisted lift's spoken labels say help (#1149)
+
 ## [1.9.5] - 2026-12-22
 
 ### Added
@@ -455,6 +496,7 @@ A big gym-day cleanup, your history and progress, and a lot of accessibility wor
 **Install:** download `nokaru-1.2.0.apk`, check it against `nokaru-1.2.0.apk.sha256`, and install it over 1.1.0.
 **Signing certificate SHA-256:** `80:09:DD:05:B7:D6:6B:24:AE:ED:27:38:04:A0:C2:85:D1:44:62:0E:A5:F7:43:55:94:56:9B:30:09:42:D3:5B`
 
+[1.9.6]: https://github.com/derrickmehaffy/nokaru/compare/v1.9.5...v1.9.6
 [1.9.5]: https://github.com/derrickmehaffy/nokaru/compare/v1.9.4...v1.9.5
 [1.9.4]: https://github.com/derrickmehaffy/nokaru/compare/v1.9.3...v1.9.4
 [1.9.3]: https://github.com/derrickmehaffy/nokaru/compare/v1.9.2...v1.9.3
