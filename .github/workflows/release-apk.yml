@@ -215,7 +215,9 @@ jobs:
           name: nokaru-apk-unsigned
           path: ${{ runner.temp }}/unsigned/
           if-no-files-found: error
-          retention-days: 1
+          # sign reads it only after the release environment's approval, which can take days
+          # (1.9.6 waited 3.5): keep it a week (scripts/release-workflow.test.mjs pins >= 7)
+          retention-days: 7
 
       # Launch gate (docs/release-checklist.md §6): cold-start the minified release APK on an
       # emulator; a failure fails this job, so `sign` (which needs it) never signs an APK that
