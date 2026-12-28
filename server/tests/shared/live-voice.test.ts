@@ -181,6 +181,13 @@ describe('find_lift and the add gates (§7)', () => {
     expect(findLifts('zzzz no such lift')).toEqual([]);
   });
 
+  it('needsRackSafeties and voiceAddGated: an id naming an Object.prototype member is an unknown lift, not a throw', () => {
+    for (const id of ['constructor', 'toString', '__proto__', 'hasOwnProperty', 'valueOf']) {
+      expect(needsRackSafeties(id)).toBe(false);
+      expect(voiceAddGated(id)).toBe(false);
+    }
+  });
+
   it('gates every lift that needs rack safeties or has a tier note, statically', () => {
     expect(needsRackSafeties('barbell-back-squat')).toBe(true);
     expect(needsRackSafeties('barbell-bench-press')).toBe(true);

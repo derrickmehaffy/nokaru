@@ -105,6 +105,16 @@ describe('release-apk.yml (SEC-039, SEC-077)', () => {
     }
     assert.match(J.sign, /^ {4}environment: release$/m);
   });
+
+  it('every artifact outlives a slow approval: 7 days or more (1.9.6 waited 3.5 days)', () => {
+    const uploads = WORKFLOW.split(/^\s+- uses: actions\/upload-artifact@/m).slice(1).map((s) => s.split(/^\s+- /m)[0]);
+    assert.ok(uploads.length >= 2, 'the unsigned and the signed APK');
+    for (const u of uploads) {
+      const name = /^\s+name: (\S+)$/m.exec(u)?.[1];
+      const days = Number(/^\s+retention-days: (\d+)$/m.exec(u)?.[1]);
+      assert.ok(days >= 7, `${name} keeps ${days} days`);
+    }
+  });
 });
 
 describe('android-ci.yml: the release manifest is checked on PRs (#1024)', () => {

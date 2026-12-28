@@ -333,8 +333,8 @@ export function implausibleSet(input: { reps: number; weight: number; plannedWei
 type Need = readonly [string, Readonly<Record<string, unknown>>];
 const REQUIREMENTS = EQUIPMENT_DATA.requirements as unknown as Record<string, readonly Need[] | undefined>;
 
-/** Whether a lift needs a rack whose safeties catch the bar (the app's `needsRackSafeties`). */
-export const needsRackSafeties = (id: string): boolean => (REQUIREMENTS[id] ?? []).some(([family, need]) => family === 'rack' && need.safeties === true);
+/** Whether a lift needs a rack whose safeties catch the bar (the app's `needsRackSafeties`). Prototype names are unknown lifts: false. */
+export const needsRackSafeties = (id: string): boolean => ((Object.hasOwn(REQUIREMENTS, id) ? REQUIREMENTS[id] : undefined) ?? []).some(([family, need]) => family === 'rack' && need.safeties === true);
 
 /**
  * Whether voice may add this lift (§7): never one behind the rack-safeties question or a readiness
