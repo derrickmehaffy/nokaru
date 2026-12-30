@@ -241,8 +241,13 @@ The gym connector doesn't list them.
 
 **Refused (tool error, nothing written):**
 - `newExercise` is the same as `exercise`;
-- the session already has `newExercise` as a lift done. Its sets would merge, so the error says to
-  change sets with `update_past_set` instead;
+- the session already has `newExercise` as a lift done: some set's `swapId`, or its `exerciseId`
+  when it has no `swapId`. Its sets would merge, so the error says to change sets with
+  `update_past_set` instead. A plan slot whose `exerciseId` is `newExercise` but was done as another
+  lift doesn't count: nothing merges;
+- a `weightFactor` that would take any set's weight over 2000 (the `WorkoutSet` cap): "With that
+  factor a weight would be over 2000. Nothing was saved." It's checked before the question below,
+  so nobody confirms a write that can't land;
 - the exercise's sets have more than one `exerciseId` (two slots done as one lift): "Change this
   session in the app.";
 - an added lift (below) changed to a lift an added entry can't be.
@@ -289,8 +294,8 @@ machine (4 sets).".
   grouped with it as a superset ([`supersets.md`](supersets.md) §3):
   - it joins that exercise's group when the group has 2 lifts;
   - it makes a new group of the two when that exercise isn't grouped yet;
-  - a group of 3, a session with 11 groups already, or a `groupWith` exercise with no done working
-    set is a tool error.
+  - a group of 3, a new group in a session with 11 groups already, or a `groupWith` exercise with no
+    done working set is a tool error. Joining a group of 2 adds no group, so the 11 doesn't apply.
 
   The group names the sets' `exerciseId`s, as every session group does.
 
@@ -322,7 +327,14 @@ counts the sets, for example "Added assisted dip machine with 3 sets.".
     are lift ids: `from` is the old lift (null for an add) and `to` the new one. They're ids only,
     never a number.
 - **Undo** (§4): it restores the sets and the groups as today, and now `slots` too when the snapshot
-  has them. `undoable` keeps the sets' fingerprint rule.
+  has them. A lift tool's snapshot always keeps the session's `slots` and `supersets` from before
+  when they're arrays, whether or not this edit changed them. That covers a `weightFactor` and an
+  added-lift rename.
+- **`undoable`** keeps the sets' fingerprint rule. A lift tool's row also keeps `afterArrays`: the
+  same kind of fingerprint, taken of the session's `slots` and `supersets` right after the edit.
+  The row is undoable only while both still match (Security on #1197). So a later change to
+  `slots` or the groups alone (an app `PUT`, another edit) makes it `undoable: false`, and undo
+  answers 409 `changed_since`. It never silently reverts that change.
 - **The item** (`include=workout_sets`):
   - `pastSet` is `null`, so today's app shows the row as a past-workout change on that day, as for a
     row written before `pastSet` existed.
@@ -342,6 +354,9 @@ counts the sets, for example "Added assisted dip machine with 3 sets.".
 
 - **`change_past_lift`:**
   - a plan slot gets `swapId`; changing back to the slot's own id removes it;
+  - a plan slot swapped away whose `exerciseId` is `newExercise` doesn't block the change;
+  - `weightFactor` outside 0.1–10 is refused by the schema; 0.4 and 2.5 don't ask, 0.39 and 2.51
+    do; a factor that would take a weight over 2000 is a tool error before any question;
   - an added lift renames its sets, its `slots` entry and its group;
   - `weightFactor` scales every set, rounded;
   - effort, tag, eased, hr and `setIndex` are kept;
@@ -354,12 +369,19 @@ counts the sets, for example "Added assisted dip machine with 3 sets.".
   - the `slots` entry appended only when `slots` is an array;
   - `groupWith` creates a group, joins a group of 2, and refuses a group of 3;
   - refused: a plan slot id, a lift already in the session, a non-catalogue id, no working set,
-    61 sets;
-  - a tenfold slip between sent sets asks first.
+    61 sets, a 21st `slots` entry, a weight above 0 with no `unit` on a session with no sets;
+  - a tenfold slip between sent sets asks first, and a drop-tagged set is never the reference.
 - **Both:**
   - owner scope, tombstoned, unfinished and 30-days-old sessions give "No such session.";
   - `gym: read` gives the off answer; the gym connector doesn't list them;
   - the same `clientId` twice writes once;
-  - undo restores sets, groups and `slots`;
-  - the item has `pastSet: null` and `pastLift` with library ids only;
+  - undo restores sets, groups and `slots`; the snapshot keeps them from before, through a
+    `weightFactor` and an added-lift rename;
+  - after a later `slots`-only or groups-only change, the row is `undoable: false` and undo is 409
+    `changed_since`, with nothing reverted;
+  - `__proto__`, `constructor` and `toString` are refused as `exercise`, `newExercise` and
+    `groupWith`;
+  - the item has `pastSet: null` and `pastLift` with library ids. A stored row with non-library ids
+    in `from` and `to` (a markup string, `constructor`, `__proto__`) reads back with `null` for
+    each;
   - `updatedAt` and `setsRev` move.
