@@ -371,15 +371,15 @@ describe('F. warm-up and finisher as rows', () => {
     const warm = screen.getByTestId('warmup-card');
     expectNoClipping(warm);
     const toggle = within(warm).getByTestId('warmup-card-toggle');
-    expect(toggle).toHaveTextContent(/Warm-up cardio · 5 min easy bike/);
+    expect(toggle).toHaveTextContent(/Warm-up cardio · 5 min easy treadmill/);
     expect(toggle.props.accessibilityState).toMatchObject({ expanded: false });
     expect(screen.queryByTestId('warmup-card-lines')).toBeNull();
     for (const id of ['warmup-card-start', 'warmup-card-done']) expect(flat(within(warm).getByTestId(id)).minHeight).toBeGreaterThanOrEqual(56);
     expect(within(warm).getByTestId('warmup-card-start').props.accessibilityLabel).toBe('Start 5:00');
     expect(within(warm).getByTestId('warmup-card-done').props.accessibilityLabel).toBe(copy['cardio.markDone']);
     await fireEvent.press(toggle);
-    expect(within(screen.getByTestId('warmup-card-lines')).getByText(/^5 min easy bike\./)).toBeOnTheScreen();
-    expect(screen.getByTestId('finisher-card-toggle')).toHaveTextContent(/Finisher · 10 min easy bike/);
+    expect(within(screen.getByTestId('warmup-card-lines')).getByText(/^5 min easy treadmill\./)).toBeOnTheScreen();
+    expect(screen.getByTestId('finisher-card-toggle')).toHaveTextContent(/Finisher · 10 min easy treadmill/);
   });
 
   it('running shows the countdown and Stop; done reads "Warm-up cardio · done 5 min" with a check', async () => {

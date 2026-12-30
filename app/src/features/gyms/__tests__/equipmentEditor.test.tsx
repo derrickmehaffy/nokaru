@@ -366,7 +366,7 @@ describe('Equipment editor', () => {
     for (const id of ids) expect(within(p).getByTestId(`preview-${id}`)).toBeOnTheScreen();
     expect(within(screen.getByTestId('preview-leg-press')).getByText('Goblet squat to a bench')).toBeOnTheScreen();
     expect(within(p).queryByText(/^Leg press$/)).toBeNull();
-    expect(within(screen.getByTestId('preview-warmup')).getByText('Bike')).toBeOnTheScreen();
+    expect(within(screen.getByTestId('preview-warmup')).getByText('Treadmill')).toBeOnTheScreen();
     expect(within(screen.getByTestId('preview-incline')).getByText('Treadmill, up to 8%')).toBeOnTheScreen();
   });
 
