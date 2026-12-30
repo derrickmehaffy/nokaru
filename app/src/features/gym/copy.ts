@@ -398,6 +398,12 @@ export const copy = {
   'cardio.machine.bike': 'bike',
   'cardio.machine.elliptical': 'elliptical',
   'cardio.machine.treadmill': 'treadmill',
+  // App copy, new for sign-off: a treadmill walk's speed (owner feedback 2026-12-30). Incline is
+  // never asked for: it changes as you go.
+  'cardio.speed': 'Speed {speed} {unit} · incline as you go',
+  'cardio.speed.none': 'Speed: set it if you like · incline as you go',
+  'cardio.speed.less': 'Slower',
+  'cardio.speed.more': 'Faster',
   'cardio.talk.easy': 'Easy: you could chat in full sentences, or breathe comfortably',
   'cardio.fallback': 'Brisk walk, marching or seated marching',
   'cardio.talk.moderate': 'Moderate: you can talk, but not sing',
