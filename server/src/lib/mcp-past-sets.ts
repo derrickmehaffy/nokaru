@@ -59,6 +59,12 @@ export function setsFingerprint(sets: unknown): string {
     .digest('hex');
 }
 
+/**
+ * §7c (Security on #1197): a fingerprint of a session's `slots` and `supersets` (null when not an
+ * array), the same way as the sets'. A lift tool's row is undoable only while it still matches.
+ */
+export const arraysFingerprint = (slots: unknown, supersets: unknown): string => setsFingerprint([Array.isArray(slots) ? slots : null, Array.isArray(supersets) ? supersets : null]);
+
 /** One user's past-set edits and their undo take this lock (before the session's arrays lock). */
 export const pastSetUserLock = (userId: number) => `mcp-write:${CHANGE_TYPE}:${userId}`;
 const TAKEN = 'That clientId was already used. Send a new one; nothing was saved.';
@@ -404,6 +410,8 @@ function planChangeLift(sets: PastSet[], input: ChangePastLiftInput, session: Se
   const loadsDiffer = exerciseLoad(input.exercise) !== exerciseLoad(to);
   const weighted = all.some((s) => s.weight > 0);
   const oddFactor = factor !== undefined && (factor < 0.4 || factor > 2.5);
+  // QA 3 on #1197: a weight the cap can't hold is refused before any question
+  if (factor !== undefined && all.some((s) => Math.round(s.weight * factor * 100) / 100 > 2000)) return { kind: 'refuse', message: 'With that factor a weight would be over 2000. Nothing was saved.' };
   const from = objectName(input.exercise);
   const toName = objectName(to);
   if (input.confirm !== true && ((loadsDiffer && weighted) || oddFactor)) {
@@ -624,8 +632,11 @@ function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: (
               ...(result.touched ? { pastSet: result.touched } : {}),
               ...(result.lift ? { pastLift: result.lift } : {}),
               after: setsFingerprint(result.sets),
+              // §7c: a lift tool keeps the slots and groups from before whenever they're arrays, and their
+              // fingerprint after, so a later slots-only change blocks its undo (Security on #1197)
               ...(grouped || result.supersets ? { supersets: grouped ? session.supersets : [] } : {}),
-              ...(result.slots && Array.isArray(session.slots) ? { slots: session.slots } : {}),
+              ...(result.lift && Array.isArray(session.slots) ? { slots: session.slots } : {}),
+              ...(result.lift ? { afterArrays: arraysFingerprint(result.slots ?? session.slots, groups ?? session.supersets) } : {}),
             },
             entryUpdatedAt: updated.updatedAt,
           },

@@ -7,7 +7,7 @@ import { isLiftId } from '../shared/gym/lift-ids';
 import { RECIPE_LIST_CHANGE, recipeListItem, recipeListState, recipeListUndoable, undoRecipeListed, withRecipeListLock } from './mcp-recipe-lists';
 import { PUSHUP_RUNGS, pruneSupersets } from '../shared/schemas';
 import { GYM_ROW_LOCK, acquireLocalLock, rowLockKey, sharedLockInTransaction } from './owner-lock';
-import { pastSetUserLock, setsFingerprint, type PastLiftTouched, type PastSetTouched } from './mcp-past-sets';
+import { arraysFingerprint, pastSetUserLock, setsFingerprint, type PastLiftTouched, type PastSetTouched } from './mcp-past-sets';
 import { isPlanLift } from '../shared/gym/plans';
 import { FOOD_PROFILE_CHANGE, currentField, fieldFingerprint } from './mcp-food-profile';
 import { GOAL_CHANGE, GOAL_FIELDS, goalFieldsOf, goalFingerprint, goalLock } from './mcp-goal';
@@ -166,12 +166,20 @@ async function entriesOf(strapi: Core.Strapi, userId: number, rows: ChangeRow[])
   return found;
 }
 
-/** The live sessions behind `workout_set` rows (the owner's only): their sets' fingerprint now (§4). */
-async function pastSetSessionsOf(strapi: Core.Strapi, userId: number, rows: ChangeRow[]): Promise<Map<string, string>> {
+/** A session's fingerprints now: its sets (§4) and its slots and groups (§7c). */
+type SessionPrints = { sets: string; arrays: string };
+
+/** The live sessions behind `workout_set` rows (the owner's only): their fingerprints now (§4, §7c). */
+async function pastSetSessionsOf(strapi: Core.Strapi, userId: number, rows: ChangeRow[]): Promise<Map<string, SessionPrints>> {
   const ids = [...new Set(rows.filter((r) => r.type === PAST_SET_CHANGE).map((r) => r.entryDocumentId))];
   if (ids.length === 0) return new Map();
-  const sessions = (await strapi.db.query(SESSION).findMany({ where: { documentId: { $in: ids }, owner: { id: userId }, deletedAt: null }, select: ['documentId', 'sets'] })) as Array<{ documentId: string; sets: unknown }>;
-  return new Map(sessions.map((s) => [s.documentId, setsFingerprint(s.sets)]));
+  const sessions = (await strapi.db.query(SESSION).findMany({ where: { documentId: { $in: ids }, owner: { id: userId }, deletedAt: null }, select: ['documentId', 'sets', 'slots', 'supersets'] })) as Array<{
+    documentId: string;
+    sets: unknown;
+    slots?: unknown;
+    supersets?: unknown;
+  }>;
+  return new Map(sessions.map((s) => [s.documentId, { sets: setsFingerprint(s.sets), arrays: arraysFingerprint(s.slots, s.supersets) }]));
 }
 
 /**
@@ -180,10 +188,13 @@ async function pastSetSessionsOf(strapi: Core.Strapi, userId: number, rows: Chan
  * those sets, so a later change that was undone makes it undoable again, and a heart-rate read
  * doesn't block it. An older row without it: by `updatedAt`, as every other type.
  */
-const pastSetUndoable = (row: ChangeRow, entryUpdatedAt: string | Date | undefined, current: string | undefined): boolean => {
+const pastSetUndoable = (row: ChangeRow, entryUpdatedAt: string | Date | undefined, current: SessionPrints | undefined): boolean => {
   if (row.undoneAt) return false;
   const after = typeof row.snapshot?.after === 'string' ? (row.snapshot.after as string) : null;
-  return after !== null ? current !== undefined && current === after : sameTime(entryUpdatedAt, row.entryUpdatedAt);
+  // §7c (Security on #1197): a lift tool's row also needs the slots and groups it left
+  const afterArrays = typeof row.snapshot?.afterArrays === 'string' ? (row.snapshot.afterArrays as string) : null;
+  if (afterArrays !== null && current?.arrays !== afterArrays) return false;
+  return after !== null ? current !== undefined && current.sets === after : sameTime(entryUpdatedAt, row.entryUpdatedAt);
 };
 
 const gymItemOf = (row: ChangeRow): GymChangeItem => ({
@@ -585,10 +596,10 @@ async function undoPastSet(strapi: Core.Strapi, userId: number, where: Record<st
       if (row.undoneAt) throw new UndoRefused('already_undone');
       const session = (await strapi.db.query(SESSION).findOne({
         where: { documentId: row.entryDocumentId, owner: { id: userId }, deletedAt: null },
-        select: ['documentId', 'updatedAt', 'sets', 'setsRev'],
-      })) as { documentId: string; updatedAt: string | Date; sets: unknown; setsRev?: number | null } | null;
+        select: ['documentId', 'updatedAt', 'sets', 'setsRev', 'slots', 'supersets'],
+      })) as { documentId: string; updatedAt: string | Date; sets: unknown; setsRev?: number | null; slots?: unknown; supersets?: unknown } | null;
       if (!session) throw new UndoRefused('not_found');
-      if (!pastSetUndoable(row, session.updatedAt, setsFingerprint(session.sets))) throw new UndoRefused('changed_since');
+      if (!pastSetUndoable(row, session.updatedAt, { sets: setsFingerprint(session.sets), arrays: arraysFingerprint(session.slots, session.supersets) })) throw new UndoRefused('changed_since');
       const before = Array.isArray(row.snapshot?.sets) ? (row.snapshot.sets as unknown[]) : null;
       if (!before) throw new UndoRefused('not_found');
       const current = (Array.isArray(session.sets) ? session.sets : []) as Array<Record<string, unknown> | null>;

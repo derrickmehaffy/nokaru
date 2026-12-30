@@ -292,8 +292,103 @@ describe('both tools: scope, access, idempotency, change log and undo (§7c)', (
     const s = await session(u.id);
     okOf(await call('change_past_lift', { sessionId: s.documentId, exercise: 'chest-press', newExercise: 'db-bench' }, raw));
     const row = (await q(CHANGE).findOne({ where: { entryDocumentId: s.documentId } })) as { id: number; snapshot: Record<string, unknown> };
-    await q(CHANGE).update({ where: { id: row.id }, data: { snapshot: { ...row.snapshot, pastLift: { action: 'change', from: '<b>x</b>', to: 'constructor' } } } });
-    const listed = (await request().get('/api/me/claude-changes?include=workout_sets').set(as(u.token))).body.changes as Array<{ documentId: string; pastLift?: unknown }>;
-    expect(listed.find((c) => c.documentId === s.documentId)?.pastLift).toEqual({ action: 'change', from: null, to: null });
+    const read = async () => ((await request().get('/api/me/claude-changes?include=workout_sets').set(as(u.token))).body.changes as Array<{ documentId: string; pastLift?: unknown }>).find((c) => c.documentId === s.documentId)?.pastLift;
+    for (const [from, to] of [
+      ['<b>x</b>', 'constructor'],
+      ['__proto__', 'toString'],
+    ]) {
+      await q(CHANGE).update({ where: { id: row.id }, data: { snapshot: { ...row.snapshot, pastLift: { action: 'change', from, to } } } });
+      expect(await read()).toEqual({ action: 'change', from: null, to: null });
+    }
+  });
+});
+
+describe('review cases (QA 3 and Security on #1197)', () => {
+  const list = async (u: McpUser, documentId: string) =>
+    ((await request().get('/api/me/claude-changes?include=workout_sets').set(as(u.token))).body.changes as Array<{ id: number; documentId: string; undoable: boolean }>).filter((c) => c.documentId === documentId);
+
+  it('weightFactor: a weight over 2000 is refused before any question; 0.4 and 2.5 don’t ask, 0.39 and 2.51 do; outside 0.1–10 is refused', async () => {
+    const heavy = await session(alice.id, {}, [set('chest-press', 0, 250), set('chest-press', 1, 250)]);
+    const before = await stored(heavy.id);
+    expect(errorOf(await call('change_past_lift', { sessionId: heavy.documentId, exercise: 'chest-press', newExercise: 'db-bench', weightFactor: 10 }))).toBe('With that factor a weight would be over 2000. Nothing was saved.');
+    expect(errorOf(await call('change_past_lift', { sessionId: heavy.documentId, exercise: 'chest-press', newExercise: 'db-bench', weightFactor: 10, confirm: true }))).toBe('With that factor a weight would be over 2000. Nothing was saved.');
+    for (const weightFactor of [0.05, 11]) expect(errorOf(await call('change_past_lift', { sessionId: heavy.documentId, exercise: 'chest-press', newExercise: 'db-bench', weightFactor }))).toBeTruthy();
+    expect(await stored(heavy.id)).toEqual(before);
+    for (const [factor, status] of [
+      [0.39, 'needs_confirmation'],
+      [2.51, 'needs_confirmation'],
+      [0.4, 'saved'],
+      [2.5, 'saved'],
+    ] as const) {
+      const s = await session(alice.id, {}, [set('chest-press', 0, 31)]);
+      expect(okOf(await call('change_past_lift', { sessionId: s.documentId, exercise: 'chest-press', newExercise: 'db-bench', weightFactor: factor })).status).toBe(status);
+    }
+  });
+
+  it('a plan slot whose exerciseId is newExercise but was done as another lift doesn’t block the change', async () => {
+    const s = await session(alice.id, {}, [set('chest-press', 0, 31, { swapId: 'db-bench' }), set('shoulder-press', 0, 15.5)]);
+    okOf(await call('change_past_lift', { sessionId: s.documentId, exercise: 'shoulder-press', newExercise: 'chest-press' }));
+    expect((await stored(s.id)).sets.map((x) => [x.exerciseId, x.swapId ?? null])).toEqual([
+      ['chest-press', 'db-bench'],
+      ['shoulder-press', 'chest-press'],
+    ]);
+  });
+
+  it('__proto__, constructor and toString are refused as exercise, newExercise and groupWith', async () => {
+    const s = await session(alice.id);
+    const before = await stored(s.id);
+    for (const bad of ['__proto__', 'constructor', 'toString']) {
+      expect(errorOf(await call('change_past_lift', { sessionId: s.documentId, exercise: bad, newExercise: 'db-bench' }))).toMatch(/no such exercise/);
+      expect(errorOf(await call('change_past_lift', { sessionId: s.documentId, exercise: 'chest-press', newExercise: bad }))).toMatch(/lift in the Nokaru library/);
+      expect(errorOf(await call('add_past_lift', { sessionId: s.documentId, exercise: bad, sets: [{ reps: 9, weight: 13 }] }))).toMatch(/isn’t one of the plan’s lifts/);
+      expect(errorOf(await call('add_past_lift', { sessionId: s.documentId, exercise: 'db-row', sets: [{ reps: 9, weight: 13 }], groupWith: bad }))).toMatch(/no such exercise to group with/);
+    }
+    expect(await stored(s.id)).toEqual(before);
+  });
+
+  it('add_past_lift: no unit on a session with no sets, and a 21st slots entry, are refused; a drop set is never the reference', async () => {
+    const empty = await session(alice.id, {}, []);
+    expect(errorOf(await call('add_past_lift', { sessionId: empty.documentId, exercise: 'db-row', sets: [{ reps: 9, weight: 13 }] }))).toBe('Send unit (lb or kg). Nothing was saved.');
+    okOf(await call('add_past_lift', { sessionId: empty.documentId, exercise: 'chest-dip', sets: [{ reps: 6 }] }));
+    const full = Array.from({ length: 20 }, (_, i) => ({ exerciseId: `lift-${String.fromCharCode(97 + i)}`, outcome: 'done', order: i + 1 }));
+    const crowded = await session(alice.id, { slots: full });
+    expect(errorOf(await call('add_past_lift', { sessionId: crowded.documentId, exercise: 'db-row', sets: [{ reps: 9, weight: 13 }] }))).toBe('That session already has as many lifts as it can hold. Nothing was saved.');
+    expect((await stored(crowded.id)).slots).toEqual(full);
+    // 12.5 is checked against 13, not the drop set's 9 (which would be 39% off)
+    const s = await session(alice.id);
+    const out = okOf(await call('add_past_lift', { sessionId: s.documentId, exercise: 'db-row', sets: [{ reps: 9, weight: 13 }, { reps: 9, weight: 9, tag: 'drop' }, { reps: 9, weight: 12.5 }] }));
+    expect(out.status).toBe('saved');
+  });
+
+  it('the snapshot keeps the sets, slots and groups from before, through a weight factor and an added-lift rename', async () => {
+    const sets = [...planSets(), set('face-pull', 0, 9.5, { reps: 13 })];
+    const slots = [...planSlots(), { exerciseId: 'face-pull', added: true, outcome: 'done', order: 3 }];
+    const groups = [{ exerciseIds: ['chest-press', 'face-pull'] }];
+    const s = await session(alice.id, { slots, supersets: groups }, sets);
+    const before = await stored(s.id);
+    const clientId = randomUUID();
+    okOf(await callTool(token, 'change_past_lift', { clientId, sessionId: s.documentId, exercise: 'face-pull', newExercise: 'db-row', weightFactor: 1.5 }));
+    const row = (await q(CHANGE).findOne({ where: { entryClientId: clientId } })) as { snapshot: Record<string, unknown> };
+    expect(row.snapshot).toMatchObject({ sets: before.sets, slots: before.slots, supersets: before.supersets, pastLift: { action: 'change', from: 'face-pull', to: 'db-row' } });
+    expect(row.snapshot).not.toHaveProperty('pastSet');
+    expect(typeof row.snapshot.afterArrays).toBe('string');
+  });
+
+  it('after a later slots-only or groups-only change the row isn’t undoable, and undo is 409 changed_since with nothing reverted', async () => {
+    const u = await seedUser('Sid Slots');
+    const raw = (await issueGrant(u, { gym: 'write' })).raw;
+    for (const later of [{ slots: [{ exerciseId: 'chest-press', outcome: 'done', order: 1 }] }, { supersets: [] }]) {
+      const s = await session(u.id, { slots: planSlots() });
+      okOf(await call('add_past_lift', { sessionId: s.documentId, exercise: 'chest-dip', sets: [{ reps: 6 }], groupWith: 'assisted-pullup' }, raw));
+      expect((await list(u, s.documentId))[0].undoable).toBe(true);
+      await q(SESSION).update({ where: { id: s.id }, data: later });
+      const mid = await stored(s.id);
+      const [row] = await list(u, s.documentId);
+      expect(row.undoable).toBe(false);
+      const res = await request().post(`/api/me/claude-changes/${row.id}/undo`).set(as(u.token));
+      expect(res.status).toBe(409);
+      expect(JSON.stringify(res.body)).toContain('changed_since');
+      expect(await stored(s.id)).toEqual(mid);
+    }
   });
 });
