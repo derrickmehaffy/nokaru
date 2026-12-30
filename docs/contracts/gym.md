@@ -473,6 +473,14 @@ fixture.
   when the user adds it. Its cues add "Start with a short roll and add a little range over weeks."
   and "Stop if you feel it in your lower back rather than your stomach.", beside the usual four stop
   signs.
+- **The assisted dip** (owner feedback, 2026-12-30): `assisted-dip`, "Assisted dip machine", is a
+  catalogue lift on the same machine as `assisted-pullup` (most gyms have one combined assisted
+  pull-up/dip machine). It needs the `assisted-pullup` family and nothing else, so its load is
+  `assisted`: the weight is help, as for the assisted pull-up, and it gets no warm-up sets and no
+  saved warm-up. It's in no slot's candidates and no template, so it appears only when the user adds
+  it. Because both lifts use one machine, it can be grouped with the assisted pull-up as a superset
+  ([`supersets.md`](supersets.md)). Help is still logged per set, so a round on one counterweight
+  setting is the same number on both lifts' sets.
 
 **Rules:**
 - Every family stays strict: unknown attributes are 400, as today.
