@@ -13,6 +13,9 @@ import { SlotOutcomes } from '../shared/schemas';
  * - otherwise each candidate is appended, done, at the next order; vanished entries stay.
  * Plan-slot entries are never touched. Returns the new array, or null to keep the stored one (no
  * change, or a result past the caps or that doesn't parse): the `PUT` is never refused for it.
+ * Ids are checked with Map- and array-based lookups only (`isCatalogLift`, `SLOTS`), so a prototype
+ * name such as `constructor` is never a candidate (Security on #1202). The caller reads the stored
+ * row under the session's lock, after the `ifSetsRev` check.
  */
 export function reconcileSlots(stored: unknown, sets: unknown): unknown[] | null {
   if (!Array.isArray(stored) || !Array.isArray(sets)) return null;

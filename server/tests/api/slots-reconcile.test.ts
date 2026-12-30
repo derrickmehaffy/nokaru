@@ -76,6 +76,13 @@ describe('a finished session’s slots follow Edit sets', () => {
     expect(await slotsOf(id)).toEqual(PLAN_SLOTS);
   });
 
+  it('a set exerciseId naming an Object.prototype member never becomes an entry (Security on #1202)', async () => {
+    const id = await create(PLAN_SETS, PLAN_SLOTS);
+    const sets = [...PLAN_SETS, set('__proto__', 0, 9.5), set('constructor', 0, 9.5), set('toString', 0, 9.5), set('hasOwnProperty', 0, 9.5)];
+    expect((await put(id, { sets })).status).toBeLessThan(500);
+    expect(await slotsOf(id)).toEqual(PLAN_SLOTS);
+  });
+
   it('at 20 entries the stored slots are kept and the sets still save', async () => {
     const full = Array.from({ length: 20 }, (_, i) => ({ exerciseId: `lift-${String.fromCharCode(97 + i)}`, outcome: 'done', order: i + 1 }));
     const id = await create(PLAN_SETS, full);
