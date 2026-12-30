@@ -221,11 +221,10 @@ export function SessionEdit({
   const pickerHide = (() => {
     if (addingLift) return new Set<string>([...inEdit, ...SLOTS]);
     if (!changing) return inEdit;
-    const hide = new Set<string>(inEdit);
-    hide.add(changing.variant);
-    if ((SLOTS as readonly string[]).includes(changing.exerciseId)) hide.delete(changing.exerciseId);
-    else for (const id of SLOTS) hide.add(id);
-    return hide;
+    // A slot can go back to its own id; an added lift can't become a slot id
+    const slot = (SLOTS as readonly string[]).includes(changing.exerciseId);
+    const ids = [...inEdit, changing.variant, ...(slot ? [] : SLOTS)];
+    return new Set<string>(slot ? ids.filter((id) => id !== changing.exerciseId) : ids);
   })();
   const picked = (id: string) => {
     if (changing) {

@@ -341,16 +341,17 @@ describe('Change lift and Add a lift (mcp-past-sets.md §7)', () => {
   });
 
   it('a plan slot becomes a swap on every set, warm-ups too, everything else kept; back to its own lift removes the swap', () => {
-    let e = startEdit(local());
+    const row = local();
+    let e = startEdit(row);
     expect(canChangeLift(e, liftOf(e, A), 'barbell-back-squat')).toBe(true);
     // The lift it is now, or one already in the session, can't be picked
     expect(canChangeLift(e, liftOf(e, A), A)).toBe(false);
     expect(canChangeLift(e, liftOf(e, A), B)).toBe(false);
     e = changeEditLift(e, liftOf(e, A), 'barbell-back-squat');
-    const out = editedSets(e, local().sets, ENDED);
+    const out = editedSets(e, row.sets, ENDED);
     out.forEach((s, i) => {
       if (SETS[i].exerciseId === A) expect(s).toEqual({ ...SETS[i], swapId: 'barbell-back-squat' });
-      else expect(s).toBe(local().sets[i]);
+      else expect(s).toBe(row.sets[i]);
     });
     expect(editLifts(e)[0]).toMatchObject({ exerciseId: A, variant: 'barbell-back-squat' });
     // Back to the slot's own lift: no swap, so nothing changed

@@ -360,11 +360,11 @@ it('with MAX_SETS sets in the session, no lift offers "Add a set"', async () => 
   const full = SLOTS.flatMap((slot) => Array.from({ length: MAX_SETS / SLOTS.length }, (_, i) => set(slot, i, { hr: null })));
   db.update(workoutSessions).set({ sets: full }).where(eq(workoutSessions.clientId, S1)).run();
   await openEdit();
-  expect(screen.queryAllByTestId(/^edit-add-/)).toHaveLength(0);
+  expect(screen.queryAllByTestId(/^edit-add-(?!lift)/)).toHaveLength(0);
   // One removed: Add a set is back for every lift
   await fireEvent.press(screen.queryByTestId('edit-more-o9') ?? screen.getByTestId('row-weight-edit-o9'));
   await fireEvent.press(screen.getByTestId('edit-remove-o9'));
-  expect(screen.queryAllByTestId(/^edit-add-/)).toHaveLength(SLOTS.length);
+  expect(screen.queryAllByTestId(/^edit-add-(?!lift)/)).toHaveLength(SLOTS.length);
 });
 
 describe('Android Back while editing is Cancel', () => {
