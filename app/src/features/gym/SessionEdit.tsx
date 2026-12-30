@@ -12,7 +12,7 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { exerciseLoad } from '@nokaru/shared';
+import { exerciseLoad, SLOTS } from '@nokaru/shared';
 
 import type { Db } from '@/data/db';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -23,11 +23,25 @@ import { ConfirmSheet } from '@/ui/ConfirmSheet';
 import { Icon } from '@/ui/Icon';
 import { useIsWide } from '@/ui/layout';
 import { ScreenHeader } from '@/ui/ScreenHeader';
+import { useProfile } from '@/state/profile';
 import { copy, fmt } from './copy';
+import { liftName } from './library';
+import { LiftPickerSheet } from './LiftPickerSheet';
+import { useProfileToday } from './profileDate';
 import { MAX_WEIGHT, spokenWeight, stepWeight } from './plan';
 import {
+  addEditLift,
   addEditSet,
+  canAddLift,
+  canAddLiftId,
   canAddSet,
+  canChangeLift,
+  changeEditLift,
+  groupWithOptions,
+  idsInEdit,
+  liftChangeAsks,
+  liftChangeFactor,
+  liftEditsOpen,
   canRemove,
   editChanged,
   editLifts,
@@ -88,6 +102,13 @@ export function SessionEdit({
   const [weightFor, setWeightFor] = useState<string | null>(null);
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  // Change lift / Add a lift (mcp-past-sets.md §7): the lift being changed, the picker, and the question after it
+  const [changingFor, setChangingFor] = useState<string | null>(null);
+  const [addingLift, setAddingLift] = useState(false);
+  const [asking, setAsking] = useState<{ kind: 'change'; from: string; to: string } | { kind: 'group'; id: string } | null>(null);
+  const today = useProfileToday();
+  const units = useProfile((s) => s.profile?.units);
+  const liftsOpen = liftEditsOpen(row.localDate, today);
   const saving = useRef(false);
   const column = { width: '100%' as const, maxWidth: wide ? 720 : undefined, alignSelf: 'center' as const };
 
@@ -193,6 +214,107 @@ export function SessionEdit({
     </AdaptiveSheet>
   );
 
+  // --- Change lift and Add a lift --------------------------------------------
+  const changing = lifts.find((l) => l.exerciseId === changingFor);
+  const inEdit = idsInEdit(edit);
+  // The picker hides what can't be picked: the session's other lifts, and for an added lift the slot ids
+  const pickerHide = (() => {
+    if (addingLift) return new Set<string>([...inEdit, ...SLOTS]);
+    if (!changing) return inEdit;
+    const hide = new Set<string>(inEdit);
+    hide.add(changing.variant);
+    if ((SLOTS as readonly string[]).includes(changing.exerciseId)) hide.delete(changing.exerciseId);
+    else for (const id of SLOTS) hide.add(id);
+    return hide;
+  })();
+  const picked = (id: string) => {
+    if (changing) {
+      setChangingFor(null);
+      if (!canChangeLift(edit, changing, id)) return;
+      if (liftChangeAsks(changing, id) || liftChangeFactor(changing, id) !== null) setAsking({ kind: 'change', from: changing.exerciseId, to: id });
+      else change((e) => changeEditLift(e, changing, id));
+      return;
+    }
+    setAddingLift(false);
+    if (!canAddLiftId(edit, id)) return;
+    if (groupWithOptions(edit, lifts).length > 0) setAsking({ kind: 'group', id });
+    else change((e) => addEditLift(e, id, units === 'metric' ? 'kg' : 'lb'));
+  };
+  const askLift = asking?.kind === 'change' ? lifts.find((l) => l.exerciseId === asking.from) : undefined;
+  const askFactor = asking?.kind === 'change' && askLift ? liftChangeFactor(askLift, asking.to) : null;
+  const doChange = (factor: number) => {
+    if (asking?.kind !== 'change' || !askLift) return;
+    const to = asking.to;
+    setAsking(null);
+    change((e) => changeEditLift(e, askLift, to, factor));
+  };
+  const doAdd = (groupWith?: string) => {
+    if (asking?.kind !== 'group') return;
+    const id = asking.id;
+    setAsking(null);
+    change((e) => addEditLift(e, id, units === 'metric' ? 'kg' : 'lb', groupWith));
+  };
+  const liftSheets = (
+    <>
+      {changing || addingLift ? (
+        <LiftPickerSheet
+          planning
+          equipment={{}}
+          hide={pickerHide}
+          gymName={null}
+          onClose={() => {
+            setChangingFor(null);
+            setAddingLift(false);
+          }}
+          onPick={picked}
+        />
+      ) : null}
+      <AdaptiveSheet
+        open={asking?.kind === 'change' && !!askLift}
+        onClose={() => setAsking(null)}
+        cover="bottom"
+        inner="side"
+        title={asking?.kind === 'change' && askLift ? fmt('edit.changeLift.title', { from: askLift.name, to: liftName(asking.to) }) : ''}
+        testID="edit-change-lift-ask"
+      >
+        {asking?.kind === 'change' && askLift ? (
+          <View style={{ gap: 8 }}>
+            {liftChangeAsks(askLift, asking.to) ? (
+              <Text style={[label, { color: t.text }]}>{fmt('edit.changeLift.loads', { from: askLift.name, to: liftName(asking.to) })}</Text>
+            ) : null}
+            {askFactor !== null ? (
+              <GymButton
+                testID="edit-change-lift-double"
+                label={copy['edit.changeLift.double']}
+                accessibilityHint={fmt('edit.changeLift.double.hint', { from: askLift.name, to: liftName(asking.to) })}
+                onPress={() => doChange(askFactor)}
+              />
+            ) : null}
+            <GymButton testID="edit-change-lift-keep" primary={askFactor === null} label={copy['edit.changeLift.keep']} onPress={() => doChange(1)} />
+            <GymButton testID="edit-change-lift-cancel" label={copy['edit.changeLift.cancel']} onPress={() => setAsking(null)} />
+          </View>
+        ) : null}
+      </AdaptiveSheet>
+      <AdaptiveSheet
+        open={asking?.kind === 'group'}
+        onClose={() => setAsking(null)}
+        cover="bottom"
+        inner="side"
+        title={asking?.kind === 'group' ? fmt('edit.addLift.groupTitle', { machine: liftName(asking.id) }) : ''}
+        testID="edit-add-lift-group"
+      >
+        {asking?.kind === 'group' ? (
+          <View style={{ gap: 8 }}>
+            {groupWithOptions(edit, lifts).map((l) => (
+              <GymButton key={l.exerciseId} testID={`edit-add-lift-with-${l.exerciseId}`} icon="link" label={fmt('edit.addLift.groupWith', { machine: l.name })} onPress={() => doAdd(l.exerciseId)} />
+            ))}
+            <GymButton testID="edit-add-lift-alone" primary label={copy['edit.addLift.alone']} onPress={() => doAdd()} />
+          </View>
+        ) : null}
+      </AdaptiveSheet>
+    </>
+  );
+
   return (
     <View testID="session-edit" style={{ flex: 1, backgroundColor: t.bg }}>
       <ScreenHeader title={copy['edit.title']} eyebrow={eyebrow} back={false} />
@@ -208,8 +330,12 @@ export function SessionEdit({
             onDone={(key) => change((e) => toggleEditDone(e, key))}
             onMore={(key) => setMenuFor(key)}
             onAdd={() => change((e) => addEditSet(e, lift.exerciseId))}
+            onChangeLift={liftsOpen ? () => setChangingFor(lift.exerciseId) : undefined}
           />
         ))}
+        {liftsOpen && canAddLift(edit) ? (
+          <GymButton testID="edit-add-lift" icon="playlist_add" label={copy['edit.addLift']} accessibilityHint={copy['edit.addLift.hint']} onPress={() => setAddingLift(true)} />
+        ) : null}
       </ScrollView>
       {/* Pinned: always on the cover without a scroll; each a 56 dp target or more */}
       <View style={[styles.bar, column, { paddingBottom: Math.max(insets.bottom, 8), backgroundColor: t.bg }]}>
@@ -223,6 +349,7 @@ export function SessionEdit({
       </View>
       {weightSheet}
       {menu}
+      {liftSheets}
       <ConfirmSheet
         open={discardAsk}
         title={copy['edit.discard.title']}
@@ -248,6 +375,7 @@ function LiftCard({
   onDone,
   onMore,
   onAdd,
+  onChangeLift,
 }: {
   lift: EditLift;
   stacked: boolean;
@@ -257,6 +385,8 @@ function LiftCard({
   onDone: (key: string) => void;
   onMore: (key: string) => void;
   onAdd: () => void;
+  /** Change lift (§7a), on a session from the last 30 days; absent otherwise. */
+  onChangeLift?: () => void;
 }) {
   const { t } = useTheme();
   const names = namesOf(lift);
@@ -277,6 +407,16 @@ function LiftCard({
           accessibilityLabel={fmt('edit.addSet.a11y', { machine: lift.name })}
           accessibilityHint={copy['edit.addSet.hint']}
           onPress={onAdd}
+        />
+      ) : null}
+      {onChangeLift ? (
+        <GymButton
+          testID={`edit-change-lift-${lift.exerciseId}`}
+          icon="swap_horiz"
+          label={copy['edit.changeLift']}
+          accessibilityLabel={fmt('edit.changeLift.a11y', { machine: lift.name })}
+          accessibilityHint={copy['edit.changeLift.hint']}
+          onPress={onChangeLift}
         />
       ) : null}
     </View>
