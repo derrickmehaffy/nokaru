@@ -5,9 +5,11 @@ import type { Core } from '@strapi/strapi';
 import { ToolError } from '../plugins/end-users-mcp/server/services/registry';
 import type { AccessGrant } from '../plugins/end-users-mcp/server/services/tokens';
 import { localDateOf } from '../shared/dates';
-import { exerciseLoad } from '../shared/gym/library';
+import { SLOTS } from '../shared/gym/equipment';
+import { exerciseLoad, isCatalogLift } from '../shared/gym/library';
 import { implausibleSet } from '../shared/gym/live';
-import { LocalDate, MAX_SETS, WorkoutSet, pruneSupersets, type SetEffort, type SetTag } from '../shared/schemas';
+import { isPlanLift } from '../shared/gym/plans';
+import { LocalDate, MAX_SETS, SESSION_SUPERSETS_MAX, SlotOutcomes, WorkoutSet, pruneSupersets, type SessionSuperset, type SetEffort, type SetTag } from '../shared/schemas';
 import { allows, connectorOf, effectiveAreas, type Areas } from './mcp-areas';
 import { libraryName } from './mcp-live';
 import { MAX_DAYS_BACK, timezoneOf } from './mcp-write';
@@ -25,6 +27,8 @@ import { acquireLocalLock, rowLockKey, sharedLockInTransaction } from './owner-l
  *    schema, writes it through the Document Service (so `updatedAt` moves and phones pull it) and
  *    writes the change row (`type: workout_set`, the sets before as its snapshot).
  * Unlikely numbers, and every remove, answer `needs_confirmation` and write nothing.
+ * §7 (#1195): `change_past_lift` and `add_past_lift` make one exercise another lift, or add a lift
+ * with its sets, under the same rules.
  */
 
 const SESSION = 'api::workout-session.workout-session';
@@ -97,6 +101,27 @@ export interface RemovePastSetInput extends PastSetTarget {
   set: number;
   warmup?: boolean;
 }
+/** §7a: every set of `exercise` becomes `newExercise`. */
+export interface ChangePastLiftInput extends PastSetTarget {
+  newExercise: string;
+  /** 0.1–10: every set's weight times this, rounded to 0.01. */
+  weightFactor?: number;
+}
+/** §7b: one sent set of an added lift. */
+export interface PastLiftSet {
+  reps: number;
+  weight?: number;
+  warmup?: boolean;
+  effort?: SetEffort;
+  tag?: SetTag;
+}
+/** §7b: `exercise` is the lift to add. */
+export interface AddPastLiftInput extends PastSetTarget {
+  sets: PastLiftSet[];
+  unit?: Unit;
+  /** An exercise of the session (as list_workouts shows it) to group the new lift with. */
+  groupWith?: string;
+}
 
 /** What each tool answers; the tool turns `sets` into list_workouts' exercise shape. */
 export interface PastSetAnswer {
@@ -114,6 +139,8 @@ export interface PastSetWriters {
   addPastSet(input: AddPastSetInput): Promise<PastSetAnswer>;
   updatePastSet(input: UpdatePastSetInput): Promise<PastSetAnswer>;
   removePastSet(input: RemovePastSetInput): Promise<PastSetAnswer>;
+  changePastLift(input: ChangePastLiftInput): Promise<PastSetAnswer>;
+  addPastLift(input: AddPastLiftInput): Promise<PastSetAnswer>;
 }
 
 /** Which writer each tool gets: only its own. */
@@ -121,6 +148,8 @@ export const PAST_SET_TOOL_WRITERS = {
   add_past_set: 'addPastSet',
   update_past_set: 'updatePastSet',
   remove_past_set: 'removePastSet',
+  change_past_lift: 'changePastLift',
+  add_past_lift: 'addPastLift',
 } as const satisfies Record<string, keyof PastSetWriters>;
 type PastSetTool = keyof typeof PAST_SET_TOOL_WRITERS;
 
@@ -187,7 +216,7 @@ function checked(sets: PastSet[]): PastSet[] {
   return sets;
 }
 
-type Session = { id: number; documentId: string; localDate: string; endedAt: string | Date | null; sets: unknown; updatedAt: string | Date; setsRev?: number | null; supersets?: unknown };
+type Session = { id: number; documentId: string; localDate: string; endedAt: string | Date | null; sets: unknown; updatedAt: string | Date; setsRev?: number | null; supersets?: unknown; slots?: unknown };
 
 /**
  * What an edit touched, for "Recent changes by Claude" (mcp-past-sets.md §4): ids only, never a
@@ -201,9 +230,28 @@ export interface PastSetTouched {
   warmup: boolean;
 }
 
+/** §7c: what a lift tool did, ids only (library lift ids; `from` null for an add). */
+export interface PastLiftTouched {
+  action: 'change' | 'add';
+  from: string | null;
+  to: string;
+}
+
 type Plan =
   | { kind: 'ask'; say: string }
-  | { kind: 'write'; sets: PastSet[]; say: string; touched: PastSetTouched }
+  | {
+      kind: 'write';
+      sets: PastSet[];
+      say: string;
+      /** The set a set tool touched; a lift tool records `lift` instead. */
+      touched?: PastSetTouched;
+      lift?: PastLiftTouched;
+      /** §7: the session's new `slots` and `supersets`, when the edit changes them. */
+      slots?: unknown[];
+      supersets?: SessionSuperset[];
+      /** The exercise the answer shows, when not the input's (a changed lift). */
+      exercise?: string;
+    }
   | { kind: 'refuse'; message: string };
 
 function planAdd(sets: PastSet[], input: AddPastSetInput, endedAt: string): Plan {
@@ -329,11 +377,141 @@ function planRemove(sets: PastSet[], input: RemovePastSetInput): Plan {
   };
 }
 
+// ——— §7: changing or adding a lift ———
+
+const setsWord = (n: number) => (n === 1 ? '1 set' : `${n} sets`);
+type SlotLike = { exerciseId?: unknown; added?: unknown; order?: unknown };
+const slotsOf = (session: Session): SlotLike[] | null => (Array.isArray(session.slots) ? (session.slots as SlotLike[]) : null);
+const isPlanSlotId = (id: string) => (SLOTS as readonly string[]).includes(id);
+const NOT_HERE = 'This session can’t be edited here. Edit it in the app. Nothing was saved.';
+
+/** §7a: every set of the exercise becomes the new lift (a plan slot's swap, or an added lift renamed). */
+function planChangeLift(sets: PastSet[], input: ChangePastLiftInput, session: Session): Plan {
+  const all = exerciseSets(sets, input.exercise);
+  if (all.length === 0) return { kind: 'refuse', message: 'That session has no such exercise. Nothing was saved.' };
+  const to = input.newExercise;
+  if (!isPlanLift(to)) return { kind: 'refuse', message: 'newExercise must be a lift in the Nokaru library. Nothing was saved.' };
+  if (to === input.exercise) return { kind: 'refuse', message: 'That exercise is already that lift. Nothing was saved.' };
+  if (sets.some((s) => doneIdOf(s) === to)) return { kind: 'refuse', message: 'That session already has that lift. Change its sets with update_past_set instead. Nothing was saved.' };
+  const slot = all[0].exerciseId;
+  if (all.some((s) => s.exerciseId !== slot)) return { kind: 'refuse', message: 'Change this session in the app. Nothing was saved.' };
+  const slots = slotsOf(session);
+  const added = all.every((s) => !s.swapId) && (slots?.some((e) => e?.exerciseId === slot && e?.added === true) ?? false);
+  if (added && (!isCatalogLift(to) || isPlanSlotId(to) || slots!.some((e) => e?.exerciseId === to))) {
+    return { kind: 'refuse', message: 'A lift added to a session can only become a library lift that isn’t one of the plan’s lifts and isn’t in the session yet. Nothing was saved.' };
+  }
+  const factor = input.weightFactor;
+  const loadsDiffer = exerciseLoad(input.exercise) !== exerciseLoad(to);
+  const weighted = all.some((s) => s.weight > 0);
+  const oddFactor = factor !== undefined && (factor < 0.4 || factor > 2.5);
+  const from = objectName(input.exercise);
+  const toName = objectName(to);
+  if (input.confirm !== true && ((loadsDiffer && weighted) || oddFactor)) {
+    const times = factor !== undefined ? ` with every weight times ${numText(factor)}` : '';
+    const meaning = loadsDiffer && weighted ? ` The weights mean something different on ${toName}${exerciseLoad(to) === 'assisted' ? ' (there the weight is help)' : exerciseLoad(input.exercise) === 'assisted' ? ' (on the old lift the weight was help)' : ''}.` : '';
+    return { kind: 'ask', say: `Change ${from} to ${toName} (${setsWord(all.length)})${times}?${meaning} Ask the user, then call again with confirm.` };
+  }
+  const touched = new Set(all);
+  const out = sets.map((s) => {
+    if (!touched.has(s)) return s;
+    const next: PastSet = { ...s, ...(factor !== undefined ? { weight: Math.round(s.weight * factor * 100) / 100 } : {}) };
+    if (added) next.exerciseId = to;
+    else if (to === slot) delete (next as { swapId?: string | null }).swapId;
+    else next.swapId = to;
+    return next;
+  });
+  const rename = (id: unknown) => (id === slot ? to : id);
+  return {
+    kind: 'write',
+    sets: checked(out),
+    say: `Changed ${from} to ${toName} (${setsWord(all.length)}).`,
+    lift: { action: 'change', from: input.exercise, to },
+    exercise: to,
+    ...(added
+      ? {
+          slots: slots!.map((e) => (e?.exerciseId === slot ? { ...e, exerciseId: to } : e)),
+          supersets: Array.isArray(session.supersets) ? pruneSupersets((session.supersets as Array<{ exerciseIds?: unknown[] }>).map((g) => ({ ...g, exerciseIds: Array.isArray(g?.exerciseIds) ? g.exerciseIds.map(rename) : g?.exerciseIds })), out) : undefined,
+        }
+      : {}),
+  };
+}
+
+/** §7b: a catalogue lift the session doesn't have, with its sets, its slots entry and an optional group. */
+function planAddLift(sets: PastSet[], input: AddPastLiftInput, endedAt: string, session: Session): Plan {
+  const id = input.exercise;
+  if (!isCatalogLift(id) || isPlanSlotId(id)) return { kind: 'refuse', message: 'Add a lift from the Nokaru library that isn’t one of the plan’s lifts. Nothing was saved.' };
+  const slots = slotsOf(session);
+  if (sets.some((s) => s.exerciseId === id || s.swapId === id) || slots?.some((e) => e?.exerciseId === id)) {
+    return { kind: 'refuse', message: 'That session already has that lift. Add sets with add_past_set instead. Nothing was saved.' };
+  }
+  if (!input.sets.some((x) => x.warmup !== true)) return { kind: 'refuse', message: 'Send at least one working set. Nothing was saved.' };
+  if (input.sets.some((x) => x.warmup === true && (x.effort !== undefined || x.tag !== undefined))) return { kind: 'refuse', message: 'A warm-up has no effort or tag. Nothing was saved.' };
+  const unit: Unit | undefined = input.unit ?? sets[sets.length - 1]?.unit;
+  if (!unit && input.sets.some((x) => (x.weight ?? 0) > 0)) return { kind: 'refuse', message: 'Send unit (lb or kg). Nothing was saved.' };
+  const u: Unit = unit ?? 'lb';
+  const help = exerciseLoad(id) === 'assisted';
+  // Warm-ups first, then the working sets, each in the order sent; setIndex from 0
+  const ordered = [...input.sets.filter((x) => x.warmup === true), ...input.sets.filter((x) => x.warmup !== true)];
+  const made: PastSet[] = ordered.map(
+    (x, i) =>
+      ({
+        exerciseId: id,
+        setIndex: i,
+        warmup: x.warmup === true,
+        weight: Math.round((x.weight ?? 0) * 100) / 100,
+        unit: u,
+        reps: x.reps,
+        done: true,
+        doneAt: endedAt,
+        hr: null,
+        ...(x.effort ? { effort: x.effort } : {}),
+        ...(x.tag ? { tag: x.tag } : {}),
+      }) as PastSet
+  );
+  // §3: each set against the nearest earlier one of its kind that isn't a drop set; the first only on reps
+  if (input.confirm !== true) {
+    const odd = made.some((m, i) => {
+      const kind = made.slice(0, i).filter((p) => p.warmup === m.warmup);
+      return unlikely(m.reps!, m.weight, u, referenceOf(kind, kind.length), !m.warmup && m.tag === 'drop', help);
+    });
+    if (odd) return { kind: 'ask', say: `Add ${objectName(id)} with ${setsWord(made.length)}: ${made.map((m) => setPhrase(m.reps, m.weight, u, help)).join(', ')}? Ask the user, then call again with confirm.` };
+  }
+  const out = checked([...sets, ...made]);
+  let supersets: SessionSuperset[] | undefined;
+  let groupedWith = '';
+  if (input.groupWith !== undefined) {
+    const theirs = exerciseSets(sets, input.groupWith);
+    if (theirs.length === 0) return { kind: 'refuse', message: 'That session has no such exercise to group with. Nothing was saved.' };
+    const other = theirs[0].exerciseId;
+    if (!sets.some((s) => s.exerciseId === other && s.done && !s.warmup)) return { kind: 'refuse', message: 'That exercise has no done working set to group with. Nothing was saved.' };
+    const groups = pruneSupersets(session.supersets, out);
+    const g = groups.find((x) => x.exerciseIds.includes(other));
+    if (g && g.exerciseIds.length >= 3) return { kind: 'refuse', message: 'That group already has three lifts. Nothing was saved.' };
+    if (!g && groups.length >= SESSION_SUPERSETS_MAX) return { kind: 'refuse', message: `A session holds at most ${SESSION_SUPERSETS_MAX} groups. Nothing was saved.` };
+    supersets = g ? groups.map((x) => (x === g ? { exerciseIds: [...x.exerciseIds, id] } : x)) : [...groups, { exerciseIds: [other, id] }];
+    groupedWith = `, grouped with ${objectName(input.groupWith)}`;
+  }
+  let nextSlots: unknown[] | undefined;
+  if (slots) {
+    const order = Math.max(0, ...slots.map((e) => (typeof e?.order === 'number' ? e.order : 0))) + 1;
+    nextSlots = [...slots, { exerciseId: id, added: true, outcome: 'done', order }];
+    if (!SlotOutcomes.safeParse(nextSlots).success) return { kind: 'refuse', message: slots.length >= 20 || order > 20 ? 'That session already has as many lifts as it can hold. Nothing was saved.' : NOT_HERE };
+  }
+  return {
+    kind: 'write',
+    sets: out,
+    say: `Added ${objectName(id)} with ${setsWord(made.length)}${groupedWith}.`,
+    lift: { action: 'add', from: null, to: id },
+    ...(nextSlots ? { slots: nextSlots } : {}),
+    ...(supersets ? { supersets } : {}),
+  };
+}
+
 // ——— The writers ———
 
 const shiftDate = (localDate: string, days: number): string => new Date(Date.parse(`${localDate}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v));
-const SESSION_SELECT = ['id', 'documentId', 'localDate', 'endedAt', 'sets', 'updatedAt', 'setsRev', 'supersets'];
+const SESSION_SELECT = ['id', 'documentId', 'localDate', 'endedAt', 'sets', 'updatedAt', 'setsRev', 'supersets', 'slots'];
 
 function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: () => Date): PastSetWriters {
   const must = () => {
@@ -369,7 +547,7 @@ function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: (
    * Runs one edit: finds the session unlocked (only the caller's own row is ever locked), then under
    * the user's edit lock and the session's arrays lock, in one transaction, re-reads it and applies `plan`.
    */
-  async function edit(tool: PastSetTool, input: PastSetTarget, plan: (sets: PastSet[], endedAt: string) => Plan): Promise<PastSetAnswer> {
+  async function edit(tool: PastSetTool, input: PastSetTarget, plan: (sets: PastSet[], endedAt: string, session: Session) => Plan, shownAfter: string = input.exercise): Promise<PastSetAnswer> {
     must();
     const found = await find(input);
     const userKey = pastSetUserLock(grant.userId);
@@ -388,13 +566,13 @@ function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: (
         await sharedLockInTransaction(strapi, trx, rowKey);
         onCommit(release);
         onRollback(release);
-        const answer = (session: Session, status: PastSetAnswer['status'], say: string): PastSetAnswer => ({
+        const answer = (session: Session, status: PastSetAnswer['status'], say: string, exercise: string = input.exercise): PastSetAnswer => ({
           say,
           status,
           sessionId: session.documentId,
           date: String(session.localDate),
-          exercise: input.exercise,
-          sets: shown(exerciseSets(storedSets(session.sets), input.exercise)),
+          exercise,
+          sets: shown(exerciseSets(storedSets(session.sets), exercise)),
         });
         // Read again inside the locks: a phone's update may have landed since
         const rows = (await strapi.db.query(SESSION).findMany({ select: SESSION_SELECT, where: ownWhere({ documentId: found.documentId }), limit: 1 })) as Session[];
@@ -409,21 +587,23 @@ function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: (
         } | null;
         if (seen) {
           if (seen.owner?.id !== grant.userId || Number(seen.grantId) !== grant.grantId || seen.entryDocumentId !== session.documentId) throw new ToolError(TAKEN, 'conflict');
-          return answer(session, 'saved', 'Already saved.');
+          return answer(session, 'saved', 'Already saved.', shownAfter);
         }
 
         const before = storedSets(session.sets);
-        const result = plan(before, iso(session.endedAt));
+        const result = plan(before, iso(session.endedAt), session);
         if (result.kind === 'refuse') throw new ToolError(result.message);
         if (result.kind === 'ask') return answer(session, 'needs_confirmation', result.say);
 
         // The Document Service, as the app's PUT ends up: `updatedAt` moves, so every phone pulls it
         // gym.md `setsRev`: a write that changes the sets moves it, so a phone's stale save is refused
         // supersets.md §3 (QA 3 on #1056): the stored groups are pruned against the edited sets, never refused
+        // §7: a lift tool may set the groups and slots itself
         const grouped = Array.isArray(session.supersets);
+        const groups = result.supersets ?? (grouped ? pruneSupersets(session.supersets, result.sets) : undefined);
         const updated = (await strapi.documents(SESSION as never).update({
           documentId: session.documentId,
-          data: { sets: result.sets, setsRev: (Number(session.setsRev) || 0) + 1, ...(grouped ? { supersets: pruneSupersets(session.supersets, result.sets) } : {}) } as never,
+          data: { sets: result.sets, setsRev: (Number(session.setsRev) || 0) + 1, ...(groups !== undefined ? { supersets: groups } : {}), ...(result.slots ? { slots: result.slots } : {}) } as never,
         })) as unknown as Session | null;
         if (!updated) throw new ToolError(NO_SUCH_SESSION, 'not_found');
         await strapi.db.query(CHANGE).create({
@@ -438,11 +618,19 @@ function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: (
             // §4: the sets before (what undo restores) and what the edit touched (ids only, for the list)
             // `after`: the sets' fingerprint right after the edit, heart rate left out; undo is allowed
             // while the session still holds those sets (§4)
-            snapshot: { sets: session.sets, pastSet: result.touched, after: setsFingerprint(result.sets), ...(grouped ? { supersets: session.supersets } : {}) },
+            // §7c: a lift tool records `pastLift` instead of `pastSet`, and the slots it replaced
+            snapshot: {
+              sets: session.sets,
+              ...(result.touched ? { pastSet: result.touched } : {}),
+              ...(result.lift ? { pastLift: result.lift } : {}),
+              after: setsFingerprint(result.sets),
+              ...(grouped || result.supersets ? { supersets: grouped ? session.supersets : [] } : {}),
+              ...(result.slots && Array.isArray(session.slots) ? { slots: session.slots } : {}),
+            },
             entryUpdatedAt: updated.updatedAt,
           },
         });
-        return answer({ ...session, sets: result.sets }, 'saved', result.say);
+        return answer({ ...session, sets: result.sets }, 'saved', result.say, result.exercise ?? input.exercise);
       });
     } catch (error) {
       release();
@@ -454,6 +642,8 @@ function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: (
     addPastSet: (input) => edit('add_past_set', input, (sets, endedAt) => planAdd(sets, input, endedAt)),
     updatePastSet: (input) => edit('update_past_set', input, (sets, endedAt) => planUpdate(sets, input, endedAt)),
     removePastSet: (input) => edit('remove_past_set', input, (sets) => planRemove(sets, input)),
+    changePastLift: (input) => edit('change_past_lift', input, (sets, _endedAt, session) => planChangeLift(sets, input, session), input.newExercise),
+    addPastLift: (input) => edit('add_past_lift', input, (sets, endedAt, session) => planAddLift(sets, input, endedAt, session)),
   };
 }
 

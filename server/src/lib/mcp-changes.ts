@@ -7,7 +7,8 @@ import { isLiftId } from '../shared/gym/lift-ids';
 import { RECIPE_LIST_CHANGE, recipeListItem, recipeListState, recipeListUndoable, undoRecipeListed, withRecipeListLock } from './mcp-recipe-lists';
 import { PUSHUP_RUNGS, pruneSupersets } from '../shared/schemas';
 import { GYM_ROW_LOCK, acquireLocalLock, rowLockKey, sharedLockInTransaction } from './owner-lock';
-import { pastSetUserLock, setsFingerprint, type PastSetTouched } from './mcp-past-sets';
+import { pastSetUserLock, setsFingerprint, type PastLiftTouched, type PastSetTouched } from './mcp-past-sets';
+import { isPlanLift } from '../shared/gym/plans';
 import { FOOD_PROFILE_CHANGE, currentField, fieldFingerprint } from './mcp-food-profile';
 import { GOAL_CHANGE, GOAL_FIELDS, goalFieldsOf, goalFingerprint, goalLock } from './mcp-goal';
 import { ruleCodeOf } from './mcp-breaks';
@@ -111,6 +112,11 @@ export interface ChangeItem {
    * say "Changed set 2 of Leg press" from its own copy of the session. Null on rows from before it.
    */
   pastSet?: PastSetTouched | null;
+  /**
+   * `workout_set` items from `change_past_lift` and `add_past_lift` only (mcp-past-sets.md §7c): the
+   * lift before and after, library ids only (`from` null for an add), each re-checked on read.
+   */
+  pastLift?: PastLiftTouched | { action: PastLiftTouched['action']; from: string | null; to: string | null };
   /**
    * `setup_note` items only (gym.md "Setup notes"): the lift's id, so the app can say "Setup note:
    * Leg press". Never the note's text.
@@ -254,7 +260,18 @@ const touchedOf = (snapshot: Record<string, unknown> | null): PastSetTouched | n
   return { action: t.action as PastSetTouched['action'], exerciseId: t.exerciseId, setIndex: t.setIndex as number, warmup: t.warmup };
 };
 
-const pastSetItemOf = (row: ChangeRow, undoable: boolean): ChangeItem => ({ ...itemOf(row, undefined), undoable, pastSet: touchedOf(row.snapshot) });
+/** §7c: a lift tool's `pastLift`, its ids re-checked as library lifts (null in place of one that isn't); absent on other rows. */
+const liftOf = (snapshot: Record<string, unknown> | null): ChangeItem['pastLift'] => {
+  const l = snapshot?.pastLift as Partial<PastLiftTouched> | undefined;
+  if (!l || typeof l !== 'object' || (l.action !== 'change' && l.action !== 'add')) return undefined;
+  const id = (v: unknown) => (isPlanLift(v) ? v : null);
+  return { action: l.action, from: l.action === 'add' ? null : id(l.from), to: id(l.to) };
+};
+
+const pastSetItemOf = (row: ChangeRow, undoable: boolean): ChangeItem => {
+  const pastLift = liftOf(row.snapshot);
+  return { ...itemOf(row, undefined), undoable, pastSet: touchedOf(row.snapshot), ...(pastLift ? { pastLift } : {}) };
+};
 
 const itemOf = (row: ChangeRow, entryUpdatedAt: string | Date | undefined): ChangeItem => ({
   id: row.id,
@@ -575,11 +592,14 @@ async function undoPastSet(strapi: Core.Strapi, userId: number, where: Record<st
       const before = Array.isArray(row.snapshot?.sets) ? (row.snapshot.sets as unknown[]) : null;
       if (!before) throw new UndoRefused('not_found');
       const current = (Array.isArray(session.sets) ? session.sets : []) as Array<Record<string, unknown> | null>;
-      const restored = keepHeartRates(before, current, touchedOf(row.snapshot));
+      // §7c: a lift tool keeps every set where it was (an add appends), so heart rates match by position
+      const restored = liftOf(row.snapshot) ? keepHeartRatesInPlace(before, current) : keepHeartRates(before, current, touchedOf(row.snapshot));
       // gym.md `setsRev`: the undo changes the sets, so it moves the revision too
       // supersets.md §3: the groups from before the edit come back with its sets (an edit that pruned one restores it)
       const groups = row.snapshot && 'supersets' in row.snapshot ? { supersets: pruneSupersets(row.snapshot.supersets, restored as Array<Record<string, unknown>>) } : {};
-      const updated = await strapi.documents(SESSION as never).update({ documentId: session.documentId, data: { sets: restored, setsRev: (Number(session.setsRev) || 0) + 1, ...groups } as never });
+      // mcp-past-sets.md §7c: the slots a lift tool replaced come back too
+      const slots = row.snapshot && Array.isArray(row.snapshot.slots) ? { slots: row.snapshot.slots } : {};
+      const updated = await strapi.documents(SESSION as never).update({ documentId: session.documentId, data: { sets: restored, setsRev: (Number(session.setsRev) || 0) + 1, ...groups, ...slots } as never });
       if (!updated) throw new UndoRefused('not_found');
       await strapi.db.query(CHANGE).update({ where: { id: row.id }, data: { undoneAt: now } });
       await strapi
@@ -601,6 +621,15 @@ async function undoPastSet(strapi: Core.Strapi, userId: number, where: Record<st
  * remove took it out of `before`, an update kept every position. A set takes the newer `hr` only
  * when both are done. With nothing recorded about the edit, `before` is restored as it was.
  */
+/** A lift tool's undo: each done set keeps a heart rate read since, from the set at its own position. */
+function keepHeartRatesInPlace(before: unknown[], current: Array<Record<string, unknown> | null>): unknown[] {
+  return before.map((raw, i) => {
+    const set = raw as Record<string, unknown> | null;
+    const now = current[i];
+    return set && typeof set === 'object' && now && now.hr != null && now.done === true && set.done === true && now.setIndex === set.setIndex ? { ...set, hr: now.hr } : raw;
+  });
+}
+
 function keepHeartRates(before: unknown[], current: Array<Record<string, unknown> | null>, touched: PastSetTouched | null): unknown[] {
   if (!touched) return before;
   const at = (list: ReadonlyArray<unknown>) =>

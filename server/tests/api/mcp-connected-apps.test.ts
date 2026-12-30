@@ -210,7 +210,7 @@ describe('plain consent (mcp-one-connector.md §2): the grant stores the startin
   describe('end to end: consent, token, tools/list, refresh (mcp-one-connector.md §4)', () => {
     // Every main-connector tool, the live gym ones and voice control's (mcp-voice-control.md) included
     const ALL_TOOLS = [
-      'add_lift', 'add_past_set', 'create_recipe', 'delete_meal', 'delete_recipe', 'do_later', 'end_workout', 'find_lift', 'find_recipes', 'get_days', 'get_gym', 'get_next_session', 'get_pushup_rung', 'get_recipe',
+      'add_lift', 'add_past_lift', 'add_past_set', 'change_past_lift', 'create_recipe', 'delete_meal', 'delete_recipe', 'do_later', 'end_workout', 'find_lift', 'find_recipes', 'get_days', 'get_gym', 'get_next_session', 'get_pushup_rung', 'get_recipe',
       'get_month_review', 'get_targets', 'get_today', 'get_weights', 'list_meals', 'list_water', 'list_workouts', 'log_meal', 'log_set', 'log_water', 'log_weight', 'mark_day_off', 'rate_set', 'remove_past_set', 'set_next_weight', 'set_pushup_rung', 'set_recipe_favorite', 'set_recipe_hidden',
       'set_setup_note', 'skip_lift', 'start_workout', 'undo_last', 'update_meal', 'update_past_set', 'update_recipe', 'workout_status',
       // mcp-food-tools.md: the usual tools are listed; the My foods ones aren't at foods none (§1)
