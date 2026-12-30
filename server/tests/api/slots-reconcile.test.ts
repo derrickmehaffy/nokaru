@@ -56,6 +56,20 @@ describe('a finished session’s slots follow Edit sets', () => {
     expect(await slotsOf(id)).toEqual([...PLAN_SLOTS, { ...ADDED, exerciseId: 'db-row' }]);
   });
 
+  it('a skipped added entry stays as it is, and the new lift is appended (QA 3 on #1202)', async () => {
+    const skipped = { exerciseId: 'face-pull', added: true, outcome: 'skipped', reason: 'time' };
+    const id = await create(PLAN_SETS, [...PLAN_SLOTS, skipped]);
+    expect((await put(id, { sets: [...PLAN_SETS, set('db-row', 0, 13)] })).status).toBe(200);
+    expect(await slotsOf(id)).toEqual([...PLAN_SLOTS, skipped, { exerciseId: 'db-row', added: true, outcome: 'done', order: 3 }]);
+  });
+
+  it('a lift that is another set’s swapId gets no entry', async () => {
+    const id = await create(PLAN_SETS, PLAN_SLOTS);
+    const sets = [...PLAN_SETS.map((s) => (s.exerciseId === 'chest-press' ? { ...s, swapId: 'db-bench' } : s)), set('db-bench', 0, 11.5)];
+    expect((await put(id, { sets })).status).toBe(200);
+    expect(await slotsOf(id)).toEqual(PLAN_SLOTS);
+  });
+
   it('a plan-slot swap changes no entry', async () => {
     const id = await create(PLAN_SETS, PLAN_SLOTS);
     const swapped = PLAN_SETS.map((s) => (s.exerciseId === 'chest-press' ? { ...s, swapId: 'db-bench' } : s));
