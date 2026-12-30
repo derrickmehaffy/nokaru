@@ -84,8 +84,10 @@ export function safetiesGated(equipment: EquipmentProfileValue, id: string): boo
  * Null when it can be done (a swap for another reason, e.g. busy).
  */
 export function missingReason(equipment: EquipmentProfileValue, id: string): { kind: 'safeties' } | { kind: 'missing'; families: string[] } | null {
-  if (safetiesGated(equipment, id)) return { kind: 'safeties' };
   const families = missingFamilies(equipment, id);
+  // Anything beyond the rack missing (a barbell, a bench) is named first: the safeties line only when the rack is all it lacks
+  if (families.some((f) => f !== 'rack')) return { kind: 'missing', families };
+  if (safetiesGated(equipment, id)) return { kind: 'safeties' };
   return families.length > 0 ? { kind: 'missing', families } : null;
 }
 

@@ -104,8 +104,9 @@ const insertPlan = (exerciseId: string) =>
     } as never)
     .run();
 const noRack = (): EquipmentProfileValue => {
+  // A barbell and a bench but no rack (the big-box preset has neither a barbell nor a rack)
   const { rack: _rack, ...rest } = PRESETS['big-box'] as Record<string, unknown>;
-  return rest as EquipmentProfileValue;
+  return { ...rest, barbell: {} } as EquipmentProfileValue;
 };
 
 async function renderDay(onOpenGymEquipment?: (id: string) => void, liftId = 'barbell-bench-press') {
@@ -123,6 +124,10 @@ async function renderDay(onOpenGymEquipment?: (id: string) => void, liftId = 'ba
 describe('missingReason', () => {
   it('a rack not known to have safeties, the families a gym lacks, or nothing', () => {
     expect(missingReason(noRack(), 'barbell-bench-press')).toEqual({ kind: 'safeties' });
+    // No barbell either: the barbell is named, not just the rack
+    const bare = missingReason(PRESETS['big-box'] as EquipmentProfileValue, 'barbell-bench-press');
+    expect(bare).toMatchObject({ kind: 'missing' });
+    expect(bare && bare.kind === 'missing' ? bare.families : []).toContain('barbell');
     expect(missingReason({ ...noRack(), rack: { safeties: false } } as EquipmentProfileValue, 'barbell-back-squat')).toEqual({ kind: 'safeties' });
     expect(missingReason(PRESETS['big-box'] as EquipmentProfileValue, 'leg-press')).toBeNull();
     const none = missingReason({} as EquipmentProfileValue, 'leg-press');
@@ -131,15 +136,15 @@ describe('missingReason', () => {
 });
 
 describe('the card', () => {
-  it('a plan’s barbell bench at a gym with no rack: not possible here, and it says why, with Gym setup', async () => {
+  it('a plan’s barbell bench at a gym with a barbell but no rack: it says why, with Gym setup', async () => {
     insertPlan('barbell-bench-press');
     const gym = createGym(db, { name: 'Example gym', preset: null, equipment: noRack(), isDefault: true });
     const open = jest.fn();
     await renderDay(open);
     expect(loadDraft()?.exercises['barbell-bench-press' as SlotId]?.exercise).not.toBe('barbell-bench-press');
     expect(screen.getByTestId('why-missing-barbell-bench-press')).toHaveTextContent(`${liftName('barbell-bench-press')} needs a rack with safeties that catch the bar.`);
-    // Not possible here at all: the skipped row says why, and its Change equipment opens Gym setup
-    await fireEvent.press(screen.getByTestId('skip-change-barbell-bench-press'));
+    // Swapped (the card's Gym setup) or not possible here (the row's Change equipment): either opens Gym setup
+    await fireEvent.press(screen.queryByTestId('why-missing-setup-barbell-bench-press') ?? screen.getByTestId('skip-change-barbell-bench-press'));
     expect(open).toHaveBeenCalledWith(gym.clientId);
   });
 
