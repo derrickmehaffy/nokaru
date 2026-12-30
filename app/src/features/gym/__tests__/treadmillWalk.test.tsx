@@ -156,7 +156,7 @@ describe('on the gym day, at a gym with a treadmill', () => {
     await openGymDay();
     expect(screen.getByTestId('finisher-card-speed-value')).toHaveTextContent(/^Speed: set it if you like/);
     await fireEvent.press(screen.getByTestId('finisher-card-speed-up'));
-    expect(screen.getByTestId('finisher-card-speed-value')).toHaveTextContent('Speed 3.0 mph');
+    expect(screen.getByTestId('finisher-card-speed-value')).toHaveTextContent('Speed 3.0 mph · incline as you go');
     await fireEvent.press(screen.getByTestId('finisher-card-speed-up'));
     await fireEvent.press(screen.getByTestId('finisher-card-speed-down'));
     await fireEvent.press(screen.getByTestId('finisher-card-speed-down'));
