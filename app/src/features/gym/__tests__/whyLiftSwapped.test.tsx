@@ -22,7 +22,7 @@ import { resetAppConfig, useAppConfig } from '@/features/appConfig/appConfig';
 import { trainingPlans } from '../trainingPlansSchema';
 import { DRAFT_KEY, loadDraft } from '../draft';
 import { GymDayScreen } from '../GymDayScreen';
-import { liftName } from '../library';
+import { liftName, type SlotId } from '../library';
 import { missingReason } from '../liftPicker';
 import { TRIP_KEY } from '../gymToday';
 import { resetReadinessCache, setReadiness, STOP_SIGNS_SEEN_KEY } from '../readiness';
@@ -136,7 +136,7 @@ describe('the card', () => {
     const gym = createGym(db, { name: 'Example gym', preset: null, equipment: noRack(), isDefault: true });
     const open = jest.fn();
     await renderDay(open);
-    expect(loadDraft()?.exercises['barbell-bench-press' as never]?.exercise).not.toBe('barbell-bench-press');
+    expect(loadDraft()?.exercises['barbell-bench-press' as SlotId]?.exercise).not.toBe('barbell-bench-press');
     expect(screen.getByTestId('why-missing-barbell-bench-press')).toHaveTextContent(`${liftName('barbell-bench-press')} needs a rack with safeties that catch the bar.`);
     await fireEvent.press(screen.getByTestId('why-missing-setup-barbell-bench-press'));
     expect(open).toHaveBeenCalledWith(gym.clientId);
