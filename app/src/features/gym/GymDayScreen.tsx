@@ -147,7 +147,7 @@ import { handleLastRestActionResponse, installRestActionListener } from './restA
 import { ensurePermission, mayNotify, notificationsNotNow, shouldAskNotifications } from './notify';
 import { rememberExactAsk, requestExactAlarm, shouldAskExactAlarm } from './exactAlarm';
 import { PlanPreview } from './PlanPreview';
-import { emptyBarWeight, weightBasisCardText, weightBasisOf, weightBasisText } from './weightBasis';
+import { emptyBarWeight, liftBasisText } from './weightBasis';
 import { liftAsExercise, liftInfo, liftName, rirFor, SLOT_EXERCISES, swapInfo, type ExerciseInfo, type SlotId } from './library';
 import { dayExercises, planHintOpts, planRestSeconds } from './planDraft';
 import { groupOf, groupRestSec, groupStep, liftRestSec, pairPartner, pairWithNext, unpair } from './supersets';
@@ -2052,8 +2052,8 @@ function GymDay({
         onOpenPlates={platesSetupOf(cardEx.slot) ? () => setPlatesFor(cardEx.slot) : undefined}
         onEffort={effortOn ? (row, eff) => patchExercise(cardEx.slot, (x) => ({ ...x, sets: withSetEffort(x.sets, row, eff) })) : undefined}
         setupNote={cardVariant ? setupNoteOf(cardVariant, slotName(draft, cardEx.slot)) : undefined}
-        basis={weightBasisText(weightBasisOf(draft.exercises[cardEx.slot].exercise ?? cardEx.id, gymPlatesOf(gym)))}
-        basisShort={weightBasisCardText(weightBasisOf(draft.exercises[cardEx.slot].exercise ?? cardEx.id, gymPlatesOf(gym)))}
+        basis={liftBasisText(draft.exercises[cardEx.slot].exercise ?? cardEx.id, gymPlatesOf(gym), draft.exercises[cardEx.slot].unit)}
+        basisShort={liftBasisText(draft.exercises[cardEx.slot].exercise ?? cardEx.id, gymPlatesOf(gym), draft.exercises[cardEx.slot].unit, true)}
         platesRef={platesButton}
         last={last[cardVariant]}
         atGym={otherGymWords(db, lastAt[cardVariant])}
@@ -2132,8 +2132,8 @@ function GymDay({
         testID={wide ? `pane-machine-${openAdded.id}` : undefined}
         lift={openAddedEx}
         setupNote={setupNoteOf(openAdded.id, openAddedEx.name)}
-        basis={weightBasisText(weightBasisOf(openAdded.id, gymPlatesOf(gym)))}
-        basisShort={weightBasisCardText(weightBasisOf(openAdded.id, gymPlatesOf(gym)))}
+        basis={liftBasisText(openAdded.id, gymPlatesOf(gym), openAdded.unit)}
+        basisShort={liftBasisText(openAdded.id, gymPlatesOf(gym), openAdded.unit, true)}
         badge={addedBadge(openAdded)}
         index={0}
         week={week}
@@ -5039,7 +5039,7 @@ function MachineCard({
  * #964: the cover's number pad for one lift: its weight, or one set's reps with the working set before
  * and after. The pad keeps the reps within 0–50 as the steppers do.
  */
-function CoverPad({
+export function CoverPad({
   at,
   x,
   machine,
@@ -5056,8 +5056,15 @@ function CoverPad({
   onRow: (row: number) => void;
   onClose: () => void;
 }) {
+  // "Add the bar" once per opening of the pad (a second tap would add a second bar)
+  const [barAdded, setBarAdded] = useState(false);
   if (at.kind === 'weight') {
     const what = exerciseLoad(x.exercise ?? '') === 'assisted' ? fmt('lift.weight.assist', { unit: x.unit }) : fmt('lift.weight', { unit: x.unit });
+    // A barbell lift's total includes its bar (owner feedback 2026-12-30): said under the number, and
+    // "Add the bar" for a total typed as plates only, once per opening
+    const bar = emptyBarWeight(x.exercise, x.unit);
+    const barText = `${formatWeight(bar)} ${x.unit}`;
+    const typed = parseWeight(x.weightText);
     return (
       <NumberPadSheet
         kind="weight"
@@ -5066,6 +5073,22 @@ function CoverPad({
         unitWords={spokenUnit(x.unit)}
         onChange={onWeight}
         onClose={onClose}
+        note={bar > 0 ? fmt('pad.bar.included', { bar: barText }) : undefined}
+        extra={
+          bar > 0 && !barAdded && typed > 0 && typed + bar <= MAX_WEIGHT
+            ? {
+                testID: 'pad-add-bar',
+                label: fmt('pad.bar.add', { bar: barText }),
+                spoken: fmt('pad.bar.add.spoken', { bar: barText }),
+                onPress: () => {
+                  const total = formatWeight(typed + bar);
+                  onWeight(total);
+                  setBarAdded(true);
+                  AccessibilityInfo.announceForAccessibility(fmt('pad.bar.added', { total: `${total} ${x.unit}` }));
+                },
+              }
+            : undefined
+        }
       />
     );
   }
