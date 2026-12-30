@@ -520,9 +520,10 @@ lift (`mcp-past-sets.md` §7), the server keeps `slots` in step itself. The rule
 sends `sets` and leaves `slots` out, when the stored session is finished (`endedAt` set) and its
 stored `slots` is an array. It runs under the session's lock, before the write:
 - **The candidates:** each `exerciseId` among the new sets that has no `swapId` on any of its sets,
-  is a catalogue lift (`isCatalogLift`), isn't one of the six plan slot ids (`SLOTS`), has a done
-  working set, and has no `slots` entry yet.
-- **The vanished:** each `added: true` entry whose `exerciseId` has no set left.
+  isn't any set's `swapId` (as `add_past_lift`), is a catalogue lift (`isCatalogLift`), isn't one
+  of the six plan slot ids (`SLOTS`), has a done working set, and has no `slots` entry yet.
+- **The vanished:** each `added: true` entry with outcome `done` whose `exerciseId` has no set left.
+  A skipped added entry never has sets, so it never counts (QA 3 on #1202).
 - **A rename:** exactly one vanished entry and exactly one candidate. The entry takes the
   candidate's id and keeps its `outcome` and `order`.
 - **Otherwise,** each candidate is appended as `{ exerciseId, added: true, outcome: 'done', order:
@@ -533,6 +534,10 @@ stored `slots` is an array. It runs under the session's lock, before the write:
   as `SlotOutcomes`, the stored `slots` are kept unchanged and the `PUT` goes through. A sent
   `slots` (a live session's finish) always wins, as today. A session without `slots` keeps none.
 - **Tests:** an added lift gets its entry; a renamed added lift's entry moves and keeps its order;
+  a skipped added entry stays and the new lift is appended; a lift that is another set's `swapId`
+  gets no entry; a prototype name (`__proto__`, `constructor`, `toString`) as a set's id gets no
+  entry; a reconcile that changes `slots` leaves a `mcp-past-sets.md` §7 lift row `undoable: false`
+  with undo 409 `changed_since` (this test lands in whichever of the two builds merges second);
   a plan-slot swap changes no entry; two candidates with one vanished append both; the 20-entry cap
   keeps `slots` and saves the sets; a sent `slots` is stored as sent; an unfinished session and one
   without `slots` are untouched.
