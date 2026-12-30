@@ -988,6 +988,12 @@ function GymDay({
   );
   // What every safeties gate reads: the session's copy, with a downgrade on its gym since Start (a gone gym: no rack)
   const gateEquip = gateEquipment(draft.equipment, draft.gymClientId, gym?.equipment ?? null);
+  // Why this gym can't do a lift as planned, in words (owner feedback 2026-12-30): the swapped card and the skipped row say it
+  const whyMissingText = (id: string, name: string): string | undefined => {
+    const why = missingReason(gateEquip, id);
+    if (!why) return undefined;
+    return why.kind === 'safeties' ? fmt('lift.why.safeties', { lift: name }) : fmt('lift.why.missing', { lift: name, equipment: equipmentWords(why.families) });
+  };
   const pickerGyms = useMemo(() => (pickerOpen ? listGyms(db) : []), [db, pickerOpen]);
   // Plate math (1.5): only when the server stores plates (app-config `gymPlates`) and the gym has them.
   const gymPlatesOn = useAppConfig((s) => s.gymPlates);
@@ -1992,6 +1998,7 @@ function GymDay({
         key={e.id}
         slot={e.slot}
         machine={e.name}
+        why={whyMissingText(e.id, e.name)}
         onChangeEquipment={gym && onOpenGymEquipment ? () => onOpenGymEquipment(gym.clientId) : undefined}
       />
     );
@@ -2055,9 +2062,8 @@ function GymDay({
         whyMissing={(() => {
           // A planned lift done as another because this gym lacks what it needs: say what (owner feedback 2026-12-30)
           if (cardVariant === cardEx.id) return undefined;
-          const why = missingReason(gateEquip, cardEx.id);
-          if (!why) return undefined;
-          const text = why.kind === 'safeties' ? fmt('lift.why.safeties', { lift: cardEx.name }) : fmt('lift.why.missing', { lift: cardEx.name, equipment: equipmentWords(why.families) });
+          const text = whyMissingText(cardEx.id, cardEx.name);
+          if (!text) return undefined;
           return { text, ...(gym && onOpenGymEquipment ? { onSetup: () => onOpenGymEquipment(gym.clientId) } : {}) };
         })()}
         basis={weightBasisText(weightBasisOf(draft.exercises[cardEx.slot].exercise ?? cardEx.id, gymPlatesOf(gym)))}

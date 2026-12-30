@@ -108,7 +108,7 @@ const noRack = (): EquipmentProfileValue => {
   return rest as EquipmentProfileValue;
 };
 
-async function renderDay(onOpenGymEquipment?: (id: string) => void) {
+async function renderDay(onOpenGymEquipment?: (id: string) => void, liftId = 'barbell-bench-press') {
   await render(
     <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 360, height: 840 }, insets: { top: 0, left: 0, right: 0, bottom: 0 } }}>
       <ThemeProvider>
@@ -116,7 +116,7 @@ async function renderDay(onOpenGymEquipment?: (id: string) => void) {
       </ThemeProvider>
     </SafeAreaProvider>,
   );
-  const row = screen.queryByTestId('row-barbell-bench-press');
+  const row = screen.queryByTestId(`row-${liftId}`);
   if (row) await fireEvent.press(row);
 }
 
@@ -131,15 +131,24 @@ describe('missingReason', () => {
 });
 
 describe('the card', () => {
-  it('a plan’s barbell bench at a gym with no rack: done as another, and it says why, with Gym setup', async () => {
+  it('a plan’s barbell bench at a gym with no rack: not possible here, and it says why, with Gym setup', async () => {
     insertPlan('barbell-bench-press');
     const gym = createGym(db, { name: 'Example gym', preset: null, equipment: noRack(), isDefault: true });
     const open = jest.fn();
     await renderDay(open);
     expect(loadDraft()?.exercises['barbell-bench-press' as SlotId]?.exercise).not.toBe('barbell-bench-press');
     expect(screen.getByTestId('why-missing-barbell-bench-press')).toHaveTextContent(`${liftName('barbell-bench-press')} needs a rack with safeties that catch the bar.`);
-    await fireEvent.press(screen.getByTestId('why-missing-setup-barbell-bench-press'));
+    // Not possible here at all: the skipped row says why, and its Change equipment opens Gym setup
+    await fireEvent.press(screen.getByTestId('skip-change-barbell-bench-press'));
     expect(open).toHaveBeenCalledWith(gym.clientId);
+  });
+
+  it('a plan’s leg press at a hotel gym: done as another, and the card says what the gym lacks', async () => {
+    insertPlan('leg-press');
+    createGym(db, { name: 'Example gym', preset: 'hotel', equipment: PRESETS.hotel as EquipmentProfileValue, isDefault: true });
+    await renderDay(jest.fn(), 'leg-press');
+    expect(loadDraft()?.exercises['leg-press' as SlotId]?.exercise).not.toBe('leg-press');
+    expect(screen.getByTestId('why-missing-leg-press')).toHaveTextContent(new RegExp(`^${liftName('leg-press')} needs `));
   });
 
   it('done as planned: no reason line', async () => {
