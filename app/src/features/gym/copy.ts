@@ -140,6 +140,11 @@ export const copy = {
   'lift.swap': 'Busy or not here? Swap',
   // added
   'lift.swap.instead': 'Instead of {machine}',
+  // App copy, new for sign-off: why a planned lift was swapped (owner feedback 2026-12-30). {lift} is a
+  // library name; {equipment} the families it lacks, in words.
+  'lift.why.safeties': '{lift} needs a rack with safeties that catch the bar.',
+  'lift.why.missing': '{lift} needs {equipment}.',
+  'lift.why.setup': 'Add it in Gym setup',
   'lift.weight.cap': 'Kept to {max} {unit} and 2 decimals',
   // Phase 2 brief §4.4: the swap sheet's reasons and the skipped row.
   'lift.swap.reason.busy': 'Busy right now',

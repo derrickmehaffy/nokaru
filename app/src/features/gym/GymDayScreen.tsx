@@ -153,8 +153,8 @@ import { dayExercises, planHintOpts, planRestSeconds } from './planDraft';
 import { groupOf, groupRestSec, groupStep, liftRestSec, pairPartner, pairWithNext, unpair } from './supersets';
 import { finishOn, notHere, pickBusy, skipForSession, swapTo, swapToCatalogue } from './swap';
 import { SwapSheet, type SwapReason } from './SwapSheet';
-import { LiftPickerSheet } from './LiftPickerSheet';
-import { gateEquipment, safetiesGated, withEquipmentFor, withNotSetUpEquipment, withRackSafeties } from './liftPicker';
+import { equipmentWords, LiftPickerSheet } from './LiftPickerSheet';
+import { gateEquipment, missingReason, safetiesGated, withEquipmentFor, withNotSetUpEquipment, withRackSafeties } from './liftPicker';
 import { answerRackAsk, rackAskOffers } from './repeatRack';
 import { keepLift, keptRowFor, restoreKept, stopKeeping, TooManyKeptLifts, type KeptLiftRow } from './keptLifts';
 import { gymPlatesOf, plateSetupFor } from './plates';
@@ -2052,6 +2052,14 @@ function GymDay({
         onOpenPlates={platesSetupOf(cardEx.slot) ? () => setPlatesFor(cardEx.slot) : undefined}
         onEffort={effortOn ? (row, eff) => patchExercise(cardEx.slot, (x) => ({ ...x, sets: withSetEffort(x.sets, row, eff) })) : undefined}
         setupNote={cardVariant ? setupNoteOf(cardVariant, slotName(draft, cardEx.slot)) : undefined}
+        whyMissing={(() => {
+          // A planned lift done as another because this gym lacks what it needs: say what (owner feedback 2026-12-30)
+          if (cardVariant === cardEx.id) return undefined;
+          const why = missingReason(gateEquip, cardEx.id);
+          if (!why) return undefined;
+          const text = why.kind === 'safeties' ? fmt('lift.why.safeties', { lift: cardEx.name }) : fmt('lift.why.missing', { lift: cardEx.name, equipment: equipmentWords(why.families) });
+          return { text, ...(gym && onOpenGymEquipment ? { onSetup: () => onOpenGymEquipment(gym.clientId) } : {}) };
+        })()}
         basis={weightBasisText(weightBasisOf(draft.exercises[cardEx.slot].exercise ?? cardEx.id, gymPlatesOf(gym)))}
         basisShort={weightBasisCardText(weightBasisOf(draft.exercises[cardEx.slot].exercise ?? cardEx.id, gymPlatesOf(gym)))}
         platesRef={platesButton}
@@ -4319,6 +4327,7 @@ function MachineCard({
   onOpenPlates,
   onEffort,
   setupNote,
+  whyMissing,
   platesRef,
   warmupWeights,
   onAdjustWarmup,
@@ -4387,6 +4396,8 @@ function MachineCard({
   onEffort?: (row: number, effort: SetEffort) => void;
   /** The lift's setup note at this gym (app-config `setupNotes` and a gym): its line, or "Add setup note". Absent: none. */
   setupNote?: { note: string | null; onPress: () => void };
+  /** Why the planned lift was swapped (its gym lacks what it needs), and Gym setup to add it. */
+  whyMissing?: { text: string; onSetup?: () => void };
   /** The Plates button, for the screen reader's focus to come back to. */
   platesRef?: RefObject<ComponentRef<typeof View> | null>;
   /** The card's inner width (the cover's column, or the right pane): whether the name fits beside Busy and ⋯. */
@@ -4645,6 +4656,12 @@ function MachineCard({
       </View>
       {titleOwnLine ? title : null}
       {swap ? <Muted testID={`swapped-${e.id}`}>{instead}</Muted> : null}
+      {swap && whyMissing ? (
+        <View testID={`why-missing-${e.id}`} style={{ gap: 8 }}>
+          <Muted>{whyMissing.text}</Muted>
+          {whyMissing.onSetup ? <GymButton testID={`why-missing-setup-${e.id}`} icon="settings" label={copy['lift.why.setup']} onPress={whyMissing.onSetup} /> : null}
+        </View>
+      ) : null}
       {setupNote ? <SetupNoteLine testID={`setup-note-${e.id}`} machine={name} note={setupNote.note} onPress={setupNote.onPress} /> : null}
       {badge ? <Muted testID={`badge-${e.id}`}>{badge}</Muted> : null}
       <Muted>{target}</Muted>

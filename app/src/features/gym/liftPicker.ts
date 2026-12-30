@@ -79,6 +79,17 @@ export function safetiesGated(equipment: EquipmentProfileValue, id: string): boo
 }
 
 /**
+ * Why a lift can't be done at a gym (owner feedback 2026-12-30: a plan's barbell lifts showed as
+ * dumbbell swaps with no reason): its rack isn't known to have safeties, or the families it lacks.
+ * Null when it can be done (a swap for another reason, e.g. busy).
+ */
+export function missingReason(equipment: EquipmentProfileValue, id: string): { kind: 'safeties' } | { kind: 'missing'; families: string[] } | null {
+  if (safetiesGated(equipment, id)) return { kind: 'safeties' };
+  const families = missingFamilies(equipment, id);
+  return families.length > 0 ? { kind: 'missing', families } : null;
+}
+
+/**
  * The equipment the safeties gate reads mid-session (the PM, after QA 1 on #775): the session's own
  * copy, frozen at start, with a downgrade on the live gym applied at once. If the gym's rack no longer
  * has safeties (set to No or Not sure) or the rack was removed since the session started, the session
