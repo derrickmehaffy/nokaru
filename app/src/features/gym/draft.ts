@@ -23,6 +23,8 @@ import {
   canDo,
   hasFamily,
   pruneSupersets,
+  CARDIO_SPEED_UNITS,
+  type CardioSpeedUnit,
 } from '@nokaru/shared';
 
 import type { EquipmentProfileValue, GymRow } from '@/features/gyms/schema';
@@ -322,6 +324,8 @@ export interface CardioTimer {
    * none known. Incline is never asked for: it changes as you go, so it's left out (none recorded).
    */
   speed?: number;
+  /** The unit `speed` is in, saved with it (gym.md CardioBlock `speedUnit`). Absent: unknown. */
+  speedUnit?: CardioSpeedUnit;
 }
 
 export interface RestState {
@@ -848,7 +852,18 @@ export function restNextLabel(d: GymDraft, rest: RestState): string {
 
 /** A warm-up or finisher marked done with `minutes`: the timer stops, its start (if it ran) is kept. */
 export function cardioDone(timer: CardioTimer, minutes: number): CardioTimer {
-  return { endAt: null, startedAt: timer.startedAt, doneMinutes: minutes, ...(timer.speed !== undefined ? { speed: timer.speed } : {}) };
+  return {
+    endAt: null,
+    startedAt: timer.startedAt,
+    doneMinutes: minutes,
+    ...(timer.speed !== undefined ? { speed: timer.speed } : {}),
+    ...(timer.speedUnit !== undefined ? { speedUnit: timer.speedUnit } : {}),
+  };
+}
+
+/** A treadmill speed's unit as stored: mph or km/h; anything else is unknown. */
+export function cleanSpeedUnit(v: unknown): CardioSpeedUnit | undefined {
+  return (CARDIO_SPEED_UNITS as readonly unknown[]).includes(v) ? (v as CardioSpeedUnit) : undefined;
 }
 
 /** A treadmill speed as stored: one decimal, 0–25 (gym.md CardioBlock `speed`); anything else is none. */
@@ -1835,11 +1850,13 @@ export function toSessionInput(
     const t = draft[kind];
     if (t.doneMinutes === null) continue;
     const speed = cleanSpeed(t.speed);
+    const speedUnit = speed !== undefined ? cleanSpeedUnit(t.speedUnit) : undefined;
     cardio.push({
       kind,
       minutes: Math.min(90, t.doneMinutes),
-      // A treadmill walk's speed when known (incline is left out: it changes as you go)
+      // A treadmill walk's speed when known, with its unit (incline is left out: it changes as you go)
       ...(speed !== undefined ? { speed } : {}),
+      ...(speedUnit !== undefined ? { speedUnit } : {}),
       // Only when its timer ran: a block ticked without it has no known start.
       ...(Number.isFinite(t.startedAt) ? { startedAt: isoWithOffset(t.startedAt!) } : {}),
     });
@@ -1883,12 +1900,14 @@ type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isTimer = (v: unknown): v is CardioTimer =>
   isObj(v) && ['endAt', 'startedAt', 'doneMinutes'].every((k) => v[k] === null || typeof v[k] === 'number');
-/** A stored timer with its speed kept only when it is a usable one. */
+/** A stored timer with its speed (and the speed's unit) kept only when usable. */
 const timerOf = (v: unknown): CardioTimer => {
   if (!isTimer(v)) return idleTimer();
-  const { speed, ...rest } = v;
+  const { speed, speedUnit, ...rest } = v;
   const s = cleanSpeed(speed);
-  return s !== undefined ? { ...rest, speed: s } : rest;
+  if (s === undefined) return rest;
+  const u = cleanSpeedUnit(speedUnit);
+  return u !== undefined ? { ...rest, speed: s, speedUnit: u } : { ...rest, speed: s };
 };
 const isRest = (v: unknown): v is RestState =>
   isObj(v) && typeof v.endAt === 'number' && typeof v.durationMs === 'number' && typeof v.nextLabel === 'string';

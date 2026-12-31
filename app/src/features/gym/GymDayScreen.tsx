@@ -28,7 +28,7 @@ import {
 } from 'react-native';
 import { eq, or } from 'drizzle-orm';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
-import { exerciseLoad, MAX_SETS, MAX_SETS_PER_LIFT, setsFor, weekOf, type EquipmentFamily, type EquipmentProfileValue, type PresetId, type WeightUnit } from '@nokaru/shared';
+import { exerciseLoad, MAX_SETS, MAX_SETS_PER_LIFT, setsFor, weekOf, type CardioSpeedUnit, type EquipmentFamily, type EquipmentProfileValue, type PresetId, type WeightUnit } from '@nokaru/shared';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { now as clockNow } from '@/data/clock';
@@ -229,10 +229,10 @@ const cardTopUntil = (): number => Date.now() + CARD_TOP_WAIT_MS;
 /** The longest wait before the screen checks its timers again. */
 const MAX_WAIT_MS = 30_000;
 
-/** The app is in the foreground (an unknown state counts as foreground, as live voice reads it). */
 /** A treadmill walk's first speed when none is known yet: the first − or + sets it (then 0.1 steps). */
 const WALK_DEFAULT_MPH = 3.0;
 const WALK_DEFAULT_KMH = 5.0;
+/** The app is in the foreground (an unknown state counts as foreground, as live voice reads it). */
 const inForeground = (s: string | null | undefined = AppState.currentState): boolean => s !== 'background' && s !== 'inactive';
 
 /**
@@ -1407,23 +1407,24 @@ function GymDay({
   // --- cardio cards --------------------------------------------------------
   // A treadmill walk's speed (owner feedback 2026-12-30): the last walk's, kept on the block when it
   // starts or is marked done, so nothing is typed mid-walk; the card's − / + change it
-  const lastSpeed = useMemo(() => lastCardioSpeed(db), [db]);
+  // and saved with its unit; a last speed in the other unit isn't offered (Security on #1200)
   const { units } = useUnitPrefs();
-  const speedUnit: 'mph' | 'km/h' = units === 'metric' ? 'km/h' : 'mph';
+  const speedUnit: CardioSpeedUnit = units === 'metric' ? 'km/h' : 'mph';
+  const lastSpeed = useMemo(() => lastCardioSpeed(db, speedUnit), [db, speedUnit]);
   const onTreadmill = (kind: 'warmup' | 'finisher') => cardio[kind].equipment === 'treadmill';
   const withSpeed = (kind: 'warmup' | 'finisher', t: CardioTimer): CardioTimer =>
-    onTreadmill(kind) && t.speed === undefined && lastSpeed !== null ? { ...t, speed: lastSpeed } : t;
+    onTreadmill(kind) && t.speed === undefined && lastSpeed !== null ? { ...t, speed: lastSpeed, speedUnit } : t;
   const stepSpeed = (kind: 'warmup' | 'finisher', dir: 1 | -1) =>
     update((d) => {
       const base = d[kind].speed ?? lastSpeed ?? (speedUnit === 'km/h' ? WALK_DEFAULT_KMH : WALK_DEFAULT_MPH);
       const speed = d[kind].speed === undefined && lastSpeed === null ? base : Math.round(Math.min(25, Math.max(0, base + dir * 0.1)) * 10) / 10;
-      return { ...d, [kind]: { ...d[kind], speed } };
+      return { ...d, [kind]: { ...d[kind], speed, speedUnit: d[kind].speedUnit ?? speedUnit } };
     });
   const startCardio = (kind: 'warmup' | 'finisher') => {
     const n = Date.now();
     update((d) => ({
       ...d,
-      [kind]: withSpeed(kind, { endAt: n + PLANNED_MINUTES[kind] * 60_000, startedAt: n, doneMinutes: null, ...(d[kind].speed !== undefined ? { speed: d[kind].speed } : {}) }),
+      [kind]: withSpeed(kind, { endAt: n + PLANNED_MINUTES[kind] * 60_000, startedAt: n, doneMinutes: null, ...(d[kind].speed !== undefined ? { speed: d[kind].speed, speedUnit: d[kind].speedUnit ?? speedUnit } : {}) }),
     }));
   };
   const stopCardio = (kind: 'warmup' | 'finisher') => {
@@ -1434,7 +1435,7 @@ function GymDay({
   const markCardioDone = (kind: 'warmup' | 'finisher') =>
     update((d) => ({ ...d, [kind]: withSpeed(kind, cardioDone(d[kind], PLANNED_MINUTES[kind])) }));
   const speedFor = (kind: 'warmup' | 'finisher') =>
-    onTreadmill(kind) ? { value: draft[kind].speed ?? lastSpeed, unit: speedUnit, onStep: (dir: 1 | -1) => stepSpeed(kind, dir) } : undefined;
+    onTreadmill(kind) ? { value: draft[kind].speed ?? lastSpeed, unit: draft[kind].speedUnit ?? speedUnit, onStep: (dir: 1 | -1) => stepSpeed(kind, dir) } : undefined;
 
   // --- finish --------------------------------------------------------------
   const doSave = () => {

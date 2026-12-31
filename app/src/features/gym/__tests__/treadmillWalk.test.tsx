@@ -118,23 +118,43 @@ describe('the speed, as data', () => {
   });
 
   it('the last walk’s speed: the newest session with one, its finisher first; older sessions without one are skipped', () => {
-    expect(lastCardioSpeed(db)).toBeNull();
+    expect(lastCardioSpeed(db, 'mph')).toBeNull();
     past([{ kind: 'warmup', minutes: 5 }], '2026-11-20T10:00:00.000Z');
-    expect(lastCardioSpeed(db)).toBeNull();
+    expect(lastCardioSpeed(db, 'mph')).toBeNull();
     past([{ kind: 'warmup', minutes: 5, speed: 3.1 }, { kind: 'finisher', minutes: 10, speed: 3.3 }], '2026-11-25T10:00:00.000Z');
     past([{ kind: 'warmup', minutes: 5 }], '2026-11-27T10:00:00.000Z');
-    expect(lastCardioSpeed(db)).toBe(3.3);
+    expect(lastCardioSpeed(db, 'mph')).toBe(3.3);
     past([{ kind: 'warmup', minutes: 5, speed: 2.6 }], '2026-11-28T10:00:00.000Z', { deletedAt: '2026-11-28T11:00:00.000Z' });
-    expect(lastCardioSpeed(db)).toBe(3.3);
+    expect(lastCardioSpeed(db, 'mph')).toBe(3.3);
+  });
+
+  // Security on #1200: 3.1 mph is no 3.1 km/h
+  it('a last speed saved in the other unit is none; one saved with no unit counts as the same', () => {
+    past([{ kind: 'warmup', minutes: 5, speed: 3.2 }], '2026-11-20T10:00:00.000Z');
+    expect(lastCardioSpeed(db, 'km/h')).toBe(3.2);
+    past([{ kind: 'finisher', minutes: 10, speed: 5.4, speedUnit: 'km/h' }], '2026-11-25T10:00:00.000Z');
+    expect(lastCardioSpeed(db, 'km/h')).toBe(5.4);
+    // The last walk is in km/h: no older mph one is offered in its place
+    expect(lastCardioSpeed(db, 'mph')).toBeNull();
+    past([{ kind: 'warmup', minutes: 5, speed: 3.1, speedUnit: 'mph' }], '2026-11-27T10:00:00.000Z');
+    expect(lastCardioSpeed(db, 'mph')).toBe(3.1);
+    expect(lastCardioSpeed(db, 'km/h')).toBeNull();
   });
 
   it('a stored draft keeps a usable speed and drops a bad one', () => {
     const NONE = Object.fromEntries((SLOTS as readonly string[]).map((x) => [x, null])) as never;
     const d = createDraft({ clientId: 'c0000000-0000-4000-8000-000000000009', sequenceNo: 2, localDate: '2026-11-29', now: T0, gym: null, lastUsed: NONE, last: {} });
-    const stored = JSON.parse(JSON.stringify({ ...d, warmup: { ...d.warmup, doneMinutes: 5, speed: 3.2 }, finisher: { ...d.finisher, speed: 99 } }));
+    const stored = JSON.parse(
+      JSON.stringify({ ...d, warmup: { ...d.warmup, doneMinutes: 5, speed: 3.2, speedUnit: 'km/h' }, finisher: { ...d.finisher, speed: 99, speedUnit: 'km/h' } }),
+    );
     const back = upgradeDraft(stored);
-    expect(back?.warmup.speed).toBe(3.2);
+    expect(back?.warmup).toMatchObject({ speed: 3.2, speedUnit: 'km/h' });
     expect(back?.finisher.speed).toBeUndefined();
+    expect(back?.finisher.speedUnit).toBeUndefined();
+    // A unit that is neither is dropped; the speed stays
+    const odd = upgradeDraft(JSON.parse(JSON.stringify({ ...d, warmup: { ...d.warmup, speed: 3.2, speedUnit: 'knots' } })));
+    expect(odd?.warmup.speed).toBe(3.2);
+    expect(odd?.warmup.speedUnit).toBeUndefined();
   });
 });
 
@@ -145,9 +165,9 @@ describe('on the gym day, at a gym with a treadmill', () => {
     await openGymDay();
     expect(screen.getByTestId('warmup-card-speed-value')).toHaveTextContent('Speed 3.3 mph · incline as you go');
     await fireEvent.press(screen.getByTestId('warmup-card-done'));
-    expect(loadDraft()!.warmup).toMatchObject({ doneMinutes: 5, speed: 3.3 });
+    expect(loadDraft()!.warmup).toMatchObject({ doneMinutes: 5, speed: 3.3, speedUnit: 'mph' });
     const saved = toSessionInput(loadDraft()!, Date.now()).cardio;
-    expect(saved).toEqual([{ kind: 'warmup', minutes: 5, speed: 3.3 }]);
+    expect(saved).toEqual([{ kind: 'warmup', minutes: 5, speed: 3.3, speedUnit: 'mph' }]);
     expect(saved[0]).not.toHaveProperty('inclinePct');
   });
 
@@ -160,7 +180,16 @@ describe('on the gym day, at a gym with a treadmill', () => {
     await fireEvent.press(screen.getByTestId('finisher-card-speed-up'));
     await fireEvent.press(screen.getByTestId('finisher-card-speed-down'));
     await fireEvent.press(screen.getByTestId('finisher-card-speed-down'));
-    expect(loadDraft()!.finisher.speed).toBe(2.9);
+    expect(loadDraft()!.finisher).toMatchObject({ speed: 2.9, speedUnit: 'mph' });
+  });
+
+  it('a last walk saved in km/h isn’t offered while speeds show in mph', async () => {
+    past([{ kind: 'finisher', minutes: 10, speed: 5.4, speedUnit: 'km/h' }], '2026-11-25T10:00:00.000Z');
+    createGym(db, { name: 'Hotel', preset: null, equipment: TREADMILL_ONLY, isDefault: true });
+    await openGymDay();
+    expect(screen.getByTestId('warmup-card-speed-value')).toHaveTextContent(/^Speed: set it if you like/);
+    await fireEvent.press(screen.getByTestId('warmup-card-done'));
+    expect(toSessionInput(loadDraft()!, Date.now()).cardio).toEqual([{ kind: 'warmup', minutes: 5 }]);
   });
 
   it('started and left running (another app): the speed stays, and nothing is asked until it ends', async () => {

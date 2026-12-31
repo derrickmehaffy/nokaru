@@ -65,7 +65,6 @@ export interface SwapSheetProps {
   plates?: GymPlates | null;
 }
 
-
 export function SwapSheet({ slot, draft, gymName, onClose, onPick, equipment, onPickCatalogue, onRemove, onAddGym, onSkip, onLater, returnFocusRef, plates = null }: SwapSheetProps) {
   // "Needs: dumbbells + bench · per dumbbell": what each option's weight means too (1.9.1); a barbell
   // lift's names its bar as the card does ("incl. 45 lb bar", QA 2 on #1193)
