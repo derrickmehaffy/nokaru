@@ -68,6 +68,9 @@ export const TOOL_AREAS: Record<string, Need & { onGym?: Need }> = {
   add_past_set: { write: ['gym'] },
   update_past_set: { write: ['gym'] },
   remove_past_set: { write: ['gym'] },
+  // mcp-past-sets.md §7: a past session's lift changed, or a lift added
+  change_past_lift: { write: ['gym'] },
+  add_past_lift: { write: ['gym'] },
   // mcp-food-tools.md §1: usuals are meal data; My foods their own opt-in area; logging a My food
   // needs meals write and foods read
   list_usuals: { all: ['meals'] },

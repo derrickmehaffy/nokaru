@@ -106,4 +106,61 @@ export const gymEditTools = () => [
     outputSchema: PastSetOut,
     handler: async (args: Parameters<NonNullable<NonNullable<Ctx['write']>['removePastSet']>>[0], ctx: Ctx) => out(await need(ctx.write?.removePastSet)(args)),
   },
+  {
+    name: 'change_past_lift',
+    title: 'Change which lift a past exercise was',
+    description: `Makes one exercise of a finished workout a different lift, every set of it (when it was logged as the wrong lift). \`newExercise\` is a lift id from the Nokaru library (find_lift). Reps, done and the rest stay; weights stay as stored unless \`weightFactor\` (0.1–10) is sent, which multiplies every set's weight: use it when the weight basis differs. ${WEIGHT_NOTE} The session must not already have \`newExercise\`. If the two lifts count weight differently (an assisted lift's weight is help) or the factor is unlikely, it answers \`needs_confirmation\`. The session is \`sessionId\` from list_workouts, or \`date\` when the user had one session that day; \`exercise\` is the exercise's \`exercise\` or \`userExercise\` from list_workouts. Only a finished session of the last 30 days. ${CONFIRM_NOTE}`,
+    scope: WRITE_SCOPE,
+    audit,
+    annotations: ANNOTATIONS,
+    inputSchema: z
+      .object({
+        clientId: Target.clientId,
+        sessionId: Target.sessionId,
+        date: Target.date,
+        exercise: Target.exercise,
+        newExercise: z.string().min(1).max(64).describe('The lift it really was: a Nokaru library lift id.'),
+        weightFactor: z.number().min(0.1).max(10).optional().describe('Every set’s weight times this, rounded; left out, weights stay.'),
+        confirm: Target.confirm,
+      })
+      .strict(),
+    outputSchema: PastSetOut,
+    handler: async (args: Parameters<NonNullable<NonNullable<Ctx['write']>['changePastLift']>>[0], ctx: Ctx) => out(await need(ctx.write?.changePastLift)(args)),
+  },
+  {
+    name: 'add_past_lift',
+    title: 'Add a lift to a past workout',
+    description: `Adds a lift the finished workout doesn't have yet, with its done sets (add_past_set adds a set to an exercise already there). \`exercise\` is a catalogue lift id from find_lift that isn't one of the plan's lifts. \`sets\`: 1–20, each \`reps\`, \`weight\` (0 by default) and optionally \`warmup\`, \`effort\` and \`tag\`; warm-ups go first. \`unit\` is for every sent weight; left out, the session's last set's. ${WEIGHT_NOTE} \`groupWith\` (optional, an exercise of the session as list_workouts shows it) groups the new lift with it as a superset. If the numbers look unlikely (a tenfold slip between sets, reps outside 1–30) it answers \`needs_confirmation\`. The session is \`sessionId\` from list_workouts, or \`date\` when the user had one session that day. Only a finished session of the last 30 days. ${CONFIRM_NOTE}`,
+    scope: WRITE_SCOPE,
+    audit,
+    annotations: ANNOTATIONS,
+    inputSchema: z
+      .object({
+        clientId: Target.clientId,
+        sessionId: Target.sessionId,
+        date: Target.date,
+        exercise: z.string().min(1).max(64).describe('The lift to add: a catalogue lift id from find_lift.'),
+        sets: z
+          .array(
+            z
+              .object({
+                reps: z.int().min(1).max(50).describe('The reps done.'),
+                weight: z.number().min(0).max(2000).optional().describe('The weight, as described; 0 by default.'),
+                warmup: z.boolean().optional().describe('true for a warm-up set.'),
+                effort: Effort.optional(),
+                tag: Tag.optional(),
+              })
+              .strict()
+          )
+          .min(1)
+          .max(20)
+          .describe('The sets done, in order.'),
+        unit: Unit.optional(),
+        groupWith: z.string().min(1).max(64).optional().describe('An exercise of the session to pair it with as a superset.'),
+        confirm: Target.confirm,
+      })
+      .strict(),
+    outputSchema: PastSetOut,
+    handler: async (args: Parameters<NonNullable<NonNullable<Ctx['write']>['addPastLift']>>[0], ctx: Ctx) => out(await need(ctx.write?.addPastLift)(args)),
+  },
 ];
