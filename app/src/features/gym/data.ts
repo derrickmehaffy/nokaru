@@ -5,7 +5,7 @@
 import { useSyncExternalStore } from 'react';
 import { and, desc, eq, isNull, max, sql } from 'drizzle-orm';
 
-import { exerciseLoad, highestPlanSequenceNo, topWorkingWeight, weekOf, type SessionSuperset, type SlotOutcome, type WeightUnit } from '@nokaru/shared';
+import { exerciseLoad, highestPlanSequenceNo, topWorkingWeight, weekOf, type CardioSpeedUnit, type SessionSuperset, type SlotOutcome, type WeightUnit } from '@nokaru/shared';
 
 import { ApiError } from '@/api/client';
 import type { Db } from '@/data/db';
@@ -310,8 +310,12 @@ export function nearestLast(at: Record<string, LastWeightAt>): Record<string, La
  * 2026-12-30: the walk's speed prefills from the last one, so nothing is typed mid-walk). The
  * newest of the last 30 live sessions, as the treadmill showed it; null when none has a speed.
  * Sessions from before this never recorded one, so they're simply skipped.
+ *
+ * `unit` is the unit the speed would be shown in now: a last speed saved in the other unit is
+ * none (3.1 mph is no 3.1 km/h; Security on #1200). One saved with no unit (before `speedUnit`)
+ * counts as the same.
  */
-export function lastCardioSpeed(db: Db): number | null {
+export function lastCardioSpeed(db: Db, unit: CardioSpeedUnit): number | null {
   const rows = db
     .select({ cardio: workoutSessions.cardio })
     .from(workoutSessions)
@@ -324,7 +328,7 @@ export function lastCardioSpeed(db: Db): number | null {
     // The finisher is the later walk of the two
     for (const kind of ['finisher', 'warmup'] as const) {
       const b = blocks.find((c) => c && c.kind === kind && typeof c.speed === 'number' && Number.isFinite(c.speed));
-      if (b) return b.speed!;
+      if (b) return b.speedUnit == null || b.speedUnit === unit ? b.speed! : null;
     }
   }
   return null;
