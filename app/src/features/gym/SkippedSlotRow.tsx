@@ -17,9 +17,12 @@ export function SkippedSlotRow({
   machine,
   onChangeEquipment,
   onUndo,
+  why,
 }: {
   slot: string;
   machine: string;
+  /** Why this gym can't do it, in words ("{lift} needs a rack with safeties…"; owner feedback 2026-12-30). */
+  why?: string;
   onChangeEquipment?: () => void;
   /**
    * Skipped today (by voice: the PM on #792): "{machine} · Skipped today" with Undo, never "not
@@ -34,6 +37,11 @@ export function SkippedSlotRow({
       style={{ backgroundColor: t.surface, borderRadius: radii.lg, paddingHorizontal: 16, paddingVertical: 8, gap: 0 }}
     >
       <Text style={[body, { color: t.muted, paddingVertical: 8 }]}>{fmt(onUndo ? 'lift.skip.today' : 'lift.skip.row', { machine })}</Text>
+      {why && !onUndo ? (
+        <Text testID={`why-missing-${slot}`} style={[body, { color: t.muted, paddingBottom: 8 }]}>
+          {why}
+        </Text>
+      ) : null}
       {onUndo ? (
         <Pressable
           testID={`skip-undo-${slot}`}

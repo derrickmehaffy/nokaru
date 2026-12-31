@@ -7,6 +7,8 @@
  * one), the working set's number among that lift's working sets, and the session's day. A removed
  * set isn't in the session any more, so it has no number; a warm-up reads "warm-up". A session
  * this phone doesn't have (not synced yet, or purged) has no words: the row shows the tool's line.
+ * A lift changed or added (§7c, `pastLift`): "Dumbbell bench press → Barbell bench press · Dec 1",
+ * or the added lift's name.
  */
 import { eq } from 'drizzle-orm';
 
@@ -17,7 +19,7 @@ import { workoutSessions, type WorkoutSet } from '@/features/gym/schema';
 import type { ClaudeChange } from './api';
 import { changesCopy } from './ChangesScreen';
 
-type PastSetChange = Pick<ClaudeChange, 'documentId' | 'pastSet'>;
+type PastSetChange = Pick<ClaudeChange, 'documentId' | 'pastSet' | 'pastLift'>;
 
 /** The row's words and whether the session is here, deleted, or not on this phone. */
 export function pastSetEntry(db: Db, c: PastSetChange): { detail: string | null; state: 'live' | 'deleted' | 'unknown' } {
@@ -31,6 +33,12 @@ export function pastSetEntry(db: Db, c: PastSetChange): { detail: string | null;
   if (!row) return { detail: null, state: 'unknown' };
   const state = row.deletedAt ? 'deleted' : 'live';
   const day = shortDate(row.localDate);
+  // A lift changed or added (§7c): its library names, ids the server and the schema both checked
+  const l = c.pastLift;
+  if (l) {
+    const words = l.action === 'change' && l.from && l.to ? `${liftName(l.from)} → ${liftName(l.to)}` : l.to ? liftName(l.to) : null;
+    return { detail: words ? `${words} · ${day}` : day, state };
+  }
   const p = c.pastSet;
   // A row from before the server kept which set (pastSet null): the day only
   if (!p) return { detail: day, state };

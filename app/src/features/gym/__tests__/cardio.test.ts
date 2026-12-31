@@ -35,13 +35,19 @@ const ELLIPTICAL_ONLY: EquipmentProfileValue = { dumbbells: { maxLb: 50 }, ellip
 const MACHINE_WORDS = /bike|elliptical|treadmill|machine/i;
 
 describe('cardioFor', () => {
-  it('big-box warm-up and finisher are the bike', () => {
+  it('big-box warm-up and finisher are the treadmill (equipment data 1.4: the treadmill before the bike)', () => {
     const c = cardioFor(draftAt(PRESETS['big-box']));
-    expect(c.warmup).toEqual({ equipment: 'bike' });
-    expect(c.finisher).toEqual({ equipment: 'bike' });
+    expect(c.warmup).toEqual({ equipment: 'treadmill' });
+    expect(c.finisher).toEqual({ equipment: 'treadmill' });
     expect(cardioLine('warmup', c.warmup)).toBe(
-      '5 min easy bike. Easy means you could chat in full sentences, or breathe comfortably.',
+      '5 min easy treadmill. Easy means you could chat in full sentences, or breathe comfortably.',
     );
+    expect(cardioLine('finisher', c.finisher)).toBe('Finisher · easy treadmill · 10:00');
+  });
+
+  it('a gym with a bike and no treadmill uses the bike', () => {
+    const c = cardioFor(draftAt({ dumbbells: { maxLb: 50 }, bike: {}, elliptical: {} } as EquipmentProfileValue));
+    expect(c.warmup).toEqual({ equipment: 'bike' });
     expect(cardioLine('finisher', c.finisher)).toBe('Finisher · easy bike · 10:00');
   });
 
@@ -58,8 +64,8 @@ describe('cardioFor', () => {
     expect(cardioLine('finisher', c.finisher)).toBe('Finisher · easy elliptical · 10:00');
   });
 
-  it('no gym set reads as big-box: the bike', () => {
-    expect(cardioFor(draftAt(null)).warmup).toEqual({ equipment: 'bike' });
+  it('no gym set reads as big-box: the treadmill', () => {
+    expect(cardioFor(draftAt(null)).warmup).toEqual({ equipment: 'treadmill' });
   });
 
   it.each(['bodyweight', 'bodyweight-bands', 'home-dumbbells'] as const)(
@@ -134,14 +140,13 @@ describe('cardioFor', () => {
       lastUsed: NO_HISTORY,
       last: {},
     });
-    // The gym loses its bike and elliptical after the session started.
+    // The gym loses its treadmill after the session started.
     const live = row.equipment as Record<string, unknown>;
-    delete live.bike;
-    delete live.elliptical;
-    expect(cardioFor(d).warmup).toEqual({ equipment: 'bike' });
+    delete live.treadmill;
+    expect(cardioFor(d).warmup).toEqual({ equipment: 'treadmill' });
     // A draft whose own snapshot changes (Not here) follows it.
-    const edited = { ...d, equipment: { treadmill: { maxInclinePct: 10 } } as EquipmentProfileValue };
-    expect(cardioFor(edited).finisher).toEqual({ equipment: 'treadmill' });
+    const edited = { ...d, equipment: { bike: {} } as EquipmentProfileValue };
+    expect(cardioFor(edited).finisher).toEqual({ equipment: 'bike' });
   });
 });
 

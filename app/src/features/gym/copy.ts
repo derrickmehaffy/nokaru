@@ -110,6 +110,10 @@ export const copy = {
   'pad.delete': 'Delete',
   'pad.point': 'point',
   'pad.max': 'Max {max}',
+  'pad.bar.included': 'Total, including the {bar} bar',
+  'pad.bar.add': 'Plates only? Add the bar (+{bar})',
+  'pad.bar.add.spoken': 'Plates only? Add the {bar} bar to this total',
+  'pad.bar.added': 'Bar added: {total}',
   'pad.prev': 'Previous set',
   'pad.next': 'Next set',
   'pad.title.weight': '{machine} · {what}',
@@ -119,6 +123,8 @@ export const copy = {
   'weight.basis.per_dumbbell': 'per dumbbell',
   'weight.basis.dumbbell': 'dumbbell',
   'weight.basis.with_bar': 'with the bar',
+  // App copy, new for sign-off: a barbell lift's total names its bar (owner feedback 2026-12-30). {bar} is "45 lb" or "20 kg".
+  'weight.basis.with_bar.n': 'incl. {bar} bar',
   'weight.basis.plates_only': 'plates only, not the sled',
   'weight.basis.with_sled': 'with the sled',
   'weight.basis.stack': 'stack',
@@ -140,6 +146,11 @@ export const copy = {
   'lift.swap': 'Busy or not here? Swap',
   // added
   'lift.swap.instead': 'Instead of {machine}',
+  // App copy, new for sign-off: why a planned lift was swapped (owner feedback 2026-12-30). {lift} is a
+  // library name; {equipment} the families it lacks, in words.
+  'lift.why.safeties': '{lift} needs a rack with safeties that catch the bar.',
+  'lift.why.missing': '{lift} needs {equipment}.',
+  'lift.why.setup': 'Add it in Gym setup',
   'lift.weight.cap': 'Kept to {max} {unit} and 2 decimals',
   // Phase 2 brief §4.4: the swap sheet's reasons and the skipped row.
   'lift.swap.reason.busy': 'Busy right now',
@@ -989,6 +1000,22 @@ export const copy = {
   'edit.remove': 'Remove this set',
   // App copy, new for sign-off: Save refused (should not happen; the edit stays open).
   'edit.failed': "Couldn't save that. Your changes are still here.",
+  // App copy, new for sign-off: Change lift and Add a lift on a past session (mcp-past-sets.md §7,
+  // the last 30 days), the app's side of Claude's change_past_lift and add_past_lift.
+  'edit.changeLift': 'Change lift',
+  'edit.changeLift.a11y': 'Change {machine} to another lift',
+  'edit.changeLift.hint': 'Every set of it moves to the lift you pick',
+  'edit.changeLift.title': 'Change {from} to {to}?',
+  'edit.changeLift.loads': '{from} and {to} count weight differently, so check each set’s weight after.',
+  'edit.changeLift.keep': 'Keep the weights',
+  'edit.changeLift.double': 'Double the weights (both dumbbells)',
+  'edit.changeLift.double.hint': '{from} is logged per dumbbell; {to} is logged as the total',
+  'edit.changeLift.cancel': 'Cancel',
+  'edit.addLift': 'Add a lift',
+  'edit.addLift.hint': 'A lift you did but didn’t log. It starts with one set to fill in',
+  'edit.addLift.groupTitle': 'Superset {machine} with another lift?',
+  'edit.addLift.groupWith': 'With {machine}',
+  'edit.addLift.alone': 'On its own',
 
   // P5, the muscle map in the session review (muscle-map.md §3). The group names are Progress ›
   // This week's sets' own (progress/MuscleSets.tsx), so the two screens say the same thing.

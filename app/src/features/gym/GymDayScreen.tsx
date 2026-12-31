@@ -147,14 +147,14 @@ import { handleLastRestActionResponse, installRestActionListener } from './restA
 import { ensurePermission, mayNotify, notificationsNotNow, shouldAskNotifications } from './notify';
 import { rememberExactAsk, requestExactAlarm, shouldAskExactAlarm } from './exactAlarm';
 import { PlanPreview } from './PlanPreview';
-import { emptyBarWeight, weightBasisCardText, weightBasisOf, weightBasisText } from './weightBasis';
+import { emptyBarWeight, liftBasisText } from './weightBasis';
 import { liftAsExercise, liftInfo, liftName, rirFor, SLOT_EXERCISES, swapInfo, type ExerciseInfo, type SlotId } from './library';
 import { dayExercises, planHintOpts, planRestSeconds } from './planDraft';
 import { groupOf, groupRestSec, groupStep, liftRestSec, pairPartner, pairWithNext, unpair } from './supersets';
 import { finishOn, notHere, pickBusy, skipForSession, swapTo, swapToCatalogue } from './swap';
 import { SwapSheet, type SwapReason } from './SwapSheet';
-import { LiftPickerSheet } from './LiftPickerSheet';
-import { gateEquipment, safetiesGated, withEquipmentFor, withNotSetUpEquipment, withRackSafeties } from './liftPicker';
+import { equipmentWords, LiftPickerSheet } from './LiftPickerSheet';
+import { gateEquipment, missingReason, safetiesGated, withEquipmentFor, withNotSetUpEquipment, withRackSafeties } from './liftPicker';
 import { answerRackAsk, rackAskOffers } from './repeatRack';
 import { keepLift, keptRowFor, restoreKept, stopKeeping, TooManyKeptLifts, type KeptLiftRow } from './keptLifts';
 import { gymPlatesOf, plateSetupFor } from './plates';
@@ -991,6 +991,12 @@ function GymDay({
   );
   // What every safeties gate reads: the session's copy, with a downgrade on its gym since Start (a gone gym: no rack)
   const gateEquip = gateEquipment(draft.equipment, draft.gymClientId, gym?.equipment ?? null);
+  // Why this gym can't do a lift as planned, in words (owner feedback 2026-12-30): the swapped card and the skipped row say it
+  const whyMissingText = (id: string, name: string): string | undefined => {
+    const why = missingReason(gateEquip, id);
+    if (!why) return undefined;
+    return why.kind === 'safeties' ? fmt('lift.why.safeties', { lift: name }) : fmt('lift.why.missing', { lift: name, equipment: equipmentWords(why.families) });
+  };
   const pickerGyms = useMemo(() => (pickerOpen ? listGyms(db) : []), [db, pickerOpen]);
   // Plate math (1.5): only when the server stores plates (app-config `gymPlates`) and the gym has them.
   const gymPlatesOn = useAppConfig((s) => s.gymPlates);
@@ -2013,6 +2019,7 @@ function GymDay({
         key={e.id}
         slot={e.slot}
         machine={e.name}
+        why={whyMissingText(e.id, e.name)}
         onChangeEquipment={gym && onOpenGymEquipment ? () => onOpenGymEquipment(gym.clientId) : undefined}
       />
     );
@@ -2073,8 +2080,15 @@ function GymDay({
         onOpenPlates={platesSetupOf(cardEx.slot) ? () => setPlatesFor(cardEx.slot) : undefined}
         onEffort={effortOn ? (row, eff) => patchExercise(cardEx.slot, (x) => ({ ...x, sets: withSetEffort(x.sets, row, eff) })) : undefined}
         setupNote={cardVariant ? setupNoteOf(cardVariant, slotName(draft, cardEx.slot)) : undefined}
-        basis={weightBasisText(weightBasisOf(draft.exercises[cardEx.slot].exercise ?? cardEx.id, gymPlatesOf(gym)))}
-        basisShort={weightBasisCardText(weightBasisOf(draft.exercises[cardEx.slot].exercise ?? cardEx.id, gymPlatesOf(gym)))}
+        whyMissing={(() => {
+          // A planned lift done as another because this gym lacks what it needs: say what (owner feedback 2026-12-30)
+          if (cardVariant === cardEx.id) return undefined;
+          const text = whyMissingText(cardEx.id, cardEx.name);
+          if (!text) return undefined;
+          return { text, ...(gym && onOpenGymEquipment ? { onSetup: () => onOpenGymEquipment(gym.clientId) } : {}) };
+        })()}
+        basis={liftBasisText(draft.exercises[cardEx.slot].exercise ?? cardEx.id, gymPlatesOf(gym), draft.exercises[cardEx.slot].unit)}
+        basisShort={liftBasisText(draft.exercises[cardEx.slot].exercise ?? cardEx.id, gymPlatesOf(gym), draft.exercises[cardEx.slot].unit, true)}
         platesRef={platesButton}
         last={last[cardVariant]}
         atGym={otherGymWords(db, lastAt[cardVariant])}
@@ -2153,8 +2167,8 @@ function GymDay({
         testID={wide ? `pane-machine-${openAdded.id}` : undefined}
         lift={openAddedEx}
         setupNote={setupNoteOf(openAdded.id, openAddedEx.name)}
-        basis={weightBasisText(weightBasisOf(openAdded.id, gymPlatesOf(gym)))}
-        basisShort={weightBasisCardText(weightBasisOf(openAdded.id, gymPlatesOf(gym)))}
+        basis={liftBasisText(openAdded.id, gymPlatesOf(gym), openAdded.unit)}
+        basisShort={liftBasisText(openAdded.id, gymPlatesOf(gym), openAdded.unit, true)}
         badge={addedBadge(openAdded)}
         index={0}
         week={week}
@@ -4357,6 +4371,7 @@ function MachineCard({
   onOpenPlates,
   onEffort,
   setupNote,
+  whyMissing,
   platesRef,
   warmupWeights,
   onAdjustWarmup,
@@ -4425,6 +4440,8 @@ function MachineCard({
   onEffort?: (row: number, effort: SetEffort) => void;
   /** The lift's setup note at this gym (app-config `setupNotes` and a gym): its line, or "Add setup note". Absent: none. */
   setupNote?: { note: string | null; onPress: () => void };
+  /** Why the planned lift was swapped (its gym lacks what it needs), and Gym setup to add it. */
+  whyMissing?: { text: string; onSetup?: () => void };
   /** The Plates button, for the screen reader's focus to come back to. */
   platesRef?: RefObject<ComponentRef<typeof View> | null>;
   /** The card's inner width (the cover's column, or the right pane): whether the name fits beside Busy and ⋯. */
@@ -4683,6 +4700,12 @@ function MachineCard({
       </View>
       {titleOwnLine ? title : null}
       {swap ? <Muted testID={`swapped-${e.id}`}>{instead}</Muted> : null}
+      {swap && whyMissing ? (
+        <View testID={`why-missing-${e.id}`} style={{ gap: 8 }}>
+          <Muted>{whyMissing.text}</Muted>
+          {whyMissing.onSetup ? <GymButton testID={`why-missing-setup-${e.id}`} icon="settings" label={copy['lift.why.setup']} onPress={whyMissing.onSetup} /> : null}
+        </View>
+      ) : null}
       {setupNote ? <SetupNoteLine testID={`setup-note-${e.id}`} machine={name} note={setupNote.note} onPress={setupNote.onPress} /> : null}
       {badge ? <Muted testID={`badge-${e.id}`}>{badge}</Muted> : null}
       <Muted>{target}</Muted>
@@ -5077,7 +5100,7 @@ function MachineCard({
  * #964: the cover's number pad for one lift: its weight, or one set's reps with the working set before
  * and after. The pad keeps the reps within 0–50 as the steppers do.
  */
-function CoverPad({
+export function CoverPad({
   at,
   x,
   machine,
@@ -5094,8 +5117,15 @@ function CoverPad({
   onRow: (row: number) => void;
   onClose: () => void;
 }) {
+  // "Add the bar" once per opening of the pad (a second tap would add a second bar)
+  const [barAdded, setBarAdded] = useState(false);
   if (at.kind === 'weight') {
     const what = exerciseLoad(x.exercise ?? '') === 'assisted' ? fmt('lift.weight.assist', { unit: x.unit }) : fmt('lift.weight', { unit: x.unit });
+    // A barbell lift's total includes its bar (owner feedback 2026-12-30): said under the number, and
+    // "Add the bar" for a total typed as plates only, once per opening
+    const bar = emptyBarWeight(x.exercise, x.unit);
+    const barText = `${formatWeight(bar)} ${x.unit}`;
+    const typed = parseWeight(x.weightText);
     return (
       <NumberPadSheet
         kind="weight"
@@ -5104,6 +5134,22 @@ function CoverPad({
         unitWords={spokenUnit(x.unit)}
         onChange={onWeight}
         onClose={onClose}
+        note={bar > 0 ? fmt('pad.bar.included', { bar: barText }) : undefined}
+        extra={
+          bar > 0 && !barAdded && typed > 0 && typed + bar <= MAX_WEIGHT
+            ? {
+                testID: 'pad-add-bar',
+                label: fmt('pad.bar.add', { bar: barText }),
+                spoken: fmt('pad.bar.add.spoken', { bar: barText }),
+                onPress: () => {
+                  const total = formatWeight(typed + bar);
+                  onWeight(total);
+                  setBarAdded(true);
+                  AccessibilityInfo.announceForAccessibility(fmt('pad.bar.added', { total: `${total} ${x.unit}` }));
+                },
+              }
+            : undefined
+        }
       />
     );
   }

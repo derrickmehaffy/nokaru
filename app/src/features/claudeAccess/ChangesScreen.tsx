@@ -53,6 +53,9 @@ export const changesCopy = {
   update_past_set: 'Edited a set in a past workout',
   remove_past_set: 'Removed a set from a past workout',
   past_set_other: 'Changed a past workout',
+  // App copy, new for sign-off: a past workout's lift changed or added (mcp-past-sets.md §7c)
+  change_past_lift: 'Changed a lift in a past workout',
+  add_past_lift: 'Added a lift to a past workout',
   // App copy, new for sign-off: usuals and My foods changed by Claude (mcp-food-tools.md §5)
   save_usual: 'Saved a usual',
   update_usual: 'Edited a usual',
@@ -119,6 +122,8 @@ export const changesCopy = {
   confirm_add_past_set: 'Remove the set Claude added?',
   confirm_update_past_set: 'Put the set back as it was?',
   confirm_remove_past_set: 'Bring back the set Claude removed?',
+  confirm_change_past_lift: 'Put the lift back as it was?',
+  confirm_add_past_lift: 'Remove the lift Claude added?',
   // App copy, new for sign-off (mcp-food-tools.md §5)
   confirm_save_usual: 'Remove the usual Claude saved?',
   confirm_update_usual: 'Put the usual back as it was?',
@@ -165,6 +170,8 @@ const TOOL: Record<string, keyof typeof changesCopy> = {
   add_past_set: 'add_past_set',
   update_past_set: 'update_past_set',
   remove_past_set: 'remove_past_set',
+  change_past_lift: 'change_past_lift',
+  add_past_lift: 'add_past_lift',
   save_usual: 'save_usual',
   update_usual: 'update_usual',
   delete_usual: 'delete_usual',
@@ -202,14 +209,14 @@ export const FOOD_QUESTION_NAME: Record<string, string> = {
 };
 
 /** The entry's own words, from the phone (the list never carries entry text or numbers): a meal's description, a weight, an amount of water, a date. */
-export function localDetail(db: Db, c: Pick<ClaudeChange, 'type' | 'clientId' | 'documentId' | 'pushupRung' | 'pastSet' | 'foodProfile' | 'pause'>, units: 'imperial' | 'metric'): string | null {
+export function localDetail(db: Db, c: Pick<ClaudeChange, 'type' | 'clientId' | 'documentId' | 'pushupRung' | 'pastSet' | 'pastLift' | 'foodProfile' | 'pause'>, units: 'imperial' | 'metric'): string | null {
   return localEntry(db, c, units).detail;
 }
 
 /** The local row for a change: its words, and whether it's there, deleted, or not on this phone. */
 export function localEntry(
   db: Db,
-  c: Pick<ClaudeChange, 'type' | 'clientId' | 'documentId' | 'pushupRung' | 'pastSet' | 'foodProfile' | 'pause'>,
+  c: Pick<ClaudeChange, 'type' | 'clientId' | 'documentId' | 'pushupRung' | 'pastSet' | 'pastLift' | 'foodProfile' | 'pause'>,
   units: 'imperial' | 'metric',
 ): { detail: string | null; state: 'live' | 'deleted' | 'unknown' } {
   // One food profile per account, kept on the server: the row names the question, never the answer

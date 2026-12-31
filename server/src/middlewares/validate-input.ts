@@ -12,6 +12,7 @@ import { GymPlates, sortedPlates, UserRecipeInput, ActivitySessionInput, Workout
 import { PLAN_CONTENT_FIELDS, TrainingPlanFieldsSchema, planIssues } from '../shared/gym/plans';
 import { WarmupTemplateInput } from '../shared/gym/warmup-templates';
 import { plainText } from '../services/off';
+import { reconcileSlots } from '../lib/slots-reconcile';
 
 /** The shared contract schema of each per-user type's input. */
 const INPUTS: Record<string, z.ZodObject> = {
@@ -659,6 +660,13 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
           await applyHeartRatePatches(ctx, kept);
           if (Array.isArray(kept.cardio) || Array.isArray(kept.sets)) await keepSessionExtras(ctx, data as Record<string, unknown>, kept);
           await supersetRules(ctx, kept, sent);
+          // gym.md "Added lifts in `slots`" (#1201): Edit sets on a finished session never sends
+          // `slots`, so an added or renamed added lift gets its entry here; a sent `slots` wins
+          if (Array.isArray(kept.sets) && !sent.has('slots')) {
+            const row = await ownRow(ctx, ['endedAt', 'slots']);
+            const slots = row?.endedAt ? reconcileSlots(row.slots, kept.sets) : null;
+            if (slots) kept.slots = slots;
+          }
           clearEasedWarmups(kept);
           body.data = kept;
           await next();
