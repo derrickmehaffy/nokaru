@@ -345,3 +345,45 @@ describe('6. never published', () => {
     expect(publish).toMatch(/gh release create "\$TAG" "\$RUNNER_TEMP\/out\/\$APK" "\$RUNNER_TEMP\/out\/\$APK\.sha256"/);
   });
 });
+
+describe('build-qa.sh Gradle JVM limits', () => {
+  const { spawnSync } = require('child_process');
+  const scriptPath = path.join(__dirname, '../../scripts/build-qa.sh');
+  // The limits are checked before anything else; CI=1 makes a good value stop at the CI refusal,
+  // so nothing is built, locked or written.
+  const run = (env) =>
+    spawnSync('bash', [scriptPath], { env: { PATH: process.env.PATH, HOME: process.env.HOME, CI: '1', ...env }, encoding: 'utf8' })
+      .stderr.split('\n')[0];
+  const CI_REFUSAL = 'build-qa: qa builds are local only, never in CI';
+
+  it('passes the checked values to Gradle, with Metaspace at 1g by default (512m ran out)', () => {
+    const script = fs.readFileSync(scriptPath, 'utf8');
+    expect(script).toContain('jvm_heap="${QA_BUILD_HEAP:-2048m}"');
+    expect(script).toContain('jvm_metaspace="${QA_BUILD_METASPACE:-1g}"');
+    expect(script).toContain('"-Dorg.gradle.jvmargs=-Xmx$jvm_heap -XX:MaxMetaspaceSize=$jvm_metaspace -Djava.io.tmpdir=$TMPDIR"');
+    expect(script).not.toMatch(/MaxMetaspaceSize=512m/);
+    expect(run({})).toBe(CI_REFUSAL);
+  });
+
+  it('takes sizes in m or g', () => {
+    for (const env of [{ QA_BUILD_METASPACE: '1536m' }, { QA_BUILD_HEAP: '3g', QA_BUILD_METASPACE: '2G' }]) {
+      expect([env, run(env)]).toEqual([env, CI_REFUSAL]);
+    }
+  });
+
+  it('refuses anything but a size, so no other JVM flag gets into jvmargs', () => {
+    for (const value of ['1g -XX:+UseSerialGC', '0m', '2.5g', '1024', 'g', '-1g', '1g;id']) {
+      expect([value, run({ QA_BUILD_METASPACE: value })]).toEqual([value, `build-qa: QA_BUILD_METASPACE '${value}' isn't a size like 1024m or 1g`]);
+      expect([value, run({ QA_BUILD_HEAP: value })]).toEqual([value, `build-qa: QA_BUILD_HEAP '${value}' isn't a size like 2048m or 2g`]);
+    }
+  });
+
+  it('refuses a heap and Metaspace that fill the memory cap, and skips the check for a cap it cannot read', () => {
+    expect(run({ QA_BUILD_HEAP: '6g', QA_BUILD_METASPACE: '2g' })).toBe(
+      'build-qa: QA_BUILD_HEAP (6g) plus QA_BUILD_METASPACE (2g) fills the 8G cap: nothing is left for Kotlin, Metro and CMake',
+    );
+    expect(run({ QA_BUILD_MEMORY_MAX: '3072M' })).toMatch(/fills the 3072M cap/);
+    expect(run({ QA_BUILD_HEAP: '6g', QA_BUILD_METASPACE: '2g', QA_BUILD_MEMORY_MAX: '12G' })).toBe(CI_REFUSAL);
+    expect(run({ QA_BUILD_HEAP: '20g', QA_BUILD_MEMORY_MAX: 'infinity' })).toBe(CI_REFUSAL);
+  });
+});
