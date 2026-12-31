@@ -37,7 +37,7 @@ describe('the research data (gym-equipment.json v1.2)', () => {
 
   it('the labels are exported typed: the walk-or-march fallback', () => {
     expect(EQUIPMENT_LABELS['brisk-walk-or-march']).toEqual({ copyKey: 'cardio.fallback', text: 'Brisk walk, marching or seated marching' });
-    expect(fixture.version).toBe('1.3');
+    expect(fixture.version).toBe('1.4');
   });
 
   it('has 35 families (14, plus 15 for the lift library and 6 for the plan tree), 5 presets and the 6 lift slots of the program', () => {
@@ -120,8 +120,11 @@ describe('selectCardio and inclineCap', () => {
     expect(inclineCap({})).toBeNull();
   });
 
-  it('an elliptical is the warm-up when there is no bike', () => {
-    expect(selectCardio({ equipment: { elliptical: {}, treadmill: {} }, kind: 'warmup' })).toEqual({ equipment: 'elliptical' });
+  it('the treadmill comes first, then the bike, then the elliptical (1.4)', () => {
+    expect(selectCardio({ equipment: { elliptical: {}, treadmill: {} }, kind: 'warmup' })).toEqual({ equipment: 'treadmill' });
+    // 1.4: the treadmill before the bike (owner feedback, 2026-12-30)
+    expect(selectCardio({ equipment: { bike: {}, treadmill: {} }, kind: 'finisher' })).toEqual({ equipment: 'treadmill' });
+    expect(selectCardio({ equipment: { bike: {}, elliptical: {} }, kind: 'warmup' })).toEqual({ equipment: 'bike' });
   });
 });
 
