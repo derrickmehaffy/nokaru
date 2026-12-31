@@ -275,7 +275,8 @@ it('writes only the effort rating and, through its edit state, the sets: no inpu
   }
   // Fixing the sets (spec 2026-12-02 §4): the review only switches to its edit state (one SessionEdit),
   // which writes through saveSessionEdit alone (one call, on Save), and that is one outbox update
-  // carrying `sets` and nothing else: never the times, the plan fields, cardio or the effort
+  // carrying `sets` and, when Add a lift changed them, the supersets (mcp-past-sets.md §7b): never
+  // the times, the plan fields, cardio or the effort
   expect(review.match(/<SessionEdit\b/g)).toHaveLength(1);
   expect(review).not.toMatch(/saveSessionEdit/);
   const edit = fs.readFileSync(path.join(__dirname, '..', 'SessionEdit.tsx'), 'utf8');
@@ -285,7 +286,8 @@ it('writes only the effort rating and, through its edit state, the sets: no inpu
   expect(save).not.toMatch(/\.insert\(|\.update\(|\.delete\(|saveSession\(/);
   expect(save.match(/enqueue\(/g)).toHaveLength(1);
   // `sets` and, to a server that checks it, the revision the edit opened on (gym.md workout-sessions setsRev)
-  expect(save).toMatch(/op: 'update', payload: \{ sets, \.\.\.ifSetsRev \} \}/);
+  expect(save).toMatch(/op: 'update', payload: \{ sets, \.\.\.groups, \.\.\.ifSetsRev \} \}/);
+  expect(save).toMatch(/const groups = [^\n]*\? \{ supersets: pruneSupersets\([^\n]*\) \} : \{\};/);
   // A save refused as stale (StaleEditCard): its one write is Keep mine, the user's own saved sets
   // again (on the revision the phone has now); nothing else on the session, and no other write
   expect(review.match(/<StaleEditCard\b/g)).toHaveLength(1);
