@@ -372,6 +372,18 @@ describe('Change lift and Add a lift (mcp-past-sets.md §7)', () => {
     expect(scaled.sets[0]).toMatchObject({ exerciseId: 'barbell-bench-press', weight: 80 });
   });
 
+  it('a barbell total to two dumbbells offers ×½ (QA 2 on #1201); an assisted lift converts neither way', () => {
+    const bar = startEdit({ sets: [set('barbell-bench-press', 1, { weight: 80 })] });
+    expect(liftChangeFactor(liftOf(bar, 'barbell-bench-press'), 'db-bench')).toBe(0.5);
+    const halved = changeEditLift(bar, liftOf(bar, 'barbell-bench-press'), 'db-bench', 0.5);
+    expect(halved.sets[0]).toMatchObject({ exerciseId: 'db-bench', weight: 40 });
+    // An assisted lift's number is the help, never a load to double or halve
+    const assisted = startEdit({ sets: [set('assisted-pullup', 1, { weight: 50 })] });
+    expect(liftChangeFactor(liftOf(assisted, 'assisted-pullup'), 'db-bench')).toBeNull();
+    const db2 = startEdit({ sets: [set('db-bench', 1, { weight: 40 })] });
+    expect(liftChangeFactor(liftOf(db2, 'db-bench'), 'assisted-pullup')).toBeNull();
+  });
+
   it('an added lift takes the new id on its sets and in its group; it stays an added lift', () => {
     let e = startEdit({ sets: [...SETS, set('db-bench', 0)], supersets: [{ exerciseIds: [B, 'db-bench'] }] });
     const added = liftOf(e, 'db-bench');
@@ -384,6 +396,7 @@ describe('Change lift and Add a lift (mcp-past-sets.md §7)', () => {
   });
 
   it('Add a lift: a catalogue lift not in the session, one done working set; it can join a group of 2 or make one', () => {
+    useAppConfig.setState({ supersets: true });
     let e = startEdit(local());
     expect(canAddLiftId(e, A)).toBe(false);
     expect(canAddLiftId(e, 'not-a-lift')).toBe(false);
@@ -403,6 +416,11 @@ describe('Change lift and Add a lift (mcp-past-sets.md §7)', () => {
       { exerciseId: 'bench-dip', setIndex: 0, warmup: false, weight: 0, unit: 'lb', reps: expect.any(Number), done: true, doneAt: ENDED, hr: null },
     ]);
     expect(WorkoutSessionInput.shape.sets.safeParse(out).success).toBe(true);
+  });
+
+  it('a server without supersets offers no group to join: the choice would be dropped on Save', () => {
+    useAppConfig.setState({ supersets: false });
+    expect(groupWithOptions(startEdit(local()), editLifts(startEdit(local())))).toEqual([]);
   });
 
   it('Save sends the groups only when they changed and the server keeps them, pruned to done lifts', async () => {

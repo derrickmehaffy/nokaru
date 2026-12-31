@@ -22,6 +22,11 @@
 #                   prebuild lists, for a phone).
 #   QA_BUILD_MEMORY_MAX  the hard memory cap for the whole build (default 8G), in its own systemd
 #                   scope: if Gradle runs away, only the build is killed, not the app it runs in.
+#   QA_BUILD_HEAP   Gradle's JVM heap, -Xmx (default 2048m). Digits and m or g only.
+#   QA_BUILD_METASPACE  Gradle's JVM class metadata cap, -XX:MaxMetaspaceSize (default 1g; 512m ran
+#                   out in compileReleaseKotlin on most builds). Digits and m or g only. Heap and
+#                   Metaspace together must stay under QA_BUILD_MEMORY_MAX, leaving room for the
+#                   Kotlin compiler's native memory, Metro's 4 workers and the 2 C++ compiles.
 #   NOKARU_HEAVY_LOCK  the machine-wide heavy-job lock (default <main checkout>/.scratch/heavy.lock;
 #                   every worktree shares the main checkout, so every session shares the lock).
 #   TMPDIR          temp files for Gradle, Java, Metro and the native build (default
@@ -33,7 +38,7 @@
 # One heavy job at a time on this machine (COMMON §5): the build takes the same lock as
 # `flock <main checkout>/.scratch/heavy.lock <cmd>`, and waits for it, saying so. Run it under that
 # flock yourself and it goes straight on (scripts/lib/machine.sh).
-# Gradle keeps the prebuild's -Xmx2048m, runs at most 4 workers and compiles Kotlin inside its own
+# Gradle's JVM gets QA_BUILD_HEAP and QA_BUILD_METASPACE (2048m and 1g by default), runs at most 4 workers and compiles Kotlin inside its own
 # JVM (no separate Kotlin daemon); Metro bundles with 4 workers and CMake compiles 2 files at a
 # time, not one per core.
 set -euo pipefail
@@ -47,6 +52,37 @@ fail() {
   echo "build-qa: $1" >&2
   exit 1
 }
+
+# Gradle's JVM limits, checked first (they only read the environment): a size is digits and m or g,
+# nothing else, so no other JVM flag gets into org.gradle.jvmargs. In MiB for the budget check below.
+nokaru_jvm_mib() {
+  case "$1" in
+    [1-9]*[mM]) [[ "${1%[mM]}" =~ ^[0-9]+$ ]] && echo "${1%[mM]}" ;;
+    [1-9]*[gG]) [[ "${1%[gG]}" =~ ^[0-9]+$ ]] && echo $((${1%[gG]} * 1024)) ;;
+  esac
+}
+jvm_heap="${QA_BUILD_HEAP:-2048m}"
+jvm_metaspace="${QA_BUILD_METASPACE:-1g}"
+heap_mib="$(nokaru_jvm_mib "$jvm_heap")" || true
+[ -n "$heap_mib" ] || fail "QA_BUILD_HEAP '$jvm_heap' isn't a size like 2048m or 2g"
+metaspace_mib="$(nokaru_jvm_mib "$jvm_metaspace")" || true
+[ -n "$metaspace_mib" ] || fail "QA_BUILD_METASPACE '$jvm_metaspace' isn't a size like 1024m or 1g"
+# The cap in MiB when it's a plain size (systemd also takes infinity and percentages: no check then)
+cap="${QA_BUILD_MEMORY_MAX:-8G}"
+cap_num="${cap%[kKmMgGtT]}"
+cap_mib=
+if [[ "$cap_num" =~ ^[1-9][0-9]*$ ]]; then
+  case "$cap" in
+    *[kK]) cap_mib=$((cap_num / 1024)) ;;
+    *[mM]) cap_mib=$cap_num ;;
+    *[gG]) cap_mib=$((cap_num * 1024)) ;;
+    *[tT]) cap_mib=$((cap_num * 1024 * 1024)) ;;
+    *) cap_mib=$((cap_num / 1024 / 1024)) ;;
+  esac
+fi
+if [ -n "$cap_mib" ] && [ $((heap_mib + metaspace_mib)) -ge "$cap_mib" ]; then
+  fail "QA_BUILD_HEAP ($jvm_heap) plus QA_BUILD_METASPACE ($jvm_metaspace) fills the ${cap} cap: nothing is left for Kotlin, Metro and CMake"
+fi
 
 # shellcheck source=SCRIPTDIR/../../scripts/lib/machine.sh
 . "$app/../scripts/lib/machine.sh"
@@ -104,11 +140,11 @@ echo "build-qa: assembleQa (Gradle user home $gradle_home)"
 qa_archs="${QA_ARCHS:-x86_64}"
 archs=()
 [ "$qa_archs" = all ] || archs=("-PreactNativeArchitectures=$qa_archs")
-# Memory: Gradle's JVM at 2 GB (the prebuild's value, set here so the build doesn't depend on it),
+# Memory: Gradle's JVM at QA_BUILD_HEAP and QA_BUILD_METASPACE (checked at the top),
 # at most 4 workers, Kotlin compiled in that JVM, and at most 2 C++ compiles per CMake build
 # (qa-native-jobs.gradle). Java's temp files go to TMPDIR, on disk.
 gradle_caps=(--max-workers=4 -Pkotlin.compiler.execution.strategy=in-process --init-script "$here/qa-native-jobs.gradle"
-  "-Dorg.gradle.jvmargs=-Xmx2048m -XX:MaxMetaspaceSize=512m -Djava.io.tmpdir=$TMPDIR")
+  "-Dorg.gradle.jvmargs=-Xmx$jvm_heap -XX:MaxMetaspaceSize=$jvm_metaspace -Djava.io.tmpdir=$TMPDIR")
 # Not NOKARU_QA: it marks the prebuild only (Gradle reads the app config again, for its config and
 # bundle tasks, and must not run the prebuild's checks against the bundle's http opt-in).
 (cd "$app/android" && env "${dev_flags[@]}" -u NOKARU_QA GRADLE_USER_HOME="$gradle_home" \

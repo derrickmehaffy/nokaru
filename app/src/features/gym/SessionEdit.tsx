@@ -283,9 +283,9 @@ export function SessionEdit({
             ) : null}
             {askFactor !== null ? (
               <GymButton
-                testID="edit-change-lift-double"
-                label={copy['edit.changeLift.double']}
-                accessibilityHint={fmt('edit.changeLift.double.hint', { from: askLift.name, to: liftName(asking.to) })}
+                testID={askFactor === 2 ? 'edit-change-lift-double' : 'edit-change-lift-halve'}
+                label={copy[askFactor === 2 ? 'edit.changeLift.double' : 'edit.changeLift.halve']}
+                accessibilityHint={fmt(askFactor === 2 ? 'edit.changeLift.double.hint' : 'edit.changeLift.halve.hint', { from: askLift.name, to: liftName(asking.to) })}
                 onPress={() => doChange(askFactor)}
               />
             ) : null}

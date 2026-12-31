@@ -1010,6 +1010,8 @@ export const copy = {
   'edit.changeLift.keep': 'Keep the weights',
   'edit.changeLift.double': 'Double the weights (both dumbbells)',
   'edit.changeLift.double.hint': '{from} is logged per dumbbell; {to} is logged as the total',
+  'edit.changeLift.halve': 'Halve the weights (each dumbbell)',
+  'edit.changeLift.halve.hint': '{from} is logged as the total; {to} is logged per dumbbell',
   'edit.changeLift.cancel': 'Cancel',
   'edit.addLift': 'Add a lift',
   'edit.addLift.hint': 'A lift you did but didn’t log. It starts with one set to fill in',

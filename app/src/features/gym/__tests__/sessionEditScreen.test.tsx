@@ -480,6 +480,7 @@ describe('a save refused as stale (gym.md workout-sessions setsRev; the PM after
 
 describe('Change lift and Add a lift (mcp-past-sets.md §7)', () => {
   it('Change lift makes a plan slot a swap on every set; Add a lift adds one done set; Save sends both', async () => {
+    useAppConfig.setState({ supersets: true });
     await openEdit();
     await fireEvent.press(screen.getByTestId(`edit-change-lift-${A}`));
     await fireEvent.press(await screen.findByTestId('picker-lift-barbell-back-squat'));
@@ -496,6 +497,18 @@ describe('Change lift and Add a lift (mcp-past-sets.md §7)', () => {
     expect(sent.filter((s) => s.exerciseId === A).every((s) => s.swapId === 'barbell-back-squat')).toBe(true);
     expect(sent.at(-1)).toMatchObject({ exerciseId: 'chest-dip', setIndex: 0, done: true, warmup: false });
     expect(sent.filter((s) => s.exerciseId === B)).toEqual(SETS.filter((s) => s.exerciseId === B));
+  });
+
+  it('with a server that keeps no supersets, Add a lift asks nothing and adds the lift on its own', async () => {
+    useAppConfig.setState({ supersets: false });
+    await openEdit();
+    await fireEvent.press(screen.getByTestId('edit-add-lift'));
+    await fireEvent.press(await screen.findByTestId('picker-lift-chest-dip'));
+    expect(screen.queryByTestId('edit-add-lift-alone')).toBeNull();
+    await fireEvent.press(screen.getByTestId('edit-save'));
+    await waitFor(() => expect(listOps(db)).toHaveLength(1));
+    expect(sentSets().at(-1)).toMatchObject({ exerciseId: 'chest-dip', done: true });
+    expect(Object.keys(listOps(db)[0].payload as object)).not.toContain('supersets');
   });
 
   it('a session over 30 days back has neither (as the connector)', async () => {
