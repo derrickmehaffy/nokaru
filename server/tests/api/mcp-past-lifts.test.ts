@@ -278,7 +278,9 @@ describe('both tools: scope, access, idempotency, change log and undo (§7c)', (
     const back = await stored(s.id);
     expect(back.sets).toEqual(before.sets);
     expect(back.slots).toEqual(before.slots);
-    expect(back.supersets ?? []).toEqual([]);
+    // the session had no groups: undo puts back "none", not an empty list (QA 3 on #1204)
+    expect(before.supersets).toBeNull();
+    expect(back.supersets).toBeNull();
 
     okOf(await call('change_past_lift', { sessionId: s.documentId, exercise: 'chest-press', newExercise: 'db-bench' }, raw));
     const [changed] = await list();
@@ -373,6 +375,21 @@ describe('review cases (QA 3 and Security on #1197)', () => {
     expect(row.snapshot).toMatchObject({ sets: before.sets, slots: before.slots, supersets: before.supersets, pastLift: { action: 'change', from: 'face-pull', to: 'db-row' } });
     expect(row.snapshot).not.toHaveProperty('pastSet');
     expect(typeof row.snapshot.afterArrays).toBe('string');
+  });
+
+  it('a groupWith add on a session with no groups keeps null in the snapshot, and undo brings back null, not [] (QA 3 on #1204)', async () => {
+    const u = await seedUser('Noa Null');
+    const raw = (await issueGrant(u, { gym: 'write' })).raw;
+    const s = await session(u.id, { slots: planSlots() });
+    expect((await stored(s.id)).supersets).toBeNull();
+    const clientId = randomUUID();
+    okOf(await callTool(raw, 'add_past_lift', { clientId, sessionId: s.documentId, exercise: 'chest-dip', sets: [{ reps: 6 }], groupWith: 'assisted-pullup' }));
+    expect((await stored(s.id)).supersets).toEqual([{ exerciseIds: ['lat-pulldown', 'chest-dip'] }]);
+    const change = (await q(CHANGE).findOne({ where: { entryClientId: clientId } })) as { id: number; snapshot: Record<string, unknown> };
+    expect(change.snapshot).toHaveProperty('supersets', null);
+    const [row] = await list(u, s.documentId);
+    expect((await request().post(`/api/me/claude-changes/${row.id}/undo`).set(as(u.token))).status).toBe(200);
+    expect((await stored(s.id)).supersets).toBeNull();
   });
 
   it('after a later slots-only or groups-only change the row isn’t undoable, and undo is 409 changed_since with nothing reverted', async () => {

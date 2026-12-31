@@ -633,8 +633,9 @@ function writersOf(strapi: Core.Strapi, grant: AccessGrant, areas: Areas, now: (
               ...(result.lift ? { pastLift: result.lift } : {}),
               after: setsFingerprint(result.sets),
               // §7c: a lift tool keeps the slots and groups from before whenever they're arrays, and their
-              // fingerprint after, so a later slots-only change blocks its undo (Security on #1197)
-              ...(grouped || result.supersets ? { supersets: grouped ? session.supersets : [] } : {}),
+              // fingerprint after, so a later slots-only change blocks its undo (Security on #1197); a
+              // session that had no groups keeps null, so undo puts back "none", not [] (QA 3 on #1204)
+              ...(grouped || result.supersets ? { supersets: grouped ? session.supersets : null } : {}),
               ...(result.lift && Array.isArray(session.slots) ? { slots: session.slots } : {}),
               ...(result.lift ? { afterArrays: arraysFingerprint(result.slots ?? session.slots, groups ?? session.supersets) } : {}),
             },

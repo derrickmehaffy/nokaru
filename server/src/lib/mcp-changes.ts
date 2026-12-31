@@ -607,7 +607,11 @@ async function undoPastSet(strapi: Core.Strapi, userId: number, where: Record<st
       const restored = liftOf(row.snapshot) ? keepHeartRatesInPlace(before, current) : keepHeartRates(before, current, touchedOf(row.snapshot));
       // gym.md `setsRev`: the undo changes the sets, so it moves the revision too
       // supersets.md §3: the groups from before the edit come back with its sets (an edit that pruned one restores it)
-      const groups = row.snapshot && 'supersets' in row.snapshot ? { supersets: pruneSupersets(row.snapshot.supersets, restored as Array<Record<string, unknown>>) } : {};
+      // a null kept by a lift tool means the session had no groups, and it gets none back (QA 3 on #1204)
+      const groups =
+        row.snapshot && 'supersets' in row.snapshot
+          ? { supersets: row.snapshot.supersets === null ? null : pruneSupersets(row.snapshot.supersets, restored as Array<Record<string, unknown>>) }
+          : {};
       // mcp-past-sets.md §7c: the slots a lift tool replaced come back too
       const slots = row.snapshot && Array.isArray(row.snapshot.slots) ? { slots: row.snapshot.slots } : {};
       const updated = await strapi.documents(SESSION as never).update({ documentId: session.documentId, data: { sets: restored, setsRev: (Number(session.setsRev) || 0) + 1, ...groups, ...slots } as never });
