@@ -12,7 +12,7 @@
 import { dumbbellBasis, exerciseLoad, PLATE_FAMILIES, type GymPlates, type PlateFamily, type WeightUnit } from '@nokaru/shared';
 
 import { familiesNeededBy } from '@/features/gyms/equipment';
-import { copy } from './copy';
+import { copy, fmt } from './copy';
 
 export type WeightBasis = 'per_dumbbell' | 'dumbbell' | 'with_bar' | 'plates_only' | 'with_sled' | 'stack';
 
@@ -104,6 +104,18 @@ export function weightBasisOf(exerciseId: string, plates: GymPlates | null | und
 
 /** The words under the weight ("per dumbbell"), or null. */
 export const weightBasisText = (b: WeightBasis | null): string | null => (b ? copy[`weight.basis.${b}`] : null);
+
+/**
+ * The words under a lift's weight, as weightBasisText, but a barbell lift's names its empty bar
+ * ("incl. 45 lb bar", owner feedback 2026-12-30: a total typed as plates only came out a bar low).
+ * EZ and Smith bars vary by gym, so they keep "with the bar".
+ */
+export function liftBasisText(exerciseId: string, plates: GymPlates | null | undefined, unit: WeightUnit, short = false): string | null {
+  const b = weightBasisOf(exerciseId, plates);
+  const bar = b === 'with_bar' ? emptyBarWeight(exerciseId, unit) : 0;
+  if (bar > 0) return fmt('weight.basis.with_bar.n', { bar: `${bar} ${unit}` });
+  return short ? weightBasisCardText(b) : weightBasisText(b);
+}
 
 /** The words on the lift card: as weightBasisText, but a plate-loaded lift's is short ("plates only"). */
 export const weightBasisCardText = (b: WeightBasis | null): string | null =>

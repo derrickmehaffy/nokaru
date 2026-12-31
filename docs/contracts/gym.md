@@ -150,8 +150,19 @@ App 1's plan (`app1-set-effort-plan.md`, the PM's go): an optional rating per se
 | `minutes` | number 0–90 | |
 | `inclinePct` | number 0–8, or null/absent | as the treadmill shows it |
 | `speed` | number 0–25, or null/absent | as the treadmill shows it (mph or km/h) |
+| `speedUnit` | `mph` or `km/h`, or null/absent | additive: the unit `speed` is in. Null or absent means unknown, as for every block saved before it |
 | `startedAt` | ISO datetime with offset, or null/absent | v1.4.0: when the block started ([`activity.md`](activity.md) §2) |
 | `enrichment` | `ActivityEnrichment`, or null/absent | v1.4.0: Health Connect numbers for the block's window ([`activity.md`](activity.md) §2) |
+
+`speedUnit` (owner feedback, 2026-12-30) is backward compatible:
+- **Older blocks and apps:** a block without it stays valid. A `PUT` whose block **omits** it keeps
+  the stored unit, from the block at the same index with the same `kind` (as for `startedAt`), so an
+  older app's edit never drops it. `null` clears it.
+- **Refused:** any other value (`kph`, `MPH`, a number) is a **400** `ValidationError`, on create and
+  on update. Nothing is stored.
+- **Connector:** `list_workouts` shows `speedUnit` next to `speed` in each cardio block, `null` when
+  unknown.
+- **The app** sets it from the user's units when it saves a block (App's part).
 
 ### Writes
 

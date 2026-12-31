@@ -952,12 +952,21 @@ export const WorkoutSet = z.object({
 });
 export type WorkoutSet = z.infer<typeof WorkoutSet>;
 
+/** The units a cardio block's `speed` can be in (gym.md "CardioBlock"). */
+export const CARDIO_SPEED_UNITS = ['mph', 'km/h'] as const;
+export type CardioSpeedUnit = (typeof CARDIO_SPEED_UNITS)[number];
+
 /** A cardio block. `inclinePct` and `speed` as the treadmill shows them. */
 export const CardioBlock = z.object({
   kind: z.enum(['warmup', 'finisher', 'incline_walk']),
   minutes: z.number().min(0).max(90),
   inclinePct: Nullable(z.number().min(0).max(8)),
   speed: Nullable(z.number().min(0).max(25)),
+  /**
+   * Additive (gym.md "CardioBlock"): the unit `speed` was read in. Null or absent means unknown, as
+   * for every block saved before it. Omitted on a PUT keeps the stored one.
+   */
+  speedUnit: Nullable(z.enum(CARDIO_SPEED_UNITS)),
   /** v1.4.0, additive: when the block started, so its Health Connect window is exact (activity.md §2). */
   startedAt: Nullable(IsoDateTime),
   /** v1.4.0, additive: Health Connect numbers for the block's window (activity.md §2). Omitted on a PUT keeps the stored one. */

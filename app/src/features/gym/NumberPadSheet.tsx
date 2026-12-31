@@ -65,6 +65,8 @@ export function NumberPadSheet({
   onClose,
   onPrev,
   onNext,
+  note,
+  extra,
 }: {
   kind: PadKind;
   /** "Leg press · weight", "Leg press · Set 2 reps": the sheet's title, said first. */
@@ -77,6 +79,10 @@ export function NumberPadSheet({
   /** Reps only: the set before or after (absent at the ends). */
   onPrev?: () => void;
   onNext?: () => void;
+  /** A line under the value, read with it: what the number includes ("Total, including the 45 lb bar"). */
+  note?: string;
+  /** One more action above Done (a barbell's "Add the bar"); later keys append to what it leaves. */
+  extra?: { testID: string; label: string; spoken: string; onPress: () => void };
 }) {
   const { t } = useTheme();
   const [fresh, setFresh] = useState(true);
@@ -94,12 +100,17 @@ export function NumberPadSheet({
         <Text
           testID="number-pad-value"
           accessibilityLiveRegion="polite"
-          accessibilityLabel={padSpoken(value, unitWords)}
+          accessibilityLabel={note ? `${padSpoken(value, unitWords)}, ${note}` : padSpoken(value, unitWords)}
           maxFontSizeMultiplier={1.6}
           style={[headline, { color: t.text, textAlign: 'center' }]}
         >
           {value === '' ? '0' : value}
         </Text>
+        {note ? (
+          <Text testID="number-pad-note" maxFontSizeMultiplier={1.6} style={[caption, { color: t.text, fontFamily: fonts.body600, textAlign: 'center' }]}>
+            {note}
+          </Text>
+        ) : null}
         {over ? (
           <Text testID="number-pad-max" accessibilityLiveRegion="polite" style={[caption, { color: t.text, fontFamily: fonts.body600, textAlign: 'center' }]}>
             {fmt('pad.max', { max: MAX_WEIGHT })}
@@ -138,6 +149,17 @@ export function NumberPadSheet({
             {onPrev ? <GymButton testID="pad-prev" label={copy['pad.prev']} onPress={onPrev} style={{ flexGrow: 1 }} /> : null}
             {onNext ? <GymButton testID="pad-next" label={copy['pad.next']} onPress={onNext} style={{ flexGrow: 1 }} /> : null}
           </View>
+        ) : null}
+        {extra ? (
+          <GymButton
+            testID={extra.testID}
+            label={extra.label}
+            accessibilityLabel={extra.spoken}
+            onPress={() => {
+              extra.onPress();
+              setFresh(false);
+            }}
+          />
         ) : null}
         <GymButton testID="pad-done" primary label={copy['warmups.sheet.done']} onPress={onClose} />
       </View>

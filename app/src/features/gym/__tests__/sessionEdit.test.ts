@@ -13,15 +13,23 @@ import { createMemoryDb } from '@/data/db.memory';
 import { listOps } from '@/data/outbox';
 import { outbox } from '@/data/schema';
 import { resetSyncRuntime } from '@/data/sync';
-import { resetAppConfig } from '@/features/appConfig/appConfig';
+import { resetAppConfig, useAppConfig } from '@/features/appConfig/appConfig';
 import { useNetwork } from '@/state/network';
 import { lastWeights, onSessionsChanged, saveSession } from '../data';
 import { personalBests, strengthSessions } from '../personalBest';
 import { nextTimeLines, strengthRows } from '../reviewNextTime';
 import { workoutSessions, type WorkoutSet } from '../schema';
 import {
+  addEditLift,
   addEditSet,
+  canAddLiftId,
   canAddSet,
+  canChangeLift,
+  changeEditLift,
+  groupWithOptions,
+  liftChangeAsks,
+  liftChangeFactor,
+  liftEditsOpen,
   canRemove,
   editChanged,
   editedSets,
@@ -320,6 +328,111 @@ describe('Save', () => {
     await saveSessionEdit(db, S1, e);
     off();
     expect(heard).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Change lift and Add a lift (mcp-past-sets.md §7)', () => {
+  const liftOf = (e: ReturnType<typeof startEdit>, id: string) => editLifts(e).find((l) => l.exerciseId === id)!;
+
+  it('only on a session from the last 30 days', () => {
+    expect(liftEditsOpen('2026-12-01', '2026-12-31')).toBe(true);
+    expect(liftEditsOpen('2026-12-01', '2027-01-01')).toBe(false);
+    expect(liftEditsOpen('2026-12-02', '2026-12-01')).toBe(false);
+  });
+
+  it('a plan slot becomes a swap on every set, warm-ups too, everything else kept; back to its own lift removes the swap', () => {
+    const row = local();
+    let e = startEdit(row);
+    expect(canChangeLift(e, liftOf(e, A), 'barbell-back-squat')).toBe(true);
+    // The lift it is now, or one already in the session, can't be picked
+    expect(canChangeLift(e, liftOf(e, A), A)).toBe(false);
+    expect(canChangeLift(e, liftOf(e, A), B)).toBe(false);
+    e = changeEditLift(e, liftOf(e, A), 'barbell-back-squat');
+    const out = editedSets(e, row.sets, ENDED);
+    out.forEach((s, i) => {
+      if (SETS[i].exerciseId === A) expect(s).toEqual({ ...SETS[i], swapId: 'barbell-back-squat' });
+      else expect(s).toBe(row.sets[i]);
+    });
+    expect(editLifts(e)[0]).toMatchObject({ exerciseId: A, variant: 'barbell-back-squat' });
+    // Back to the slot's own lift: no swap, so nothing changed
+    e = changeEditLift(e, liftOf(e, A), A);
+    expect(editChanged(e)).toBe(false);
+  });
+
+  it('two dumbbells to a barbell offers ×2; differing loads with weight ask first', () => {
+    const db2 = startEdit({ sets: [set('db-bench', 1, { weight: 40 })] });
+    expect(liftChangeFactor(liftOf(db2, 'db-bench'), 'barbell-bench-press')).toBe(2);
+    expect(liftChangeFactor(liftOf(db2, 'db-bench'), 'incline-db-press')).toBeNull();
+    const assisted = startEdit({ sets: [set('assisted-pullup', 1, { weight: 50 })] });
+    expect(liftChangeAsks(liftOf(assisted, 'assisted-pullup'), 'chest-dip')).toBe(true);
+    const noWeight = startEdit({ sets: [set('assisted-pullup', 1, { weight: 0 })] });
+    expect(liftChangeAsks(liftOf(noWeight, 'assisted-pullup'), 'chest-dip')).toBe(false);
+    // The factor scales every set, rounded to 0.01
+    const scaled = changeEditLift(db2, liftOf(db2, 'db-bench'), 'barbell-bench-press', 2);
+    expect(scaled.sets[0]).toMatchObject({ exerciseId: 'barbell-bench-press', weight: 80 });
+  });
+
+  it('a barbell total to two dumbbells offers ×½ (QA 2 on #1201); an assisted lift converts neither way', () => {
+    const bar = startEdit({ sets: [set('barbell-bench-press', 1, { weight: 80 })] });
+    expect(liftChangeFactor(liftOf(bar, 'barbell-bench-press'), 'db-bench')).toBe(0.5);
+    const halved = changeEditLift(bar, liftOf(bar, 'barbell-bench-press'), 'db-bench', 0.5);
+    expect(halved.sets[0]).toMatchObject({ exerciseId: 'db-bench', weight: 40 });
+    // An assisted lift's number is the help, never a load to double or halve
+    const assisted = startEdit({ sets: [set('assisted-pullup', 1, { weight: 50 })] });
+    expect(liftChangeFactor(liftOf(assisted, 'assisted-pullup'), 'db-bench')).toBeNull();
+    const db2 = startEdit({ sets: [set('db-bench', 1, { weight: 40 })] });
+    expect(liftChangeFactor(liftOf(db2, 'db-bench'), 'assisted-pullup')).toBeNull();
+  });
+
+  it('an added lift takes the new id on its sets and in its group; it stays an added lift', () => {
+    let e = startEdit({ sets: [...SETS, set('db-bench', 0)], supersets: [{ exerciseIds: [B, 'db-bench'] }] });
+    const added = liftOf(e, 'db-bench');
+    // Never a plan slot id
+    expect(canChangeLift(e, added, 'chest-press')).toBe(false);
+    e = changeEditLift(e, added, 'barbell-bench-press');
+    expect(e.sets.at(-1)).toMatchObject({ exerciseId: 'barbell-bench-press', swapId: null });
+    expect(e.groups).toEqual([{ exerciseIds: [B, 'barbell-bench-press'] }]);
+    expect(editChanged(e)).toBe(true);
+  });
+
+  it('Add a lift: a catalogue lift not in the session, one done working set; it can join a group of 2 or make one', () => {
+    useAppConfig.setState({ supersets: true });
+    let e = startEdit(local());
+    expect(canAddLiftId(e, A)).toBe(false);
+    expect(canAddLiftId(e, 'not-a-lift')).toBe(false);
+    expect(canAddLiftId(e, 'chest-dip')).toBe(true);
+    // Only lifts with a done working set can be grouped with
+    expect(groupWithOptions(e, editLifts(e)).map((l) => l.exerciseId)).toEqual([A, B]);
+    e = addEditLift(e, 'chest-dip', 'lb', B);
+    expect(e.sets.at(-1)).toMatchObject({ exerciseId: 'chest-dip', swapId: null, setIndex: 0, warmup: false, done: true, weight: 0, unit: 'lb' });
+    expect(e.groups).toEqual([{ exerciseIds: [B, 'chest-dip'] }]);
+    // A group of 3 has no room
+    e = addEditLift(e, 'bench-dip', 'lb', 'chest-dip');
+    expect(e.groups).toEqual([{ exerciseIds: [B, 'chest-dip', 'bench-dip'] }]);
+    expect(groupWithOptions(e, editLifts(e)).map((l) => l.exerciseId)).toEqual([A]);
+    const out = editedSets(e, local().sets, ENDED);
+    expect(out.slice(-2)).toEqual([
+      { exerciseId: 'chest-dip', setIndex: 0, warmup: false, weight: 0, unit: 'lb', reps: expect.any(Number), done: true, doneAt: ENDED, hr: null },
+      { exerciseId: 'bench-dip', setIndex: 0, warmup: false, weight: 0, unit: 'lb', reps: expect.any(Number), done: true, doneAt: ENDED, hr: null },
+    ]);
+    expect(WorkoutSessionInput.shape.sets.safeParse(out).success).toBe(true);
+  });
+
+  it('a server without supersets offers no group to join: the choice would be dropped on Save', () => {
+    useAppConfig.setState({ supersets: false });
+    expect(groupWithOptions(startEdit(local()), editLifts(startEdit(local())))).toEqual([]);
+  });
+
+  it('Save sends the groups only when they changed and the server keeps them, pruned to done lifts', async () => {
+    useAppConfig.setState({ supersets: true });
+    await saveSessionEdit(db, S1, addEditLift(startEdit(local()), 'chest-dip', 'lb', B));
+    const p = listOps(db)[0].payload as { sets: WorkoutSet[]; supersets?: unknown };
+    expect(p.supersets).toEqual([{ exerciseIds: [B, 'chest-dip'] }]);
+    expect(local().supersets).toEqual([{ exerciseIds: [B, 'chest-dip'] }]);
+    db.delete(outbox).run();
+    // A change that leaves the groups alone sends none
+    await saveSessionEdit(db, S1, changeEditLift(startEdit(local()), editLifts(startEdit(local()))[0], 'barbell-back-squat'));
+    expect(Object.keys(listOps(db)[0].payload as object)).toEqual(['sets']);
   });
 });
 

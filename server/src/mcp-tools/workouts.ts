@@ -5,7 +5,7 @@ import { activePlanOf, planPositionOf } from './plans';
 import { kgToLb, lbToKg } from '../shared/units';
 
 const convertWeight = (weight: number, from: WeightUnit, to: WeightUnit): number => (from === to ? weight : to === 'lb' ? kgToLb(weight) : lbToKg(weight));
-import { ActivityEnrichment, ActivityType, CardioBlock, DistanceSource, ROUTINE_NAME_MAX, SESSION_SUPERSETS_MAX, SET_EFFORTS, SET_TAGS, SessionEffort, WorkoutSet, pruneSupersets, supersetGroupOf } from '../shared/schemas';
+import { ActivityEnrichment, ActivityType, CARDIO_SPEED_UNITS, CardioBlock, DistanceSource, ROUTINE_NAME_MAX, SESSION_SUPERSETS_MAX, SET_EFFORTS, SET_TAGS, SessionEffort, WorkoutSet, pruneSupersets, supersetGroupOf } from '../shared/schemas';
 import { LocalDateArg, NO_DIAGNOSIS, READ_SCOPE, TEXT_NOTE, daysBetween, granted, isExerciseSlug, userPrefs, userText, type Ctx } from './common';
 
 const SESSION = 'api::workout-session.workout-session';
@@ -175,7 +175,7 @@ export const SessionSummary = z.object({
   sequenceNo: z.number(),
   planWeek: z.number(),
   exercises: z.array(ExerciseSummary),
-  cardio: z.array(z.object({ kind: z.string(), minutes: z.number(), inclinePct: z.number().nullable(), speed: z.number().nullable(), enrichment: EnrichmentSummary })),
+  cardio: z.array(z.object({ kind: z.string(), minutes: z.number(), inclinePct: z.number().nullable(), speed: z.number().nullable(), speedUnit: z.enum(CARDIO_SPEED_UNITS).nullable().describe('The unit speed is in; null when unknown.'), enrichment: EnrichmentSummary })),
   /** The user's 0–10 "how hard overall?" rating (session-effort.md); null when not rated. */
   effort: z.number().nullable(),
   userNote: z.string().nullable(),
@@ -219,7 +219,7 @@ export function sessionSummary(row: Record<string, unknown>, sources: ReadonlyMa
     sequenceNo: Number(row.sequenceNo),
     planWeek: Number(row.planWeek),
     exercises: [...byExercise].map(([id, sets]) => exerciseSummary(id, sets, groups)),
-    cardio: cardio.map((c) => ({ kind: c.kind, minutes: c.minutes, inclinePct: c.inclinePct ?? null, speed: c.speed ?? null, enrichment: enrichmentOf(c.enrichment) })),
+    cardio: cardio.map((c) => ({ kind: c.kind, minutes: c.minutes, inclinePct: c.inclinePct ?? null, speed: c.speed ?? null, speedUnit: c.speedUnit ?? null, enrichment: enrichmentOf(c.enrichment) })),
     effort: effortOf(row.effort),
     userNote: userText(row.notes),
     enrichment: enrichmentOf(row.enrichment),

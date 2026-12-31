@@ -4,7 +4,7 @@
  * code or hash, and the app parses only the fields it shows: nothing else can reach the screen.
  */
 import { z } from 'zod';
-import { PushupRungSchema } from '@nokaru/shared';
+import { isPlanLift, PushupRungSchema } from '@nokaru/shared';
 
 import { ApiError, apiFetch } from '@/api/client';
 
@@ -204,6 +204,21 @@ const ChangeSchema = z.object({
    */
   pastSet: z
     .object({ action: z.enum(['add', 'update', 'remove']), exerciseId: z.string().min(1).max(64), setIndex: z.number().int().min(0).max(59), warmup: z.boolean() })
+    .nullable()
+    .optional()
+    .catch(null),
+  /**
+   * Past-lift items only (mcp-past-sets.md §7c): a lift changed or added on a past session. Lift ids
+   * only, never a number; each is re-checked here as a Nokaru lift (isPlanLift) and reads as null
+   * when it isn't (stored ids are user text). `pastSet` is null on these rows; an older app shows
+   * them as a past-workout change. A malformed value reads as null.
+   */
+  pastLift: z
+    .object({
+      action: z.enum(['change', 'add']),
+      from: z.string().max(64).nullable().transform((v) => (v != null && isPlanLift(v) ? v : null)),
+      to: z.string().max(64).nullable().transform((v) => (v != null && isPlanLift(v) ? v : null)),
+    })
     .nullable()
     .optional()
     .catch(null),

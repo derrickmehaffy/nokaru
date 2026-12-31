@@ -57,16 +57,37 @@ export interface LiftPickerSheetProps {
 
 const areaKey = (a: BodyArea | 'all') => `picker.area.${a}` as CopyKey;
 const familyName = (f: string) => FAMILY_LABELS[f as EquipmentFamily] ?? f;
-const inSentence = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+// An acronym keeps its case ("EZ curl bar", not "eZ curl bar")
+export const inSentence = (s: string) => (/^[A-Z]{2}/.test(s) ? s : s.charAt(0).toLowerCase() + s.slice(1));
 
 /** "barbell" / "barbell, rack": the families a lift needs, in words (a list for two or more: PM on #773). */
 export function equipmentWords(families: readonly string[]): string {
   return families.map((f) => inSentence(familyName(f))).join(', ');
 }
 
-/** "Add it?" for one family, "Add them?" for more (PM on #773): separate keys, never string surgery. */
+/** Families named without "a" or "an": plural, or "Other equipment" for a family this app doesn't know. */
+const NO_ARTICLE = new Set(['dumbbells', 'bands', 'kettlebells']);
+
+/**
+ * "a leg curl machine" / "a barbell and a squat or power rack": the families a lift needs, in a sentence
+ * ("Lying leg curl needs a leg curl machine.", QA 2 on #1198: one family read without an article).
+ */
+export function equipmentPhrase(families: readonly string[]): string {
+  const words = families.map((f) => {
+    const w = inSentence(familyName(f));
+    if (NO_ARTICLE.has(f) || !Object.hasOwn(FAMILY_LABELS, f)) return w;
+    return `${/^[aeiou]/i.test(w) ? 'an' : 'a'} ${w}`;
+  });
+  return words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}` : (words[0] ?? '');
+}
+
+/**
+ * "Add it?" for one family, "Add them?" for more (PM on #773): separate keys, never string surgery.
+ * One family reads in a sentence, with "a" ("doesn't have a barbell", QA 2 on #1206); more are a list.
+ */
 export function addEquipAsk(gym: string, families: readonly string[]): string {
-  return fmt(families.length > 1 ? 'picker.addEquip.ask.many' : 'picker.addEquip.ask', { gym, equipment: equipmentWords(families) });
+  const many = families.length > 1;
+  return fmt(many ? 'picker.addEquip.ask.many' : 'picker.addEquip.ask', { gym, equipment: many ? equipmentWords(families) : equipmentPhrase(families) });
 }
 
 export function LiftPickerSheet({ equipment, hide, gymName, onClose, onPick, returnFocusRef, planning }: LiftPickerSheetProps) {
