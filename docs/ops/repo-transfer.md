@@ -122,7 +122,7 @@ GitHub's rules for a transfer ([docs](https://docs.github.com/en/repositories/cr
     gh api -X PATCH repos/nokaru-app/nokaru -F allow_auto_merge=true
     ```
     - **Merge PRs by hand:** #304 (qa-gate) and any other `.github/` PR are merged by hand ([qa-gate.md](qa-gate.md)).
-    - **Make `qa-gate` required** only after its `merge_group` follow-up lands ([merge-queue.md](merge-queue.md#follow-up-for-qa-gate-with-the-queue)).
+    - **`qa-gate` is in the ruleset's required checks**, because its workflow now runs on `merge_group` ([merge-queue.md](merge-queue.md#qa-gate-in-the-queue)). Work through [the first-entry checks](merge-queue.md#check-on-the-first-queue-entry-githubs-docs-dont-say) on the test PR.
 15. **[PM] Update every `derrickmehaffy/nokaru` reference**, in one PR after the move. Redirects keep old links working, but the new name should be canonical. As of 2026-12-01:
 
     | File | What |
