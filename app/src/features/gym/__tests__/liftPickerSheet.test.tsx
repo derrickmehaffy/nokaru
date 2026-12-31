@@ -13,7 +13,7 @@ import { ThemeProvider } from '@/theme/ThemeProvider';
 import { SheetRoot } from '@/ui/AdaptiveSheet';
 import { copy, fmt } from '../copy';
 import { liftInfo } from '../library';
-import { addEquipAsk, equipmentPhrase, equipmentWords, LiftPickerSheet } from '../LiftPickerSheet';
+import { addEquipAsk, equipmentPhrase, equipmentWords, inSentence, LiftPickerSheet } from '../LiftPickerSheet';
 
 const mockDims = { value: { width: 360, height: 840, scale: 2, fontScale: 1 } };
 jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
@@ -207,7 +207,10 @@ describe('the safeties gate (Security and the PM on #773)', () => {
 
 describe('the equipment ask (PM on #773)', () => {
   it('one family: the deck’s sentence and "Add it?"; two: a list and "Add them?", from their own key', () => {
-    expect(addEquipAsk('Northside', ['barbell'])).toBe(fmt('picker.addEquip.ask', { gym: 'Northside', equipment: equipmentWords(['barbell']) }));
+    expect(addEquipAsk('Northside', ['barbell'])).toBe(fmt('picker.addEquip.ask', { gym: 'Northside', equipment: equipmentPhrase(['barbell']) }));
+    // QA 2 on #1206: one family reads with its article
+    expect(addEquipAsk('Northside', ['barbell'])).toBe("Northside doesn't have a barbell in its list. Add it?");
+    expect(addEquipAsk('Northside', ['ez-bar'])).toBe("Northside doesn't have an EZ curl bar in its list. Add it?");
     expect(addEquipAsk('Northside', ['barbell'])).toMatch(/Add it\?$/);
     const two = addEquipAsk('Northside', ['barbell', 'rack']);
     expect(two).toBe(fmt('picker.addEquip.ask.many', { gym: 'Northside', equipment: equipmentWords(['barbell', 'rack']) }));
@@ -227,6 +230,9 @@ describe('the equipment ask (PM on #773)', () => {
     expect(equipmentPhrase(['barbell', 'rack'])).toBe('a barbell and a squat or power rack');
     expect(equipmentPhrase(['dumbbells', 'bench', 'cable'])).toBe('dumbbells, a weight bench and a cable station');
     expect(equipmentPhrase([])).toBe('');
+    // QA 2 on #1206: the swap sheet's confirm shares this, so "EZ" stays as it is
+    expect(inSentence('EZ curl bar')).toBe('EZ curl bar');
+    expect(inSentence('Leg press machine')).toBe('leg press machine');
   });
 });
 

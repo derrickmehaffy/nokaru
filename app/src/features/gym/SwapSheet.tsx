@@ -34,6 +34,7 @@ import { hasDoneSet, type GymDraft } from './draft';
 import { liftName, type LiftInfo, type SlotId } from './library';
 import { safetiesGated } from './liftPicker';
 import { catalogueSwapsFor, familiesToAsk, restOptions, swapOptions } from './swap';
+import { inSentence } from './LiftPickerSheet';
 import { liftBasisText } from './weightBasis';
 import { GYM_TARGET, GymButton } from './ui';
 
@@ -64,8 +65,6 @@ export interface SwapSheetProps {
   plates?: GymPlates | null;
 }
 
-/** "Leg press machine" in the middle of a sentence: "Remove leg press machine from …". */
-const inSentence = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
 export function SwapSheet({ slot, draft, gymName, onClose, onPick, equipment, onPickCatalogue, onRemove, onAddGym, onSkip, onLater, returnFocusRef, plates = null }: SwapSheetProps) {
   // "Needs: dumbbells + bench · per dumbbell": what each option's weight means too (1.9.1); a barbell
