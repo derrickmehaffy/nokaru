@@ -153,7 +153,7 @@ import { dayExercises, planHintOpts, planRestSeconds } from './planDraft';
 import { groupOf, groupRestSec, groupStep, liftRestSec, pairPartner, pairWithNext, unpair } from './supersets';
 import { finishOn, notHere, pickBusy, skipForSession, swapTo, swapToCatalogue } from './swap';
 import { SwapSheet, type SwapReason } from './SwapSheet';
-import { equipmentWords, LiftPickerSheet } from './LiftPickerSheet';
+import { equipmentPhrase, LiftPickerSheet } from './LiftPickerSheet';
 import { gateEquipment, missingReason, safetiesGated, withEquipmentFor, withNotSetUpEquipment, withRackSafeties } from './liftPicker';
 import { answerRackAsk, rackAskOffers } from './repeatRack';
 import { keepLift, keptRowFor, restoreKept, stopKeeping, TooManyKeptLifts, type KeptLiftRow } from './keptLifts';
@@ -995,7 +995,7 @@ function GymDay({
   const whyMissingText = (id: string, name: string): string | undefined => {
     const why = missingReason(gateEquip, id);
     if (!why) return undefined;
-    return why.kind === 'safeties' ? fmt('lift.why.safeties', { lift: name }) : fmt('lift.why.missing', { lift: name, equipment: equipmentWords(why.families) });
+    return why.kind === 'safeties' ? fmt('lift.why.safeties', { lift: name }) : fmt('lift.why.missing', { lift: name, equipment: equipmentPhrase(why.families) });
   };
   const pickerGyms = useMemo(() => (pickerOpen ? listGyms(db) : []), [db, pickerOpen]);
   // Plate math (1.5): only when the server stores plates (app-config `gymPlates`) and the gym has them.

@@ -13,7 +13,7 @@ import { ThemeProvider } from '@/theme/ThemeProvider';
 import { SheetRoot } from '@/ui/AdaptiveSheet';
 import { copy, fmt } from '../copy';
 import { liftInfo } from '../library';
-import { addEquipAsk, equipmentWords, LiftPickerSheet } from '../LiftPickerSheet';
+import { addEquipAsk, equipmentPhrase, equipmentWords, LiftPickerSheet } from '../LiftPickerSheet';
 
 const mockDims = { value: { width: 360, height: 840, scale: 2, fontScale: 1 } };
 jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
@@ -216,6 +216,17 @@ describe('the equipment ask (PM on #773)', () => {
     expect(two).toMatch(/Add them\?$/);
     // Never a word about safeties: that's its own question
     expect(two.toLowerCase()).not.toContain('safet');
+  });
+
+  // QA 2 on #1198: "needs leg curl machine." read without an article
+  it('equipmentPhrase: "a" or "an" before each family, none for plurals, "and" before the last', () => {
+    expect(equipmentPhrase(['leg-curl'])).toBe('a leg curl machine');
+    expect(equipmentPhrase(['assisted-pullup'])).toBe('an assisted pull-up / dip machine');
+    expect(equipmentPhrase(['ez-bar'])).toBe('an EZ curl bar');
+    expect(equipmentPhrase(['dumbbells'])).toBe('dumbbells');
+    expect(equipmentPhrase(['barbell', 'rack'])).toBe('a barbell and a squat or power rack');
+    expect(equipmentPhrase(['dumbbells', 'bench', 'cable'])).toBe('dumbbells, a weight bench and a cable station');
+    expect(equipmentPhrase([])).toBe('');
   });
 });
 
