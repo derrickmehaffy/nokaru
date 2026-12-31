@@ -304,3 +304,28 @@ export function nearestLast(at: Record<string, LastWeightAt>): Record<string, La
   }
   return out;
 }
+
+/**
+ * The speed of the latest treadmill warm-up or finisher with one recorded (owner feedback
+ * 2026-12-30: the walk's speed prefills from the last one, so nothing is typed mid-walk). The
+ * newest of the last 30 live sessions, as the treadmill showed it; null when none has a speed.
+ * Sessions from before this never recorded one, so they're simply skipped.
+ */
+export function lastCardioSpeed(db: Db): number | null {
+  const rows = db
+    .select({ cardio: workoutSessions.cardio })
+    .from(workoutSessions)
+    .where(isNull(workoutSessions.deletedAt))
+    .orderBy(desc(workoutSessions.startedAt))
+    .limit(30)
+    .all();
+  for (const r of rows) {
+    const blocks = Array.isArray(r.cardio) ? r.cardio : [];
+    // The finisher is the later walk of the two
+    for (const kind of ['finisher', 'warmup'] as const) {
+      const b = blocks.find((c) => c && c.kind === kind && typeof c.speed === 'number' && Number.isFinite(c.speed));
+      if (b) return b.speed!;
+    }
+  }
+  return null;
+}

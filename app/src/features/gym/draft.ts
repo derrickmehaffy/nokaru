@@ -316,6 +316,12 @@ export interface CardioTimer {
   startedAt: number | null;
   /** Minutes credited once marked done; null while not done. */
   doneMinutes: number | null;
+  /**
+   * A treadmill walk's speed as the treadmill shows it (mph or km/h, 0–25; owner feedback
+   * 2026-12-30): prefilled from the last walk, changed on the card, saved with the block. Absent:
+   * none known. Incline is never asked for: it changes as you go, so it's left out (none recorded).
+   */
+  speed?: number;
 }
 
 export interface RestState {
@@ -842,7 +848,12 @@ export function restNextLabel(d: GymDraft, rest: RestState): string {
 
 /** A warm-up or finisher marked done with `minutes`: the timer stops, its start (if it ran) is kept. */
 export function cardioDone(timer: CardioTimer, minutes: number): CardioTimer {
-  return { endAt: null, startedAt: timer.startedAt, doneMinutes: minutes };
+  return { endAt: null, startedAt: timer.startedAt, doneMinutes: minutes, ...(timer.speed !== undefined ? { speed: timer.speed } : {}) };
+}
+
+/** A treadmill speed as stored: one decimal, 0–25 (gym.md CardioBlock `speed`); anything else is none. */
+export function cleanSpeed(v: unknown): number | undefined {
+  return typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 25 ? Math.round(v * 10) / 10 : undefined;
 }
 
 /** A running countdown's credit when stopped at `now` (the timer's own Stop): its whole minutes so far. */
@@ -1823,9 +1834,12 @@ export function toSessionInput(
   for (const kind of ['warmup', 'finisher'] as const) {
     const t = draft[kind];
     if (t.doneMinutes === null) continue;
+    const speed = cleanSpeed(t.speed);
     cardio.push({
       kind,
       minutes: Math.min(90, t.doneMinutes),
+      // A treadmill walk's speed when known (incline is left out: it changes as you go)
+      ...(speed !== undefined ? { speed } : {}),
       // Only when its timer ran: a block ticked without it has no known start.
       ...(Number.isFinite(t.startedAt) ? { startedAt: isoWithOffset(t.startedAt!) } : {}),
     });
@@ -1869,6 +1883,13 @@ type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isTimer = (v: unknown): v is CardioTimer =>
   isObj(v) && ['endAt', 'startedAt', 'doneMinutes'].every((k) => v[k] === null || typeof v[k] === 'number');
+/** A stored timer with its speed kept only when it is a usable one. */
+const timerOf = (v: unknown): CardioTimer => {
+  if (!isTimer(v)) return idleTimer();
+  const { speed, ...rest } = v;
+  const s = cleanSpeed(speed);
+  return s !== undefined ? { ...rest, speed: s } : rest;
+};
 const isRest = (v: unknown): v is RestState =>
   isObj(v) && typeof v.endAt === 'number' && typeof v.durationMs === 'number' && typeof v.nextLabel === 'string';
 const isSets = (v: unknown): v is DraftSet[] => Array.isArray(v) && v.every((s) => isObj(s) && typeof s.setIndex === 'number');
@@ -2108,8 +2129,8 @@ export function upgradeDraft(raw: unknown): GymDraft | null {
       ...(groups.length > 0 ? { groups } : {}),
       ...(Array.isArray(raw.tierNoted) ? { tierNoted: raw.tierNoted.filter((x): x is string => typeof x === 'string').slice(0, MAX_ADDED_LIFTS * 4) } : {}),
       order: isOrder(raw.order, keys) ? raw.order : undefined,
-      warmup: isTimer(raw.warmup) ? raw.warmup : idleTimer(),
-      finisher: isTimer(raw.finisher) ? raw.finisher : idleTimer(),
+      warmup: timerOf(raw.warmup),
+      finisher: timerOf(raw.finisher),
       rest: isRest(raw.rest) ? raw.rest : null,
       holdIncrease: raw.holdIncrease === true ? true : undefined,
       hurtHold: parseHurtHold(raw.hurtHold),
@@ -2145,8 +2166,8 @@ export function upgradeDraft(raw: unknown): GymDraft | null {
     equipment: clone(PRESETS[NO_GYM_EQUIPMENT]),
     busy: [],
     exercises,
-    warmup: isTimer(raw.warmup) ? raw.warmup : idleTimer(),
-    finisher: isTimer(raw.finisher) ? raw.finisher : idleTimer(),
+    warmup: timerOf(raw.warmup),
+    finisher: timerOf(raw.finisher),
     rest: isRest(raw.rest) ? raw.rest : null,
   };
 }

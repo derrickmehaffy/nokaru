@@ -56,10 +56,10 @@ import { useAppConfig } from '@/features/appConfig/appConfig';
 import { useGymPickerReturn } from '@/state/gymPickerReturn';
 import { RecoveryInfoSheet, useRecoveryHint } from '@/features/health/recovery/hint';
 import { cardioFor, cardioLine, cardioRow, warmupSetsLine } from './cardio';
-import { spokenText } from '@/units/display';
+import { spokenText, useUnitPrefs } from '@/units/display';
 import { EXTRA_MINUTES } from './extra';
 import { copy, fmt, liftWord, plural, withWarmups } from './copy';
-import { lastWeights, nearestLast, nextSequenceNo, saveSession, useSessionsVersion, type LastWeight, type LastWeightAt } from './data';
+import { lastCardioSpeed, lastWeights, nearestLast, nextSequenceNo, saveSession, useSessionsVersion, type LastWeight, type LastWeightAt } from './data';
 import {
   activeSlot,
   changeGym,
@@ -230,6 +230,9 @@ const cardTopUntil = (): number => Date.now() + CARD_TOP_WAIT_MS;
 const MAX_WAIT_MS = 30_000;
 
 /** The app is in the foreground (an unknown state counts as foreground, as live voice reads it). */
+/** A treadmill walk's first speed when none is known yet: the first − or + sets it (then 0.1 steps). */
+const WALK_DEFAULT_MPH = 3.0;
+const WALK_DEFAULT_KMH = 5.0;
 const inForeground = (s: string | null | undefined = AppState.currentState): boolean => s !== 'background' && s !== 'inactive';
 
 /**
@@ -1402,20 +1405,36 @@ function GymDay({
   }, [draft.rest, wide, revealPending]);
 
   // --- cardio cards --------------------------------------------------------
+  // A treadmill walk's speed (owner feedback 2026-12-30): the last walk's, kept on the block when it
+  // starts or is marked done, so nothing is typed mid-walk; the card's − / + change it
+  const lastSpeed = useMemo(() => lastCardioSpeed(db), [db]);
+  const { units } = useUnitPrefs();
+  const speedUnit: 'mph' | 'km/h' = units === 'metric' ? 'km/h' : 'mph';
+  const onTreadmill = (kind: 'warmup' | 'finisher') => cardio[kind].equipment === 'treadmill';
+  const withSpeed = (kind: 'warmup' | 'finisher', t: CardioTimer): CardioTimer =>
+    onTreadmill(kind) && t.speed === undefined && lastSpeed !== null ? { ...t, speed: lastSpeed } : t;
+  const stepSpeed = (kind: 'warmup' | 'finisher', dir: 1 | -1) =>
+    update((d) => {
+      const base = d[kind].speed ?? lastSpeed ?? (speedUnit === 'km/h' ? WALK_DEFAULT_KMH : WALK_DEFAULT_MPH);
+      const speed = d[kind].speed === undefined && lastSpeed === null ? base : Math.round(Math.min(25, Math.max(0, base + dir * 0.1)) * 10) / 10;
+      return { ...d, [kind]: { ...d[kind], speed } };
+    });
   const startCardio = (kind: 'warmup' | 'finisher') => {
     const n = Date.now();
     update((d) => ({
       ...d,
-      [kind]: { endAt: n + PLANNED_MINUTES[kind] * 60_000, startedAt: n, doneMinutes: null },
+      [kind]: withSpeed(kind, { endAt: n + PLANNED_MINUTES[kind] * 60_000, startedAt: n, doneMinutes: null, ...(d[kind].speed !== undefined ? { speed: d[kind].speed } : {}) }),
     }));
   };
   const stopCardio = (kind: 'warmup' | 'finisher') => {
     const timer = draftRef.current[kind];
     const elapsedMin = timer.startedAt ? Math.round((Date.now() - timer.startedAt) / 60_000) : 0;
-    update((d) => ({ ...d, [kind]: cardioDone(d[kind], elapsedMin) }));
+    update((d) => ({ ...d, [kind]: withSpeed(kind, cardioDone(d[kind], elapsedMin)) }));
   };
   const markCardioDone = (kind: 'warmup' | 'finisher') =>
-    update((d) => ({ ...d, [kind]: cardioDone(d[kind], PLANNED_MINUTES[kind]) }));
+    update((d) => ({ ...d, [kind]: withSpeed(kind, cardioDone(d[kind], PLANNED_MINUTES[kind])) }));
+  const speedFor = (kind: 'warmup' | 'finisher') =>
+    onTreadmill(kind) ? { value: draft[kind].speed ?? lastSpeed, unit: speedUnit, onStep: (dir: 1 | -1) => stepSpeed(kind, dir) } : undefined;
 
   // --- finish --------------------------------------------------------------
   const doSave = () => {
@@ -1892,6 +1911,7 @@ function GymDay({
       onStart={() => startCardio('warmup')}
       onStop={() => stopCardio('warmup')}
       onDone={() => markCardioDone('warmup')}
+      speed={speedFor('warmup')}
     />
   );
   const finisherRow = (
@@ -1906,6 +1926,7 @@ function GymDay({
       onStart={() => startCardio('finisher')}
       onStop={() => stopCardio('finisher')}
       onDone={() => markCardioDone('finisher')}
+      speed={speedFor('finisher')}
     />
   );
   // The optional core and stretch extra, collapsed under the finisher: a way into its own screen,
@@ -3562,8 +3583,11 @@ function CardioRow({
   onStop,
   onDone,
   stacked = false,
+  speed,
 }: {
   testID: string;
+  /** A treadmill walk's speed (none known: null) and its − / +; absent on any other machine. */
+  speed?: { value: number | null; unit: 'mph' | 'km/h'; onStep: (dir: 1 | -1) => void };
   /** This gym's machine for the block (shared selectCardio): its "What it looks like ↗" link. */
   machine: string | null;
   text: string;
@@ -3643,6 +3667,20 @@ function CardioRow({
           <GymButton testID={`${testID}-done`} iconOnly icon="check" label={copy['cardio.markDone']} onPress={onDone} />
         )}
       </View>
+      {/* A treadmill walk: its speed, prefilled and never required; incline is never asked for */}
+      {speed ? (
+        <View testID={`${testID}-speed`} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingRight: 12, paddingBottom: 4 }}>
+          <Text
+            testID={`${testID}-speed-value`}
+            accessibilityLiveRegion="polite"
+            style={[label, { color: t.text, flexGrow: 1, flexShrink: 1 }]}
+          >
+            {speed.value === null ? copy['cardio.speed.none'] : fmt('cardio.speed', { speed: speed.value.toFixed(1), unit: speed.unit })}
+          </Text>
+          <GymButton testID={`${testID}-speed-down`} label="−" accessibilityLabel={copy['cardio.speed.less']} onPress={() => speed.onStep(-1)} compact />
+          <GymButton testID={`${testID}-speed-up`} label="+" accessibilityLabel={copy['cardio.speed.more']} onPress={() => speed.onStep(1)} compact />
+        </View>
+      ) : null}
       {/* Music buttons (Settings › Gym), when on: while it runs, under the countdown and Stop. */}
       {running ? <MusicRow testID={`${testID}-music`} style={{ paddingRight: 12, paddingBottom: 4 }} /> : null}
       {open ? (
