@@ -372,9 +372,18 @@ describe('build-qa.sh Gradle JVM limits', () => {
   });
 
   it('refuses anything but a size, so no other JVM flag gets into jvmargs', () => {
-    for (const value of ['1g -XX:+UseSerialGC', '0m', '2.5g', '1024', 'g', '-1g', '1g;id']) {
-      expect([value, run({ QA_BUILD_METASPACE: value })]).toEqual([value, `build-qa: QA_BUILD_METASPACE '${value}' isn't a size like 1024m or 1g`]);
-      expect([value, run({ QA_BUILD_HEAP: value })]).toEqual([value, `build-qa: QA_BUILD_HEAP '${value}' isn't a size like 2048m or 2g`]);
+    // Values ending in m or g with text inside reach each branch's digit check; under the infinity
+    // cap no cap arithmetic runs, so only that check can refuse them.
+    const values = ['1g -XX:+UseSerialGC', '0m', '08g', '2.5g', '1024', 'g', '-1g', '1g;id',
+      '512m -XX:+UseSerialGC -Xss1m', '1 -X*1g', '1m\n-XX:+UseSerialGC -Xss1m', '2$(id)m'];
+    for (const cap of [undefined, 'infinity']) {
+      const memoryMax = cap ? { QA_BUILD_MEMORY_MAX: cap } : {};
+      for (const value of values) {
+        expect([cap, value, run({ ...memoryMax, QA_BUILD_METASPACE: value })]).toEqual([cap, value, `build-qa: QA_BUILD_METASPACE '${value.split('\n')[0]}`
+          + (value.includes('\n') ? '' : "' isn't a size like 1024m or 1g")]);
+        expect([cap, value, run({ ...memoryMax, QA_BUILD_HEAP: value })]).toEqual([cap, value, `build-qa: QA_BUILD_HEAP '${value.split('\n')[0]}`
+          + (value.includes('\n') ? '' : "' isn't a size like 2048m or 2g")]);
+      }
     }
   });
 
@@ -385,5 +394,11 @@ describe('build-qa.sh Gradle JVM limits', () => {
     expect(run({ QA_BUILD_MEMORY_MAX: '3072M' })).toMatch(/fills the 3072M cap/);
     expect(run({ QA_BUILD_HEAP: '6g', QA_BUILD_METASPACE: '2g', QA_BUILD_MEMORY_MAX: '12G' })).toBe(CI_REFUSAL);
     expect(run({ QA_BUILD_HEAP: '20g', QA_BUILD_MEMORY_MAX: 'infinity' })).toBe(CI_REFUSAL);
+    // Every unit systemd takes for the cap: K, M, G, T and plain bytes (3072 MiB each, then 1T)
+    for (const capValue of ['3145728K', '3072M', '3G', '3221225472']) {
+      expect([capValue, run({ QA_BUILD_MEMORY_MAX: capValue })]).toEqual([capValue, `build-qa: QA_BUILD_HEAP (2048m) plus QA_BUILD_METASPACE (1g) fills the ${capValue} cap: nothing is left for Kotlin, Metro and CMake`]);
+    }
+    expect(run({ QA_BUILD_HEAP: '1000g', QA_BUILD_MEMORY_MAX: '1T' })).toBe(CI_REFUSAL);
+    expect(run({ QA_BUILD_HEAP: '1023g', QA_BUILD_MEMORY_MAX: '1T' })).toMatch(/fills the 1T cap/);
   });
 });
