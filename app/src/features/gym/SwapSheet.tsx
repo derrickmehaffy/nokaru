@@ -34,7 +34,7 @@ import { hasDoneSet, type GymDraft } from './draft';
 import { liftName, type LiftInfo, type SlotId } from './library';
 import { safetiesGated } from './liftPicker';
 import { catalogueSwapsFor, familiesToAsk, restOptions, swapOptions } from './swap';
-import { weightBasisOf, weightBasisText } from './weightBasis';
+import { liftBasisText } from './weightBasis';
 import { GYM_TARGET, GymButton } from './ui';
 
 export type SwapReason = 'busy' | 'missing';
@@ -68,9 +68,10 @@ export interface SwapSheetProps {
 const inSentence = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
 export function SwapSheet({ slot, draft, gymName, onClose, onPick, equipment, onPickCatalogue, onRemove, onAddGym, onSkip, onLater, returnFocusRef, plates = null }: SwapSheetProps) {
-  // "Needs: dumbbells + bench · per dumbbell": what each option's weight means too (1.9.1)
+  // "Needs: dumbbells + bench · per dumbbell": what each option's weight means too (1.9.1); a barbell
+  // lift's names its bar as the card does ("incl. 45 lb bar", QA 2 on #1193)
   const needsLine = (id: string, equipmentText: string) =>
-    [fmt('lift.swap.needs', { equipment: equipmentText }), weightBasisText(weightBasisOf(id, plates))].filter(Boolean).join(' · ');
+    [fmt('lift.swap.needs', { equipment: equipmentText }), liftBasisText(id, plates, draft.exercises[slot]?.unit ?? 'lb')].filter(Boolean).join(' · ');
   const { t } = useTheme();
   const [reason, setReason] = useState<SwapReason>('busy');
   const [kept, setKept] = useState(false);
