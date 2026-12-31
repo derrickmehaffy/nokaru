@@ -75,7 +75,7 @@ const NO_ARTICLE = new Set(['dumbbells', 'bands', 'kettlebells']);
 export function equipmentPhrase(families: readonly string[]): string {
   const words = families.map((f) => {
     const w = inSentence(familyName(f));
-    if (NO_ARTICLE.has(f) || !(f in FAMILY_LABELS)) return w;
+    if (NO_ARTICLE.has(f) || !Object.hasOwn(FAMILY_LABELS, f)) return w;
     return `${/^[aeiou]/i.test(w) ? 'an' : 'a'} ${w}`;
   });
   return words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}` : (words[0] ?? '');

@@ -153,7 +153,7 @@ describe('the card', () => {
     createGym(db, { name: 'Example gym', preset: 'hotel', equipment: PRESETS.hotel as EquipmentProfileValue, isDefault: true });
     await renderDay(jest.fn(), 'leg-press');
     expect(loadDraft()?.exercises['leg-press' as SlotId]?.exercise).not.toBe('leg-press');
-    expect(screen.getByTestId('why-missing-leg-press')).toHaveTextContent(`${liftName('leg-press')} needs a leg press machine.`);
+    expect(screen.getByTestId('why-missing-leg-press')).toHaveTextContent(new RegExp(`^${liftName('leg-press')} needs a leg press machine\\.`)); // then Gym setup's button
   });
 
   it('done as planned: no reason line', async () => {
