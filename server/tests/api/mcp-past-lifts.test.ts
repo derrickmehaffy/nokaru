@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { offWrite } from '../../src/lib/mcp-tool-areas';
 import { gymEditTools } from '../../src/mcp-tools/gym-edit';
 import { localDateOf } from '../../src/shared/dates';
+import { TYPES } from '../helpers/fixtures';
 import { callTool, errorOf, issueGrant, okOf, q, seedUser, shift, type McpUser } from '../helpers/mcp';
 import { getStrapi, request, setupStrapi, teardownStrapi } from '../helpers/strapi';
 import { as } from '../helpers/users';
@@ -390,5 +391,27 @@ describe('review cases (QA 3 and Security on #1197)', () => {
       expect(JSON.stringify(res.body)).toContain('changed_since');
       expect(await stored(s.id)).toEqual(mid);
     }
+  });
+
+  it('an Edit-sets PUT whose slots reconcile changes only slots leaves the row not undoable, and undo is 409 changed_since (Security on #1202)', async () => {
+    const u = await seedUser('Rio Reconcile');
+    const raw = (await issueGrant(u, { gym: 'write' })).raw;
+    // face-pull was done but has no slots entry yet, so the next Edit-sets PUT gives it one
+    // without changing any set.
+    const s = await session(u.id, { slots: planSlots() }, [...planSets(), set('face-pull', 0, 9.5, { reps: 13 })]);
+    okOf(await call('add_past_lift', { sessionId: s.documentId, exercise: 'chest-dip', sets: [{ reps: 6 }] }, raw));
+    expect((await list(u, s.documentId))[0].undoable).toBe(true);
+    const after = await stored(s.id);
+    const path = TYPES.find((t) => t.name === 'workout-session')!.path;
+    expect((await request().put(`${path}/${s.documentId}`).set(as(u.token)).send({ data: { sets: after.sets } })).status).toBe(200);
+    const mid = await stored(s.id);
+    expect(mid.sets).toEqual(after.sets);
+    expect(mid.slots).toEqual([...(after.slots as unknown[]), { exerciseId: 'face-pull', added: true, outcome: 'done', order: 4 }]);
+    const [row] = await list(u, s.documentId);
+    expect(row.undoable).toBe(false);
+    const res = await request().post(`/api/me/claude-changes/${row.id}/undo`).set(as(u.token));
+    expect(res.status).toBe(409);
+    expect(JSON.stringify(res.body)).toContain('changed_since');
+    expect(await stored(s.id)).toEqual(mid);
   });
 });
