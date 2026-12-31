@@ -624,6 +624,12 @@ export const EQUIPMENT_DATA = {
         {}
       ]
     ],
+    "assisted-dip": [
+      [
+        "assisted-pullup",
+        {}
+      ]
+    ],
     "band-chest-press": [
       [
         "bands",

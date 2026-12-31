@@ -349,6 +349,9 @@ export interface OwnedWriters {
   // mcp-plan-break.md §3
   planBreak?: BreakWriters['planBreak'];
   removePastSet?: PastSetWriters['removePastSet'];
+  /** mcp-past-sets.md §7: one exercise of a finished session made another lift, or a lift added. */
+  changePastLift?: PastSetWriters['changePastLift'];
+  addPastLift?: PastSetWriters['addPastLift'];
   /** The push-up ladder's surface (profile.md `pushupRung`): one profile field, nothing else. */
   setPushupRung?(input: { rung: string }): Promise<PushupRungAnswer>;
   /** #960: one recipe in or out of the favourites, or of "Not for me" (the profile's two lists). */

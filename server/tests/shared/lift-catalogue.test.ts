@@ -64,9 +64,9 @@ const NEW = { requirements: { 'test-hinge-lift': [['dumbbells', {}]] }, maps: { 
 const CORE = { requirements: { 'dead-bug': [] }, maps: { 'dead-bug': { primary: ['core'], secondary: [] } } };
 
 describe('the lift catalogue (generator)', () => {
-  it('today’s fixture: the 135-lift catalogue, with refs, derived loads and the barbell tier note', () => {
-    // 124 from #763, plus the plan tree's 11 (2026-12-17 additions, the table row left out)
-    expect(EXERCISE_LIBRARY.catalog).toHaveLength(135);
+  it('today’s fixture: the 136-lift catalogue, with refs, derived loads and the barbell tier note', () => {
+    // 124 from #763, the plan tree's 11 (2026-12-17 additions, the table row left out) and the assisted dip (2026-12-30)
+    expect(EXERCISE_LIBRARY.catalog).toHaveLength(136);
     expect(catalogEntry('leg-press')).toMatchObject({ id: 'leg-press', bodyArea: 'legs', load: 'external' });
     expect(isCatalogLift('leg-press')).toBe(true);
     expect(isCatalogLift('plank')).toBe(false); // timed holds stay out: a set has reps

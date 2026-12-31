@@ -589,6 +589,15 @@
         "front_shoulders"
       ]
     },
+    "assisted-dip": {
+      "primary": [
+        "chest",
+        "triceps"
+      ],
+      "secondary": [
+        "front_shoulders"
+      ]
+    },
     "band-chest-press": {
       "primary": [
         "chest"
