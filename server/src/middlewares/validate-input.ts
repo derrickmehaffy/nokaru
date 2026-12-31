@@ -264,7 +264,8 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
    * activity.md §2: the v1.4.0 gym-session fields a 1.3.0 app doesn't know. It replaces `sets` and
    * `cardio` whole, so a field it **omits** keeps the stored value, copied only from the caller's own
    * stored session; `null` clears it; with no stored match there is none.
-   * - `cardio[].enrichment` and `cardio[].startedAt`: the block at the same index with the same `kind`;
+   * - `cardio[].enrichment`, `cardio[].startedAt` and `cardio[].speedUnit`: the block at the same
+   *   index with the same `kind`;
    * - `sets[].doneAt` and `sets[].hr`: the set with the same `exerciseId` and `setIndex`, only while
    *   the sent set is still done (an un-tick by an old app drops them).
    */
@@ -294,7 +295,8 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
     };
     const blocks = Array.isArray(kept.cardio) ? (kept.cardio as Array<Record<string, unknown>>) : null;
     const sets = Array.isArray(kept.sets) ? (kept.sets as Array<Record<string, unknown>>) : null;
-    const needCardio = !!blocks?.some((b, i) => omits(raw.cardio, i, 'enrichment') || omits(raw.cardio, i, 'startedAt') || mayKeepTotal(b.enrichment));
+    const CARDIO_KEPT = ['enrichment', 'startedAt', 'speedUnit'];
+    const needCardio = !!blocks?.some((b, i) => CARDIO_KEPT.some((key) => omits(raw.cardio, i, key)) || mayKeepTotal(b.enrichment));
     const SET_KEPT = ['doneAt', 'hr'];
     // eased-sets.md §2 and #950: `eased`, `effort` and `tag` are kept whether or not the set is done
     // (the warm-up and not-done rules clear them after)
@@ -309,7 +311,7 @@ export default (config: { uid: string }, { strapi }: { strapi: Core.Strapi }) =>
         const before = stored[i];
         if (!before || before.kind !== block.kind) return block;
         const out = { ...block };
-        for (const key of ['enrichment', 'startedAt']) if (omits(raw.cardio, i, key) && before[key] != null) out[key] = before[key];
+        for (const key of CARDIO_KEPT) if (omits(raw.cardio, i, key) && before[key] != null) out[key] = before[key];
         if (!omits(raw.cardio, i, 'enrichment')) out.enrichment = keepTotalKcal(out.enrichment, before.enrichment);
         return out;
       });

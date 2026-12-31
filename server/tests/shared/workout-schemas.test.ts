@@ -104,8 +104,21 @@ describe('CardioBlock', () => {
     ['negative incline', { inclinePct: -1 }],
     ['speed over 25', { speed: 25.5 }],
     ['negative speed', { speed: -0.5 }],
+    ['an unknown speed unit', { speedUnit: 'kph' }],
+    ['a speed unit in other case', { speedUnit: 'MPH' }],
+    ['a speed unit that isn’t a string', { speedUnit: 1 }],
   ])('refuses %s', (_label, patch) => {
     expect(CardioBlock.safeParse({ kind: 'incline_walk', minutes: 20, ...patch }).success).toBe(false);
+  });
+
+  it('speedUnit (gym.md "CardioBlock"): mph and km/h are kept; null or absent means unknown', () => {
+    for (const speedUnit of ['mph', 'km/h'] as const) {
+      expect(CardioBlock.parse({ kind: 'incline_walk', minutes: 20, speed: 4.3, speedUnit }).speedUnit).toBe(speedUnit);
+    }
+    expect(CardioBlock.parse({ kind: 'warmup', minutes: 5, speed: 4.3, speedUnit: null }).speedUnit).toBeNull();
+    const older = CardioBlock.parse({ kind: 'warmup', minutes: 5, speed: 4.3 });
+    expect(older).not.toHaveProperty('speedUnit');
+    expect(WorkoutSessionInput.safeParse({ ...session, cardio: [{ kind: 'finisher', minutes: 7, speed: 6.1, speedUnit: 'km/h' }] }).success).toBe(true);
   });
 });
 
