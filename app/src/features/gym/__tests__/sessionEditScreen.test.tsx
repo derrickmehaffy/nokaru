@@ -360,11 +360,11 @@ it('with MAX_SETS sets in the session, no lift offers "Add a set"', async () => 
   const full = SLOTS.flatMap((slot) => Array.from({ length: MAX_SETS / SLOTS.length }, (_, i) => set(slot, i, { hr: null })));
   db.update(workoutSessions).set({ sets: full }).where(eq(workoutSessions.clientId, S1)).run();
   await openEdit();
-  expect(screen.queryAllByTestId(/^edit-add-/)).toHaveLength(0);
+  expect(screen.queryAllByTestId(/^edit-add-(?!lift)/)).toHaveLength(0);
   // One removed: Add a set is back for every lift
   await fireEvent.press(screen.queryByTestId('edit-more-o9') ?? screen.getByTestId('row-weight-edit-o9'));
   await fireEvent.press(screen.getByTestId('edit-remove-o9'));
-  expect(screen.queryAllByTestId(/^edit-add-/)).toHaveLength(SLOTS.length);
+  expect(screen.queryAllByTestId(/^edit-add-(?!lift)/)).toHaveLength(SLOTS.length);
 });
 
 describe('Android Back while editing is Cancel', () => {
@@ -475,5 +475,33 @@ describe('a save refused as stale (gym.md workout-sessions setsRev; the PM after
     expect(listOps(db)[0].payload).toMatchObject({ ifSetsRev: 3 });
     expect(screen.queryByTestId('stale-edit')).toBeNull();
     expect(staleEditOf(S1)).toBeNull();
+  });
+});
+
+describe('Change lift and Add a lift (mcp-past-sets.md §7)', () => {
+  it('Change lift makes a plan slot a swap on every set; Add a lift adds one done set; Save sends both', async () => {
+    await openEdit();
+    await fireEvent.press(screen.getByTestId(`edit-change-lift-${A}`));
+    await fireEvent.press(await screen.findByTestId('picker-lift-barbell-back-squat'));
+    // The lifts may count weight differently: keep the weights
+    const keep = screen.queryByTestId('edit-change-lift-keep');
+    if (keep) await fireEvent.press(keep);
+    await fireEvent.press(screen.getByTestId('edit-add-lift'));
+    await fireEvent.press(await screen.findByTestId('picker-lift-chest-dip'));
+    // Both lifts have a done working set, so it asks about a superset first
+    await fireEvent.press(await screen.findByTestId('edit-add-lift-alone'));
+    await fireEvent.press(screen.getByTestId('edit-save'));
+    await waitFor(() => expect(listOps(db)).toHaveLength(1));
+    const sent = sentSets();
+    expect(sent.filter((s) => s.exerciseId === A).every((s) => s.swapId === 'barbell-back-squat')).toBe(true);
+    expect(sent.at(-1)).toMatchObject({ exerciseId: 'chest-dip', setIndex: 0, done: true, warmup: false });
+    expect(sent.filter((s) => s.exerciseId === B)).toEqual(SETS.filter((s) => s.exerciseId === B));
+  });
+
+  it('a session over 30 days back has neither (as the connector)', async () => {
+    setClock(() => Date.parse('2027-01-10T10:00:00-08:00'));
+    await openEdit();
+    expect(screen.queryByTestId(`edit-change-lift-${A}`)).toBeNull();
+    expect(screen.queryByTestId('edit-add-lift')).toBeNull();
   });
 });

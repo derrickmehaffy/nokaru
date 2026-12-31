@@ -1,8 +1,11 @@
 /**
  * Fixing a saved gym session's sets (spec 2026-12-02-per-set-weight-and-edit-design.md §4): from the
- * session review, any finished session. v1 is sets only (PM): each set's weight, reps and done,
- * warm-up ⇄ working, adding a set to a lift and removing one. Never an exercise, the times, cardio,
- * or the plan fields (startedAt, endedAt, sequenceNo, planWeek, repeatOf, effort).
+ * session review, any finished session. Each set's weight, reps and done, warm-up ⇄ working, adding
+ * a set to a lift and removing one. From mcp-past-sets.md §7 (sessions in the last 30 days): changing
+ * a lift to another (a swap on a plan slot, a new id on an added lift) and adding a lift, optionally
+ * grouped as a superset. Never the times, cardio, or the plan fields (startedAt, endedAt, sequenceNo,
+ * planWeek, repeatOf, effort). A session's `slots` aren't on this phone, so they're never sent: the
+ * server keeps its own (an added lift added here has no `slots` entry, as before the lift library).
  *
  * The edit is held as changes against the sets it opened with, and applied on Save to the row as it
  * is then (a heart-rate read that landed meanwhile is kept). Save is one outbox `update` carrying
@@ -15,11 +18,11 @@
  *    `hr` outright, because the server keeps a per-set field a PUT leaves out: a set newly ticked
  *    done takes the session's endedAt as its doneAt; unticked, its doneAt, hr and reps are null.
  */
-import { exerciseLoad, MAX_SETS, SLOTS } from '@nokaru/shared';
+import { dumbbellBasis, exerciseLoad, isCatalogLift, isPlanLift, LIVE_MAX_ADDED, MAX_SETS, pruneSupersets, SESSION_SUPERSETS_MAX, SLOTS, type SessionSuperset } from '@nokaru/shared';
 
 import type { Db } from '@/data/db';
 import { enqueue } from '@/data/outbox';
-import { serverHasSetsPrecondition } from '@/features/appConfig/appConfig';
+import { serverHasSetsPrecondition, serverHasSupersets } from '@/features/appConfig/appConfig';
 import { notifySessionsChanged } from './data';
 import { exerciseInfo, liftName } from './library';
 import { MAX_WEIGHT } from './plan';
@@ -56,6 +59,13 @@ export interface SessionEdit {
    * not written since it kept revisions. Without the server's flag nothing is sent.
    */
   baseSetsRev?: number | null;
+  /**
+   * The session's superset groups (supersets.md §3, by the sets' exerciseIds) as the edit opened on
+   * them, and as they are now: "Change lift" renames an added lift in its group, "Add a lift" can
+   * join one. Saved only when they changed, and only to a server that announces `supersets`.
+   */
+  origGroups?: SessionSuperset[];
+  groups?: SessionSuperset[];
 }
 
 /** A lift in the edit: its sets in setIndex order (warm-ups and working sets as saved). */
@@ -74,7 +84,7 @@ const variantOf = (s: Pick<WorkoutSet, 'exerciseId' | 'swapId'>) => s.swapId ?? 
 const defaultRepsOf = (variant: string) => exerciseInfo(variant)?.repRange[0] ?? 10;
 
 /** The edit of a saved session's sets, nothing changed yet. */
-export function startEdit(row: Pick<WorkoutSessionRow, 'sets'> & Partial<Pick<WorkoutSessionRow, 'setsRev'>>): SessionEdit {
+export function startEdit(row: Pick<WorkoutSessionRow, 'sets'> & Partial<Pick<WorkoutSessionRow, 'setsRev' | 'supersets'>>): SessionEdit {
   const saved = row.sets ?? [];
   const orig: Record<string, WorkoutSet> = {};
   const sets = saved.map((s, i): EditSet => {
@@ -94,7 +104,8 @@ export function startEdit(row: Pick<WorkoutSessionRow, 'sets'> & Partial<Pick<Wo
       warmup: s.warmup,
     };
   });
-  return { sets, orig, removed: [], added: 0, baseSetsRev: row.setsRev ?? null };
+  const groups = (row.supersets ?? []).map((g) => ({ exerciseIds: [...g.exerciseIds] }));
+  return { sets, orig, removed: [], added: 0, baseSetsRev: row.setsRev ?? null, origGroups: groups, groups };
 }
 
 /** The lifts in program order (then any this app doesn't know), as the review lists them. */
@@ -180,9 +191,137 @@ export function addEditSet(edit: SessionEdit, exerciseId: string): SessionEdit {
   return { ...edit, added: edit.added + 1, sets: [...edit.sets.slice(0, at), made, ...edit.sets.slice(at)] };
 }
 
+// ── Change lift and Add a lift (mcp-past-sets.md §7, the app's side of change_past_lift / add_past_lift)
+
+/** How far back "Change lift" and "Add a lift" reach, as the connector's tools (§7: 30 days). */
+export const LIFT_EDIT_DAYS = 30;
+
+/** Whether a session (its localDate) is recent enough for Change lift and Add a lift. */
+export function liftEditsOpen(localDate: string, today: string): boolean {
+  const days = (Date.parse(`${today}T00:00:00Z`) - Date.parse(`${localDate}T00:00:00Z`)) / 86_400_000;
+  return days >= 0 && days <= LIFT_EDIT_DAYS;
+}
+
+const isSlot = (id: string) => (SLOTS as readonly string[]).includes(id);
+
+/** Every lift id the edit holds: its sets' exerciseIds and swapIds (a picker hides these). */
+export function idsInEdit(edit: SessionEdit): Set<string> {
+  const out = new Set<string>();
+  for (const s of edit.sets) {
+    out.add(s.exerciseId);
+    if (s.swapId) out.add(s.swapId);
+  }
+  return out;
+}
+
+/**
+ * What a lift can be changed to (§7a): a Nokaru lift that isn't what it is now and isn't already
+ * in the session. A plan slot can go back to its own lift (its swap is removed). An added lift
+ * (not a slot id) stays an added lift: a catalogue lift that isn't one of the six slot ids.
+ */
+export function canChangeLift(edit: SessionEdit, lift: Pick<EditLift, 'exerciseId' | 'variant'>, to: string): boolean {
+  if (!isPlanLift(to) || to === lift.variant) return false;
+  if (isSlot(lift.exerciseId)) {
+    if (to === lift.exerciseId) return true;
+    return !idsInEdit(edit).has(to);
+  }
+  return isCatalogLift(to) && !isSlot(to) && !idsInEdit(edit).has(to);
+}
+
+/** The lifts' loads differ and a set has weight: the same number means something else (§7a, #1125). */
+export function liftChangeAsks(lift: Pick<EditLift, 'variant' | 'sets'>, to: string): boolean {
+  return exerciseLoad(lift.variant) !== exerciseLoad(to) && lift.sets.some((s) => s.weight > 0);
+}
+
+/**
+ * The weight conversion "Change lift" offers, or null: a two-dumbbell lift (one dumbbell's weight,
+ * 1.9.1) changed to a lift that isn't a dumbbell lift is logged as the total, so ×2. The user can
+ * still fix any set's weight on its row after.
+ */
+export function liftChangeFactor(lift: Pick<EditLift, 'variant' | 'sets'>, to: string): number | null {
+  if (!lift.sets.some((s) => s.weight > 0) || !weightedLift(to)) return null;
+  return dumbbellBasis(lift.variant) === 'per_dumbbell' && dumbbellBasis(to) === null ? 2 : null;
+}
+
+const renameIn = (groups: readonly SessionSuperset[], from: string, to: string): SessionSuperset[] =>
+  groups.map((g) => ({ exerciseIds: g.exerciseIds.map((id) => (id === from ? to : id)) }));
+
+/**
+ * "Change lift" (§7a): every set of the lift, warm-ups too, becomes `to`, everything else kept. A plan
+ * slot records it as a swap (`swapId`), or loses its swap going back to its own lift; its groups are
+ * unchanged (they name the slot). An added lift's sets take the new id, and so does its group.
+ * `factor` multiplies every weight (rounded to 0.01).
+ */
+export function changeEditLift(edit: SessionEdit, lift: Pick<EditLift, 'exerciseId' | 'variant'>, to: string, factor = 1): SessionEdit {
+  if (!canChangeLift(edit, lift, to)) return edit;
+  const slot = isSlot(lift.exerciseId);
+  const sets = edit.sets.map((s) => {
+    if (s.exerciseId !== lift.exerciseId) return s;
+    const weight = factor === 1 ? s.weight : clampWeight(s.weight * factor);
+    return slot ? { ...s, swapId: to === lift.exerciseId ? null : to, weight } : { ...s, exerciseId: to, swapId: null, weight };
+  });
+  return { ...edit, sets, groups: slot ? edit.groups : renameIn(edit.groups ?? [], lift.exerciseId, to) };
+}
+
+/** The lifts the edit added or the session had added (not a plan slot), for the cap. */
+const addedLiftCount = (edit: SessionEdit) => new Set(edit.sets.filter((s) => !isSlot(s.exerciseId)).map((s) => s.exerciseId)).size;
+
+/** Whether "Add a lift" can add one: under the set cap and the added-lift cap. */
+export const canAddLift = (edit: SessionEdit): boolean => edit.sets.length < MAX_SETS && addedLiftCount(edit) < LIVE_MAX_ADDED;
+
+/** Whether `id` can be added (§7b): a catalogue lift, not a plan slot id, not in the session. */
+export const canAddLiftId = (edit: SessionEdit, id: string): boolean => canAddLift(edit) && isCatalogLift(id) && !isSlot(id) && !idsInEdit(edit).has(id);
+
+const doneWorking = (edit: SessionEdit, id: string) => edit.sets.some((s) => s.exerciseId === id && s.done && !s.warmup);
+
+/**
+ * The lifts a new lift can be grouped with as a superset (§7b `groupWith`): ones with a done working
+ * set whose group has room (2 lifts), or ungrouped while there's room for another group.
+ */
+export function groupWithOptions(edit: SessionEdit, lifts: readonly EditLift[]): EditLift[] {
+  const groups = edit.groups ?? [];
+  return lifts.filter((l) => {
+    if (!doneWorking(edit, l.exerciseId)) return false;
+    const g = groups.find((x) => x.exerciseIds.includes(l.exerciseId));
+    return g ? g.exerciseIds.length === 2 : groups.length < SESSION_SUPERSETS_MAX;
+  });
+}
+
+/**
+ * "Add a lift" (§7b): the lift with one working set, done (it was done in that session), at the
+ * bottom of the reps range and no weight, in the session's unit; more sets with "Add a set". With
+ * `groupWith` it joins that lift's group of 2, or makes a new group of the two.
+ */
+export function addEditLift(edit: SessionEdit, id: string, unit: WorkoutSet['unit'], groupWith?: string): SessionEdit {
+  if (!canAddLiftId(edit, id)) return edit;
+  const made: EditSet = {
+    key: `a${edit.added + 1}`,
+    exerciseId: id,
+    swapId: null,
+    setIndex: 0,
+    unit: edit.sets[edit.sets.length - 1]?.unit ?? unit,
+    weight: 0,
+    reps: defaultRepsOf(id),
+    done: true,
+    warmup: false,
+  };
+  let groups = edit.groups ?? [];
+  if (groupWith && doneWorking(edit, groupWith)) {
+    const g = groups.find((x) => x.exerciseIds.includes(groupWith));
+    if (g && g.exerciseIds.length === 2) groups = groups.map((x) => (x === g ? { exerciseIds: [...x.exerciseIds, id] } : x));
+    else if (!g && groups.length < SESSION_SUPERSETS_MAX) groups = [...groups, { exerciseIds: [groupWith, id] }];
+  }
+  return { ...edit, added: edit.added + 1, sets: [...edit.sets, made], groups };
+}
+
+const sameGroups = (a: readonly SessionSuperset[] = [], b: readonly SessionSuperset[] = []) => JSON.stringify(a) === JSON.stringify(b);
+
 /** What the edit changes on saved set `key`, as fields to set; empty when nothing (it goes back as it came). */
 function changesOf(e: EditSet, o: WorkoutSet, base: WorkoutSet, endedAt: string): Partial<WorkoutSet> {
   const out: Partial<WorkoutSet> = {};
+  // Change lift (§7a): an added lift's new id, or a slot's swap (null removes it)
+  if (e.exerciseId !== o.exerciseId) out.exerciseId = e.exerciseId;
+  if (e.swapId !== (o.swapId ?? null)) out.swapId = e.swapId;
   if (e.weight !== o.weight) out.weight = e.weight;
   if (e.warmup !== o.warmup) out.warmup = e.warmup;
   if (e.done !== o.done) {
@@ -253,6 +392,7 @@ export function editedSets(edit: SessionEdit, current: readonly WorkoutSet[], en
 /** Whether the edit changes anything (Cancel then asks before dropping it; Save with none writes nothing). */
 export function editChanged(edit: SessionEdit): boolean {
   if (edit.removed.length > 0 || edit.sets.some((s) => !(s.key in edit.orig))) return true;
+  if (!sameGroups(edit.origGroups, edit.groups)) return true;
   const fake = '1970-01-01T00:00:00.000Z';
   return edit.sets.some((e) => Object.keys(changesOf(e, edit.orig[e.key], edit.orig[e.key], fake)).length > 0);
 }
@@ -267,13 +407,17 @@ export async function saveSessionEdit(db: Db, clientId: string, edit: SessionEdi
   const row = sessionById(db, clientId);
   if (!row?.endedAt || !editChanged(edit)) return false;
   const sets = editedSets(edit, row.sets ?? [], row.endedAt);
+  // The groups (supersets.md §3), only when the edit changed them and the server keeps them: pruned
+  // to lifts with a done working set, as the server refuses a sent group with one that has none.
+  // Without them the server keeps its stored groups, pruned to the new sets.
+  const groups = !sameGroups(edit.origGroups, edit.groups) && serverHasSupersets() ? { supersets: pruneSupersets(edit.groups ?? [], sets) } : {};
   // The precondition (gym.md workout-sessions `setsRev`): only to a server that checks it, for a
   // session it already has, and with a revision this phone read. Without it: the last save wins.
   // A revision the phone hasn't read (null) is the server's 0 (a session not written since the server
   // kept revisions reads 0, QA 2 on #845): sent as 0, so even the first save on it is checked. At worst
   // a session written since but not pulled yet is refused and offered back; never overwritten.
   const ifSetsRev = serverHasSetsPrecondition() && row.documentId ? { ifSetsRev: edit.baseSetsRev ?? 0 } : {};
-  await enqueue(db, { entity: 'workout_sessions', clientId: row.clientId, op: 'update', payload: { sets, ...ifSetsRev } });
+  await enqueue(db, { entity: 'workout_sessions', clientId: row.clientId, op: 'update', payload: { sets, ...groups, ...ifSetsRev } });
   // Move's summary and the gym day's "last time" read sessions on this signal (saveSession sends it too)
   notifySessionsChanged();
   return true;

@@ -756,6 +756,24 @@ describe('past-session set edits (mcp-past-sets.md §4; Security on #826)', () =
     expect(screen.getByTestId('claude-change-note-p4')).toHaveTextContent('Entry deleted, so it can’t be undone here.');
   });
 
+  it('a lift changed or added (§7c, pastLift): the library names and the day; an id that isn’t a Nokaru lift is never shown', async () => {
+    useAppConfig.setState({ pastSetChanges: true });
+    session('doc-s1', [ws('leg-press', 1), ws('barbell-bench-press', 0)]);
+    list = [
+      item('l1', 'change_past_lift', null, { pastLift: { action: 'change', from: 'db-bench', to: 'barbell-bench-press' } } as Partial<Change>),
+      item('l2', 'add_past_lift', null, { pastLift: { action: 'add', from: null, to: 'chest-dip' } } as Partial<Change>),
+      item('l3', 'change_past_lift', null, { pastLift: { action: 'change', from: 'evil<id>', to: 'also-not-a-lift' } } as Partial<Change>),
+    ];
+    await renderIt();
+    expect(await screen.findByTestId('claude-change-l1')).toHaveTextContent(/^Changed a lift in a past workout · [^·]+ → [^·]+ · Nov 28/);
+    expect(screen.getByTestId('claude-change-l2')).toHaveTextContent(/^Added a lift to a past workout · [^·→]+ · Nov 28/);
+    // Neither id is a Nokaru lift: the day only, never the stored text
+    expect(screen.getByTestId('claude-change-l3')).toHaveTextContent(/^Changed a lift in a past workout · Nov 28/);
+    expect(screen.queryByText(/evil|also-not-a-lift/)).toBeNull();
+    await fireEvent.press(screen.getByTestId('claude-change-undo-l1'));
+    expect(await screen.findByTestId('claude-undo-confirm')).toHaveTextContent(/^Put the lift back as it was\?/);
+  });
+
   it('a malformed pastSet reads as none: the row stays, with the day only', async () => {
     useAppConfig.setState({ pastSetChanges: true });
     session('doc-s1', [ws('leg-press', 1)]);
