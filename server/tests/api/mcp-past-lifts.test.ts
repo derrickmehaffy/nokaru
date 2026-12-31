@@ -62,6 +62,8 @@ let token: string;
 beforeAll(async () => {
   await setupStrapi();
   getStrapi().config.set('plugin::end-users-mcp.rateLimit', { perMinute: 100_000, perDay: 100_000 });
+  // this file makes more than a day's worth of changes on one grant; the caps have their own tests
+  getStrapi().config.set('plugin::end-users-mcp.writeCaps', { perGrantPerDay: 100_000, perUserPerDay: 100_000 });
   alice = await seedUser('Lift Alice');
   bob = await seedUser('Lift Bob');
   token = (await issueGrant(alice, { gym: 'write' })).raw;
