@@ -234,13 +234,20 @@ export function liftChangeAsks(lift: Pick<EditLift, 'variant' | 'sets'>, to: str
 }
 
 /**
- * The weight conversion "Change lift" offers, or null: a two-dumbbell lift (one dumbbell's weight,
- * 1.9.1) changed to a lift that isn't a dumbbell lift is logged as the total, so ×2. The user can
- * still fix any set's weight on its row after.
+ * The weight conversion "Change lift" offers, or null. A two-dumbbell lift is logged as one
+ * dumbbell's weight (1.9.1) and other weighted lifts as the total: a two-dumbbell lift changed to one
+ * that isn't a dumbbell lift is ×2, and the other way ×½ (QA 2 on #1201). A one-dumbbell lift's
+ * weight is that dumbbell, so it converts as neither; nor does an assisted lift. The user can still fix any set's weight on its
+ * row after.
  */
 export function liftChangeFactor(lift: Pick<EditLift, 'variant' | 'sets'>, to: string): number | null {
-  if (!lift.sets.some((s) => s.weight > 0) || !weightedLift(to)) return null;
-  return dumbbellBasis(lift.variant) === 'per_dumbbell' && dumbbellBasis(to) === null ? 2 : null;
+  // Only between two lifts loaded with weights: an assisted lift's number is the help, not the load
+  if (!lift.sets.some((s) => s.weight > 0) || exerciseLoad(lift.variant) !== 'external' || exerciseLoad(to) !== 'external') return null;
+  const from = dumbbellBasis(lift.variant);
+  const into = dumbbellBasis(to);
+  if (from === 'per_dumbbell' && into === null) return 2;
+  if (from === null && into === 'per_dumbbell') return 0.5;
+  return null;
 }
 
 const renameIn = (groups: readonly SessionSuperset[], from: string, to: string): SessionSuperset[] =>
@@ -279,6 +286,8 @@ const doneWorking = (edit: SessionEdit, id: string) => edit.sets.some((s) => s.e
  * set whose group has room (2 lifts), or ungrouped while there's room for another group.
  */
 export function groupWithOptions(edit: SessionEdit, lifts: readonly EditLift[]): EditLift[] {
+  // A server that doesn't take supersets keeps its own groups, so a choice here would be dropped on Save
+  if (!serverHasSupersets()) return [];
   const groups = edit.groups ?? [];
   return lifts.filter((l) => {
     if (!doneWorking(edit, l.exerciseId)) return false;
