@@ -65,15 +65,14 @@ describe('the plan preview and the gym day agree', () => {
     expect(cardioName({ ...sel, equipment: 'brisk-walk-or-march' } as CardioSelection)).toBe(copy['cardio.fallback']);
   });
 
-  it('the preview shows "Bike" at a hotel gym, as the gym day says "easy bike"', async () => {
+  it('the preview shows "Treadmill" at a hotel gym, as the gym day says "easy treadmill" (equipment data 1.4)', async () => {
     await render(
       <ThemeProvider>
         <PlanPreview equipment={PRESETS.hotel} onSlot={() => undefined} />
       </ThemeProvider>,
     );
-    expect(within(screen.getByTestId('preview-warmup')).getByText('Bike')).toBeOnTheScreen();
-    expect(screen.queryByText('Exercise bike')).toBeNull();
-    expect(cardioLine('warmup', selectCardio({ equipment: PRESETS.hotel, kind: 'warmup' }))).toContain('easy bike');
+    expect(within(screen.getByTestId('preview-warmup')).getByText('Treadmill')).toBeOnTheScreen();
+    expect(cardioLine('warmup', selectCardio({ equipment: PRESETS.hotel, kind: 'warmup' }))).toContain('easy treadmill');
   });
 });
 

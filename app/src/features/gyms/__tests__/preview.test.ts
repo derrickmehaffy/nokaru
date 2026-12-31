@@ -31,8 +31,9 @@ describe('plan preview', () => {
     ]);
     expect(p.onMachine).toBe(0);
     expect(p.possible).toBe(6);
-    expect(p.warmup).toEqual({ equipment: 'bike' });
-    expect(p.finisher).toEqual({ equipment: 'bike' });
+    // Equipment data 1.4: the treadmill before the bike
+    expect(p.warmup).toEqual({ equipment: 'treadmill' });
+    expect(p.finisher).toEqual({ equipment: 'treadmill' });
     expect(p.inclineWalk).toEqual({ equipment: 'treadmill', maxInclinePct: 8 });
   });
 

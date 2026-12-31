@@ -639,7 +639,7 @@ describe('swap sheet', () => {
       await fireEvent.press(screen.getByTestId('warmup-card-toggle'));
       expect(screen.getByTestId('warmup-card-look')).toHaveTextContent('What it looks like ↗');
       await fireEvent.press(screen.getByTestId('warmup-card-look'));
-      expect(open).toHaveBeenLastCalledWith(machineSearchUrl('bike'));
+      expect(open).toHaveBeenLastCalledWith(machineSearchUrl('treadmill'));
       await fireEvent.press(screen.getByTestId('finisher-card-toggle'));
       expect(screen.getByTestId('finisher-card-look')).toBeTruthy();
     } finally {
