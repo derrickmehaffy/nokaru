@@ -760,13 +760,14 @@ describe('swaps from the lift library', () => {
   });
 
   // QA 2 on #816: a library row says what its weight means too, on screen and spoken
-  it('a library row says what its weight means: barbell bench is "with the bar"', async () => {
+  // QA 2 on #1193: it names the bar as the card does
+  it('a library row says what its weight means: barbell bench is "incl. 45 lb bar"', async () => {
     addGym('Downtown', { isDefault: true, equipment: withBarbell(true) });
     await openDay();
     const s = await openSwap('chest-press');
     const row = within(s).getByTestId(BENCH);
-    expect(within(row).getByText(/ · with the bar$/)).toBeOnTheScreen();
-    expect(row.props.accessibilityLabel).toMatch(/^Bench press \(barbell\), Needs: .* · with the bar$/);
+    expect(within(row).getByText(/ · incl\. 45 lb bar$/)).toBeOnTheScreen();
+    expect(row.props.accessibilityLabel).toMatch(/^Bench press \(barbell\), Needs: .* · incl\. 45 lb bar$/);
   });
 
   // QA 2 on 1.9.1: with no history it started blank and +5 gave "5 lb with the bar"
